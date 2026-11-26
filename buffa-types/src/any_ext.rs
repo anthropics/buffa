@@ -450,6 +450,11 @@ impl serde::Serialize for Any {
         use serde::ser::SerializeMap;
 
         if self.type_url.is_empty() {
+            if !self.value.is_empty() {
+                return Err(serde::ser::Error::custom(
+                    "Any has a value but no type_url, so its JSON form cannot name the type",
+                ));
+            }
             return s.serialize_map(Some(0))?.end();
         }
 
@@ -1243,6 +1248,21 @@ mod tests {
                 let any = Any::default();
                 let json = serde_json::to_string(&any).unwrap();
                 assert_eq!(json, "{}");
+            });
+        }
+
+        #[test]
+        fn serialize_value_without_type_url_errors() {
+            let any = Any {
+                value: vec![0x08, 0x01].into(),
+                ..Default::default()
+            };
+            without_registry(|| {
+                let err = serde_json::to_string(&any).unwrap_err();
+                assert!(err.to_string().contains("type_url"), "{err}");
+            });
+            with_registry(|| {
+                assert!(serde_json::to_string(&any).is_err());
             });
         }
 
