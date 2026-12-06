@@ -1,0 +1,5 @@
+kind: Fixed
+body: |-
+    **A name that breaks protobuf's grammar is a codegen error.**
+    protoc rejects a message named `two words`, but a descriptor built in code or edited after protoc can have one. `buffa_build::Config::compile`, `protoc-gen-buffa` and `buffa_codegen::generate` now fail with the new `CodeGenError::InvalidName`, which gives the file, the kind of element and the name. Files that are only imported are checked too, and a filename must fit on one line. `generate_module_tree` and `idents::escape_mod_ident` panic if a package segment is not an identifier; the new `idents::is_proto_identifier` checks one.
+time: 2026-12-04T18:15:00Z
