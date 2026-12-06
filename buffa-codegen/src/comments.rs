@@ -261,25 +261,40 @@ fn doc_lines_with_refs(
 /// closure.
 ///
 /// Fence open/close detection follows CommonMark: a closer must have at
-/// least the opener's tick count and no info string, and a marker indented
+/// least the opener's tick count and no info string, and an opener indented
 /// 4+ spaces is code rather than a fence. An unterminated fence is closed at
 /// the end of the comment, so it cannot swallow doc text emitted after it.
 fn doc_lines_impl<F: Fn(&str) -> String>(text: &str, sanitize: F) -> TokenStream {
-    let raw_lines: Vec<&str> = text.lines().collect();
+    // A bare carriage return ends a line in Markdown, and rustc rejects one in
+    // a doc comment.
+    let raw_lines: Vec<&str> = text.lines().flat_map(|line| line.split('\r')).collect();
     let mut lines: Vec<String> = Vec::with_capacity(raw_lines.len());
     let mut in_code_block = false;
     // The character and run length of the author's fence we are inside, if
-    // any — a closer must match both.
-    let mut open_fence: Option<(char, usize)> = None;
+    // any — a closer must match both — and the column it opens at.
+    let mut open_fence: Option<(char, usize, usize)> = None;
 
     for (idx, line) in raw_lines.iter().enumerate() {
-        if let Some(open) = open_fence {
+        if let Some((ch, len, column)) = open_fence {
             // Anything that does not close the fence (a shorter run, a
             // ```lang line, the other fence character) is fence content.
-            if fence_marker(line).is_some_and(|f| f.closes(open)) {
+            let text = line.trim_start_matches([' ', '\t']);
+            let indent = line.len() - text.len();
+            if indent < column + INDENT_COLUMNS
+                && fence_marker(text).is_some_and(|f| f.closes((ch, len)))
+            {
+                // Markdown removes up to `column` columns from every line of the
+                // fence, so it might read this marker as the closer. With an
+                // indent of at most three, it always does.
                 open_fence = None;
+                lines.push(" ".repeat(indent.clamp(column, 3)) + text.trim_end());
+            } else if indent < column && !text.is_empty() && !is_indented(line) {
+                // A list item around the fence would end here, and the fence
+                // with it.
+                lines.push(" ".repeat(column) + text);
+            } else {
+                lines.push(pad(line));
             }
-            lines.push(pad(line));
             continue;
         }
 
@@ -306,16 +321,29 @@ fn doc_lines_impl<F: Fn(&str) -> String>(text: &str, sanitize: F) -> TokenStream
         }
 
         if let Some(fence) = fence_marker(line) {
-            open_fence = Some((fence.ch, fence.len));
-            let run = fence.ch.to_string().repeat(fence.len);
-            let info = fence_info(fence.info);
-            lines.push(pad(&format!("{}{run}{info}", fence.indent)));
+            let column = fence.indent.len().max(1);
+            open_fence = Some((fence.ch, fence.len, column));
+            lines.push(fence.opener(column));
         } else if is_indented(line) {
             lines.push(" ```text".to_string());
             in_code_block = true;
             lines.push(pad(&strip_indent(line)));
         } else if line.is_empty() {
             lines.push(String::new());
+        } else if let Some(start) = list_item_code(line) {
+            // An escaped marker starts a plain paragraph.
+            let (marker, code) = line.split_at(start);
+            let escape = marker.find(LIST_MARKERS).unwrap_or_default();
+            let marker = format!("{}\\{}", &marker[..escape], &marker[escape..]);
+            if let Some(fence) = fence_marker(code) {
+                // On a line of its own, the fence still ends at its closer.
+                let column = start.min(3);
+                open_fence = Some((fence.ch, fence.len, column));
+                lines.push(pad(marker.trim_end()));
+                lines.push(fence.opener(column));
+            } else {
+                lines.push(pad(&(marker + &sanitize(code))));
+            }
         } else {
             lines.push(pad(&sanitize(line)));
         }
@@ -324,11 +352,11 @@ fn doc_lines_impl<F: Fn(&str) -> String>(text: &str, sanitize: F) -> TokenStream
     if in_code_block {
         lines.push(" ```".to_string());
     }
-    if let Some((ch, len)) = open_fence {
+    if let Some((ch, len, column)) = open_fence {
         // An unterminated fence would swallow every doc line emitted after
         // the comment; close it with a matching fence.
         let closer = ch.to_string().repeat(len);
-        lines.push(format!(" {closer}"));
+        lines.push(" ".repeat(column) + &closer);
     }
 
     quote! { #( #[doc = #lines] )* }
@@ -343,6 +371,32 @@ fn pad(line: &str) -> String {
         line.to_string()
     } else {
         format!(" {line}")
+    }
+}
+
+/// What ends a list marker: a bullet, or the delimiter after a number.
+const LIST_MARKERS: [char; 5] = ['-', '+', '*', '.', ')'];
+
+/// Where the code starts, if `line` opens a list item whose first content is a
+/// code block, which rustdoc would compile.
+fn list_item_code(line: &str) -> Option<usize> {
+    let mut text = line.trim_start();
+    loop {
+        let item = text
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .strip_prefix(LIST_MARKERS)?;
+        text = item.trim_start();
+        // Code starts five columns after the marker, and a tab spans up to four.
+        let gap = &item[..item.len() - text.len()];
+        if gap.is_empty() {
+            return None;
+        }
+        if gap.len() > INDENT_COLUMNS
+            || gap.len() > 1 && gap.contains('\t')
+            || fence_marker(text).is_some()
+        {
+            return Some(line.len() - text.len());
+        }
     }
 }
 
@@ -384,7 +438,10 @@ fn strip_indent(line: &str) -> String {
     };
     let stripped = &line[offset..];
     if stripped.trim_start().starts_with("```") {
-        line.to_string()
+        // rustdoc removes the column that every line starts with, and four must
+        // remain.
+        let column = if is_indented(&line[1..]) { "" } else { " " };
+        format!("{column}{line}")
     } else {
         stripped.to_string()
     }
@@ -434,6 +491,13 @@ struct Fence<'a> {
 }
 
 impl Fence<'_> {
+    /// The line that opens this fence at `column`, with an info string that
+    /// rustdoc does not compile.
+    fn opener(&self, column: usize) -> String {
+        let run = self.ch.to_string().repeat(self.len);
+        format!("{}{run}{}", " ".repeat(column), fence_info(self.info))
+    }
+
     /// Whether this marker closes `open` — same character, a run at least as
     /// long, and nothing but spaces or tabs after it (CommonMark).
     fn closes(&self, open: (char, usize)) -> bool {
@@ -457,6 +521,9 @@ impl Fence<'_> {
 /// - `ignore-<target>` tokens are dropped. rustdoc reads them as a target
 ///   *list* that replaces a plain `ignore`, so the block would still be
 ///   compiled for every other target.
+/// - a token with other punctuation is dropped. It can be part of a comment
+///   (`(…)`), an attribute (`{…}`) or a quoted token, where rustdoc would not
+///   see an `ignore`, or have an escape that hides an `ignore-<target>`.
 /// - a bare `ignore` is then ensured. It is the only attribute that
 ///   reliably stops compilation: `no_run` still type-checks,
 ///   `should_panic` runs, and `compile_fail` merely inverts the verdict.
@@ -472,7 +539,10 @@ fn fence_info(info: &str) -> String {
     for tok in info.split([',', ' ', '\t']).filter(|t| !t.is_empty()) {
         if tok.starts_with("ignore-") {
             dropped_target_ignore = true;
-        } else {
+        } else if tok
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-+#.".contains(c))
+        {
             tokens.push(tok);
         }
     }
@@ -1810,6 +1880,13 @@ mod tests {
             // inert for them, and uniformity beats classifying.
             ("json", "json,ignore"),
             ("proto", "proto,ignore"),
+            // rustdoc would not see these as a plain `ignore`.
+            ("rust (do not ignore errors)", "rust,not,ignore"),
+            ("rust {a ignore b}", "rust,ignore"),
+            ("rust \"a ignore b\"", "rust,ignore"),
+            ("rust ignore\\-wasm32", "rust,ignore"),
+            ("rust ignore&#45;wasm32", "rust,ignore"),
+            ("{.rust}", "text"),
         ];
         for (info, expected) in cases {
             assert_eq!(fence_info(info), expected, "info string: {info:?}");
@@ -1913,15 +1990,60 @@ mod tests {
         );
     }
 
+    /// The attributes that `lines` are emitted as.
+    fn doc_attrs(lines: &[&str]) -> String {
+        quote! { #( #[doc = #lines] )* }.to_string()
+    }
+
+    #[test]
+    fn test_code_after_list_marker_becomes_prose() {
+        // rustdoc compiles a code block that a list item starts with.
+        assert_eq!(doc_tokens(" 1.     x"), doc_attrs(&[" 1\\.     x"]));
+    }
+
+    #[test]
+    fn test_fence_after_list_marker_moves_to_next_line() {
+        assert_eq!(
+            doc_tokens(" - ```json\n   {}\n   ```\n b"),
+            doc_attrs(&[" \\-", "   ```json,ignore", "   {}", "   ```", " b"])
+        );
+    }
+
+    #[test]
+    fn test_dedented_line_stays_in_fence_of_list_item() {
+        // At its own column, `b` would end the list item and the fence.
+        assert_eq!(
+            doc_tokens(" - a\n   ```\n b\n ```\n c"),
+            doc_attrs(&[" - a", "   ```text", "   b", "   ```", " c"])
+        );
+    }
+
+    #[test]
+    fn test_marker_indented_by_three_closes_fence() {
+        // rustdoc removes the space that every line starts with.
+        assert_eq!(
+            doc_tokens(" ```\n a\n    ```\n b"),
+            doc_attrs(&[" ```text", " a", "   ```", " b"])
+        );
+    }
+
+    #[test]
+    fn test_carriage_return_ends_line() {
+        assert_eq!(
+            doc_tokens(" a\r     b"),
+            doc_attrs(&[" a", " ```text", " b", " ```"])
+        );
+    }
+
     #[test]
     fn test_indented_fence_marker_is_code_not_fence() {
         // CommonMark: a marker indented 4+ spaces is an indented code block.
         // The marker keeps its indentation inside the synthetic `text`
-        // fence, so it cannot close it early.
+        // fence, even behind rustdoc's unindent, so it cannot close it early.
         let out = doc_tokens("    ```\n    x");
         assert!(out.contains("\" ```text\""), "expected text fence: {out}");
         assert!(
-            out.contains("\"    ```\""),
+            out.contains("\"     ```\""),
             "marker kept indented, as content: {out}"
         );
     }

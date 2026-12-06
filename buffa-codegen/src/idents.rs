@@ -206,16 +206,20 @@ pub fn to_shouty_snake_case(s: &str) -> String {
 ///
 /// This is a `String` (not `Ident`) because callers typically emit it into
 /// source text (e.g. `pub mod {name} { ... }` via `format!`), not via `quote!`.
+///
+/// # Panics
+///
+/// Panics if `name` is not an identifier. Every name that
+/// [`is_proto_identifier`] accepts is one.
 pub fn escape_mod_ident(name: &str) -> String {
-    if is_rust_keyword(name) {
-        if can_be_raw_ident(name) {
-            format!("r#{name}")
-        } else {
-            format!("{name}_")
-        }
-    } else {
-        name.to_string()
-    }
+    make_field_ident(name).to_string()
+}
+
+/// Is `name` an identifier by protoc's rule, `[A-Za-z_][A-Za-z0-9_]*`?
+#[must_use]
+pub fn is_proto_identifier(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// Is `name` a Rust keyword (strict, edition-2018+, edition-2024+, or reserved)?
