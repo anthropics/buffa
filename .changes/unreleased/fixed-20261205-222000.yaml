@@ -1,0 +1,5 @@
+kind: Fixed
+body: |-
+    **`decode_view` charges an element of a view at its size in the owned message if that is larger**. So the element-memory limit also covers the owned elements that converting the view creates. The charge applies to repeated message, group, string and bytes elements and to map entries. It can reject input that earlier releases decoded: at the default of 32 MiB on a 64-bit target, a view can hold 1,398,101 strings, and previously it could hold 2,097,152. To accept more, raise the limit with `DecodeOptions::with_element_memory_limit`. `OwnedView::from_owned` no longer applies the limit, because the owned elements already exist. A lazy view still charges a deferred element for its byte range alone.
+    The charge is in generated code, so regenerate to get it. The views in `buffa-types` and `buffa-descriptor` have it as soon as you upgrade. Regenerated code needs this release of `buffa`.
+time: 2026-12-05T22:20:00.000000000+00:00

@@ -317,20 +317,7 @@ pub(crate) fn generate_view_with_nesting(
         #(#oneof_view_enums)*
     };
 
-    // Path from the view-struct scope (depth `nesting + 2`) to its owned
-    // counterpart at the mirrored owned-tree position. Same package by
-    // construction; `rust_type_relative` returns `super^(n+2)::<within>`.
-    let owned_path: TokenStream = {
-        let dotted = format!(".{proto_fqn}");
-        let p = ctx
-            .rust_type_relative(&dotted, current_package, view_depth)
-            .ok_or_else(|| {
-                CodeGenError::Other(format!(
-                    "owned type for '{proto_fqn}' not resolvable from view tree"
-                ))
-            })?;
-        rust_path_to_tokens(&p)
-    };
+    let owned_path = resolve_owned_self_path(view_scope)?;
 
     let view_doc =
         crate::comments::doc_attrs_resolved(ctx.comment(proto_fqn), proto_fqn, &ctx.type_map);
@@ -1574,6 +1561,24 @@ pub(crate) fn scalar_decode_arm(
     Ok(quote! { #field_number => { #wire_check #assign } })
 }
 
+/// Charge the element-memory budget for one element of the view field `ident`,
+/// at its size in the view or in the owned message, whichever is larger.
+///
+/// `footprint` is the `::buffa::__private` function for the field's kind. The
+/// view and owned fields have the same name.
+fn charge_element(
+    scope: MessageScope<'_>,
+    ident: &proc_macro2::Ident,
+    footprint: TokenStream,
+) -> Result<TokenStream, CodeGenError> {
+    let owned_path = resolve_owned_self_path(scope)?;
+    Ok(quote! {
+        ctx.register_element_memory(
+            ::buffa::__private::#footprint(&view.#ident, |__owned: &#owned_path| &__owned.#ident),
+        )?;
+    })
+}
+
 pub(crate) fn repeated_decode_arm(
     scope: MessageScope<'_>,
     field: &FieldDescriptorProto,
@@ -1592,6 +1597,7 @@ pub(crate) fn repeated_decode_arm(
     let field_number = validated_field_number(field)?;
     let ty = effective_type(ctx, field, features);
     let ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
+    let charge = charge_element(scope, &ident, quote! { view_element_footprint })?;
 
     // Message: always LengthDelimited, unpacked.
     if ty == Type::TYPE_MESSAGE {
@@ -1605,7 +1611,7 @@ pub(crate) fn repeated_decode_arm(
                 #ld_check
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
-                ctx.register_element_memory(::core::mem::size_of::<#vt>())?;
+                #charge
                 view.#ident.push(<#vt as ::buffa::MessageView>::decode_view_ctx(sub, __sub_ctx)?);
             }
         });
@@ -1623,7 +1629,7 @@ pub(crate) fn repeated_decode_arm(
                 #sg_check
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_group(&mut cur, #field_number, __sub_ctx.depth())?;
-                ctx.register_element_memory(::core::mem::size_of::<#vt>())?;
+                #charge
                 view.#ident.push(<#vt as ::buffa::MessageView>::decode_view_ctx(sub, __sub_ctx)?);
             }
         });
@@ -1665,7 +1671,7 @@ pub(crate) fn repeated_decode_arm(
             #field_number => {
                 #ld_check
                 let __elem = #borrow;
-                ctx.register_element_memory(::buffa::__private::element_footprint(&__elem))?;
+                #charge
                 view.#ident.push(__elem);
             }
         });
@@ -1816,6 +1822,7 @@ pub(crate) fn map_decode_arm(
     let decode_val =
         map_view_entry_decode(scope, val_fd, &format_ident!("val"), closed_enum_hooks)?;
 
+    let charge = charge_element(scope, &ident, quote! { view_entry_footprint })?;
     let push = quote! { view.#ident.push(key, val); };
     let (entry_unknown_decl, entry_finish) = if val_is_closed_enum {
         let finish = if preserve_unknown_fields {
@@ -1842,10 +1849,7 @@ pub(crate) fn map_decode_arm(
             let mut entry_cur: &'a [u8] = entry_bytes;
             let mut key = #key_default;
             let mut val = #val_default;
-            ctx.register_element_memory(
-                ::buffa::__private::element_footprint(&key)
-                    + ::buffa::__private::element_footprint(&val),
-            )?;
+            #charge
             #entry_unknown_decl
             while !entry_cur.is_empty() {
                 let entry_tag = ::buffa::encoding::Tag::decode(&mut entry_cur)?;
@@ -2989,6 +2993,30 @@ fn resolve_view_family_path(
     };
     let view_ident = make_field_ident(&format!("{last}{suffix}"));
     Ok(quote! { #to_pkg #sentinel :: #tree :: #within_prefix #view_ident })
+}
+
+/// Compute the path from a view scope to its message's own owned struct.
+///
+/// The struct is at the mirrored position in the owned tree of the same
+/// package, so [`CodeGenContext::rust_type_relative`] returns
+/// `super^nesting::<within>`.
+pub(crate) fn resolve_owned_self_path(
+    scope: MessageScope<'_>,
+) -> Result<TokenStream, CodeGenError> {
+    let proto_fqn = scope.proto_fqn;
+    let path = scope
+        .ctx
+        .rust_type_relative(
+            &format!(".{proto_fqn}"),
+            scope.current_package,
+            scope.nesting,
+        )
+        .ok_or_else(|| {
+            CodeGenError::Other(format!(
+                "owned type for '{proto_fqn}' not resolvable from view tree"
+            ))
+        })?;
+    Ok(rust_path_to_tokens(&path))
 }
 
 pub(crate) fn resolve_owned_path(

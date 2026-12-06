@@ -61,8 +61,10 @@ impl<'a> ::buffa::MessageView<'a> for StructView<'a> {
                 let mut key = "";
                 let mut val = ::core::default::Default::default();
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&key)
-                        + ::buffa::__private::element_footprint(&val),
+                    ::buffa::__private::view_entry_footprint(
+                        &view.fields,
+                        |__owned: &super::super::Struct| &__owned.fields,
+                    ),
                 )?;
                 while !entry_cur.is_empty() {
                     let entry_tag = ::buffa::encoding::Tag::decode(&mut entry_cur)?;
@@ -1096,7 +1098,10 @@ impl<'a> ::buffa::MessageView<'a> for ListValueView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::ValueView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.values,
+                        |__owned: &super::super::ListValue| &__owned.values,
+                    ),
                 )?;
                 view.values
                     .push(
