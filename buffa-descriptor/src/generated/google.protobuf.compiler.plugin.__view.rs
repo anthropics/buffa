@@ -446,7 +446,12 @@ impl<'a> ::buffa::MessageView<'a> for CodeGeneratorRequestView<'a> {
                 )?;
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.file_to_generate,
+                        |__owned: &super::super::CodeGeneratorRequest| {
+                            &__owned.file_to_generate
+                        },
+                    ),
                 )?;
                 view.file_to_generate.push(__elem);
             }
@@ -458,9 +463,12 @@ impl<'a> ::buffa::MessageView<'a> for CodeGeneratorRequestView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::super::__buffa::view::FileDescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.proto_file,
+                        |__owned: &super::super::CodeGeneratorRequest| {
+                            &__owned.proto_file
+                        },
+                    ),
                 )?;
                 view.proto_file
                     .push(
@@ -478,9 +486,12 @@ impl<'a> ::buffa::MessageView<'a> for CodeGeneratorRequestView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::super::__buffa::view::FileDescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.source_file_descriptors,
+                        |__owned: &super::super::CodeGeneratorRequest| {
+                            &__owned.source_file_descriptors
+                        },
+                    ),
                 )?;
                 view.source_file_descriptors
                     .push(
@@ -972,9 +983,10 @@ impl<'a> ::buffa::MessageView<'a> for CodeGeneratorResponseView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::code_generator_response::FileView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.file,
+                        |__owned: &super::super::CodeGeneratorResponse| &__owned.file,
+                    ),
                 )?;
                 view.file
                     .push(

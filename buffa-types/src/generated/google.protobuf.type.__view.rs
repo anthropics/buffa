@@ -123,7 +123,10 @@ impl<'a> ::buffa::MessageView<'a> for TypeView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::FieldView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.fields,
+                        |__owned: &super::super::Type| &__owned.fields,
+                    ),
                 )?;
                 view.fields
                     .push(
@@ -140,7 +143,10 @@ impl<'a> ::buffa::MessageView<'a> for TypeView<'a> {
                 )?;
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.oneofs,
+                        |__owned: &super::super::Type| &__owned.oneofs,
+                    ),
                 )?;
                 view.oneofs.push(__elem);
             }
@@ -152,7 +158,10 @@ impl<'a> ::buffa::MessageView<'a> for TypeView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::OptionView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.options,
+                        |__owned: &super::super::Type| &__owned.options,
+                    ),
                 )?;
                 view.options
                     .push(
@@ -750,7 +759,10 @@ impl<'a> ::buffa::MessageView<'a> for FieldView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::OptionView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.options,
+                        |__owned: &super::super::Field| &__owned.options,
+                    ),
                 )?;
                 view.options
                     .push(
@@ -1331,7 +1343,10 @@ impl<'a> ::buffa::MessageView<'a> for EnumView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::EnumValueView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.enumvalue,
+                        |__owned: &super::super::Enum| &__owned.enumvalue,
+                    ),
                 )?;
                 view.enumvalue
                     .push(
@@ -1349,7 +1364,10 @@ impl<'a> ::buffa::MessageView<'a> for EnumView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::OptionView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.options,
+                        |__owned: &super::super::Enum| &__owned.options,
+                    ),
                 )?;
                 view.options
                     .push(
@@ -1848,7 +1866,10 @@ impl<'a> ::buffa::MessageView<'a> for EnumValueView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::OptionView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.options,
+                        |__owned: &super::super::EnumValue| &__owned.options,
+                    ),
                 )?;
                 view.options
                     .push(

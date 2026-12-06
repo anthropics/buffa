@@ -162,7 +162,10 @@ impl<'a> ::buffa::MessageView<'a> for ApiView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::MethodView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.methods,
+                        |__owned: &super::super::Api| &__owned.methods,
+                    ),
                 )?;
                 view.methods
                     .push(
@@ -180,7 +183,10 @@ impl<'a> ::buffa::MessageView<'a> for ApiView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::OptionView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.options,
+                        |__owned: &super::super::Api| &__owned.options,
+                    ),
                 )?;
                 view.options
                     .push(
@@ -198,7 +204,10 @@ impl<'a> ::buffa::MessageView<'a> for ApiView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::MixinView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.mixins,
+                        |__owned: &super::super::Api| &__owned.mixins,
+                    ),
                 )?;
                 view.mixins
                     .push(
@@ -831,7 +840,10 @@ impl<'a> ::buffa::MessageView<'a> for MethodView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::OptionView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.options,
+                        |__owned: &super::super::Method| &__owned.options,
+                    ),
                 )?;
                 view.options
                     .push(

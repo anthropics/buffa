@@ -245,6 +245,9 @@ impl<'a> DecodeContext<'a> {
     /// them: its store is a `Vec<Value>`, so a 1-byte varint becomes a whole
     /// `Value` slot and the ratio is an order of magnitude worse.
     ///
+    /// A view decoder passes the `size_of` of the owned element if that is larger,
+    /// because converting the view does not charge.
+    ///
     /// No-op when no budget is attached (see
     /// [`with_element_memory`](DecodeContext::with_element_memory)).
     ///
@@ -1352,6 +1355,11 @@ impl DecodeOptions {
     /// bound can still materialize 128x its own size. Charging is by element
     /// footprint, so a budget means the same amount of memory whatever the
     /// element size — which a count limit could not offer.
+    ///
+    /// Zero-copy view decoding ([`decode_view`](Self::decode_view)) charges
+    /// each element at its size in the view or in the owned message, whichever
+    /// is larger. Converting the view does not charge again, so the limit also
+    /// covers the owned elements that the conversion creates.
     ///
     /// Packed scalar fields are not charged by the generated or view
     /// decoders, but are by the reflective `DynamicMessage` codec; see

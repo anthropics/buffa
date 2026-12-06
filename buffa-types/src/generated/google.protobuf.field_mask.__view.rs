@@ -269,7 +269,10 @@ impl<'a> ::buffa::MessageView<'a> for FieldMaskView<'a> {
                 )?;
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.paths,
+                        |__owned: &super::super::FieldMask| &__owned.paths,
+                    ),
                 )?;
                 view.paths.push(__elem);
             }
