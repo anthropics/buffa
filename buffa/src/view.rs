@@ -4270,6 +4270,24 @@ mod tests {
         assert_eq!(bounded, expected);
     }
 
+    #[test]
+    fn view_message_field_size_and_put_view_message_field() {
+        let view = SimpleMessageView {
+            id: 300,
+            name: "view",
+        };
+        let inner = view.encode_to_vec();
+        let mut cache = crate::SizeCache::new();
+        let size = crate::types::view_message_field_size(2, &view, &mut cache);
+        assert_eq!(size, 2 + 1 + inner.len() as u64);
+
+        let mut buf = alloc::vec::Vec::new();
+        crate::types::put_view_message_field(16, &view, &mut cache, &mut buf);
+        let mut expected = alloc::vec![0x82, 0x01, inner.len() as u8];
+        expected.extend_from_slice(&inner);
+        assert_eq!(buf, expected);
+    }
+
     /// A `BufMut` with room receives the view through `advance_mut`, not
     /// through `put_*`.
     #[test]

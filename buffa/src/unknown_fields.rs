@@ -36,6 +36,7 @@ impl UnknownFields {
     }
 
     /// Appends an unknown field.
+    #[cfg_attr(feature = "small-code", inline(never))]
     pub fn push(&mut self, field: UnknownField) {
         self.fields.push(field);
     }
@@ -60,11 +61,13 @@ impl UnknownFields {
     }
 
     /// Compute the encoded size of all unknown fields.
+    #[cfg_attr(feature = "small-code", inline(never))]
     pub fn encoded_len(&self) -> usize {
         self.fields.iter().map(|f| f.encoded_len()).sum()
     }
 
     /// Re-encode all unknown fields to `buf` in their original wire format.
+    #[cfg_attr(feature = "small-code", inline(never))]
     pub fn write_to(&self, buf: &mut impl EncodeSink) {
         for field in &self.fields {
             field.write_to(buf);
@@ -149,6 +152,7 @@ pub struct UnknownField {
 
 impl UnknownField {
     /// Compute the encoded size of this field (tag + data).
+    #[cfg_attr(feature = "small-code", inline(never))]
     pub fn encoded_len(&self) -> usize {
         let tag_len =
             crate::encoding::varint_len(((self.number as u64) << 3) | self.data.wire_type_value());
@@ -156,6 +160,7 @@ impl UnknownField {
     }
 
     /// Re-encode this field (tag + data) to `buf` in its original wire format.
+    #[cfg_attr(feature = "small-code", inline(never))]
     pub fn write_to(&self, buf: &mut impl EncodeSink) {
         use crate::encoding::encode_varint;
         let tag_value = ((self.number as u64) << 3) | self.data.wire_type_value();

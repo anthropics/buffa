@@ -86,6 +86,7 @@
 //! | `json` |  | Proto3 JSON via `serde` (the `json_helpers` and `any_registry` modules) |
 //! | `text` |  | Textproto (human-readable) encoding and decoding |
 //! | `arbitrary` |  | `arbitrary::Arbitrary` impls for fuzzing |
+//! | `small-code` |  | Call the helpers that generated code uses for each field out of line instead of inlining them: smaller and slower code, for targets with little flash |
 //!
 //! Generated `string` / `bytes` fields can use a custom owned type (any type
 //! satisfying [`ProtoString`] / [`ProtoBytes`]) selected at code-generation

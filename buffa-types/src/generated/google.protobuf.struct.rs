@@ -607,20 +607,10 @@ impl ::buffa::Message for Value {
                     size += 1u64 + ::buffa::types::BOOL_ENCODED_LEN as u64;
                 }
                 __buffa::oneof::value::Kind::StructValue(x) => {
-                    let __slot = __cache.reserve();
-                    let inner = x.compute_size(__cache);
-                    __cache.set(__slot, inner);
-                    size
-                        += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
-                            + inner as u64;
+                    size += ::buffa::types::message_field_size(1u64, &**x, __cache);
                 }
                 __buffa::oneof::value::Kind::ListValue(x) => {
-                    let __slot = __cache.reserve();
-                    let inner = x.compute_size(__cache);
-                    __cache.set(__slot, inner);
-                    size
-                        += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
-                            + inner as u64;
+                    size += ::buffa::types::message_field_size(1u64, &**x, __cache);
                 }
             }
         }
@@ -649,20 +639,10 @@ impl ::buffa::Message for Value {
                     ::buffa::types::put_bool_field(4u32, *x, buf);
                 }
                 __buffa::oneof::value::Kind::StructValue(x) => {
-                    ::buffa::types::put_len_delimited_header(
-                        5u32,
-                        u64::from(__cache.consume_next()),
-                        buf,
-                    );
-                    x.write_to(__cache, buf);
+                    ::buffa::types::put_message_field(5u32, &**x, __cache, buf);
                 }
                 __buffa::oneof::value::Kind::ListValue(x) => {
-                    ::buffa::types::put_len_delimited_header(
-                        6u32,
-                        u64::from(__cache.consume_next()),
-                        buf,
-                    );
-                    x.write_to(__cache, buf);
+                    ::buffa::types::put_message_field(6u32, &**x, __cache, buf);
                 }
             }
         }
@@ -1056,12 +1036,7 @@ impl ::buffa::Message for ListValue {
         use ::buffa::Enumeration as _;
         let mut size = 0u64;
         for v in &self.values {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::message_field_size(1u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -1074,12 +1049,7 @@ impl ::buffa::Message for ListValue {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         for v in &self.values {
-            ::buffa::types::put_len_delimited_header(
-                1u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_message_field(1u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }

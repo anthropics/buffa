@@ -188,7 +188,8 @@ impl SizeCache {
     /// in pre-order even though the size is known in post-order.
     ///
     /// Used by generated `compute_size` implementations.
-    #[inline]
+    #[cfg_attr(not(feature = "small-code"), inline)]
+    #[cfg_attr(feature = "small-code", inline(never))]
     pub fn reserve(&mut self) -> usize {
         debug_assert!(self.len < u32::MAX, "SizeCache slot count overflow");
         let idx = self.len as usize;
@@ -221,7 +222,8 @@ impl SizeCache {
     /// on this cache (i.e. `idx >= len`). The check always runs; the caller
     /// location is attached only when buffa is compiled with
     /// `debug_assertions`. See [Panic locations](Self#panic-locations).
-    #[inline]
+    #[cfg_attr(not(feature = "small-code"), inline)]
+    #[cfg_attr(feature = "small-code", inline(never))]
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn set(&mut self, idx: usize, size: u32) {
         if idx >= self.len as usize {
@@ -260,7 +262,8 @@ impl SizeCache {
     /// entry points reject over-limit messages before `write_to` runs, so
     /// (like the two-pass byte ledger) the check is debug-only rather than a
     /// release-mode branch on every nested-message write.
-    #[inline]
+    #[cfg_attr(not(feature = "small-code"), inline)]
+    #[cfg_attr(feature = "small-code", inline(never))]
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn consume_next(&mut self) -> u32 {
         let idx = self.cursor as usize;

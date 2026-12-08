@@ -924,6 +924,7 @@ pub trait Message: DefaultInstance + Clone + PartialEq + Send + Sync {
     /// [`merge_length_delimited`](Self::merge_length_delimited) consumes one
     /// depth level before recursing; when the depth reaches zero the call
     /// returns [`DecodeError::RecursionLimitExceeded`].
+    #[cfg_attr(feature = "small-code", inline(never))]
     fn merge_to_limit(
         &mut self,
         buf: &mut impl Buf,
@@ -1033,6 +1034,7 @@ pub trait Message: DefaultInstance + Clone + PartialEq + Send + Sync {
     /// Returns an error if the buffer is too short, if the declared length
     /// exceeds 2 GiB, if the recursion limit is reached, or if the inner
     /// `merge_to_limit` call fails.
+    #[cfg_attr(feature = "small-code", inline(never))]
     fn merge_length_delimited(
         &mut self,
         buf: &mut impl Buf,
