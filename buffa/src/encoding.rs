@@ -117,7 +117,8 @@ impl Tag {
     }
 
     /// Encode a tag to a buffer.
-    #[inline]
+    #[cfg_attr(not(feature = "small-code"), inline)]
+    #[cfg_attr(feature = "small-code", inline(never))]
     pub fn encode(&self, buf: &mut impl EncodeSink) {
         // Cast to u64 before shifting to avoid overflow for large (invalid)
         // field numbers; valid field numbers fit in 29 bits so the result
@@ -132,7 +133,8 @@ impl Tag {
     /// straight from the first byte, without the `Result<u64, _>` that
     /// [`decode_varint`] returns. A longer tag continues in
     /// `decode_varint_multibyte`, so the one-byte check is not repeated.
-    #[inline]
+    #[cfg_attr(not(feature = "small-code"), inline)]
+    #[cfg_attr(feature = "small-code", inline(never))]
     pub fn decode(buf: &mut impl Buf) -> Result<Self, DecodeError> {
         // Fast path: one-byte tag. Covers field numbers 1–15 with any
         // wire type (bits 0-2 = wire type, bits 3-6 = field number, bit 7
@@ -186,7 +188,8 @@ impl Tag {
 /// `for _ in 0..10` adds loop-counter overhead that LLVM cannot eliminate
 /// (it cannot prove the inner `return` always fires), and this function is
 /// called for every tag and varint field on the encode hot path.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_varint(mut value: u64, buf: &mut impl EncodeSink) {
     loop {
         if value < 0x80 {
@@ -279,7 +282,8 @@ pub(crate) fn for_each_packed_varint(
 // skips the out-of-line call and the `Result<u64, _>` returned through
 // memory. The rest of the decoder stays out of line; see
 // `decode_varint_packed` for why force-inlining all of it is not done.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_varint(buf: &mut impl Buf) -> Result<u64, DecodeError> {
     if let Some(&first) = buf.chunk().first() {
         if first < 0x80 {
@@ -524,7 +528,8 @@ fn decode_varint_slow(buf: &mut impl Buf) -> Result<u64, DecodeError> {
 }
 
 /// Compute the encoded length of a varint.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub const fn varint_len(value: u64) -> usize {
     // ceil(significant bits / 7) without a branch or a real division (`/ 64`
     // is a shift). `value | 1` makes zero count as one bit, and
@@ -546,7 +551,8 @@ pub const fn varint_len(value: u64) -> usize {
 ///
 /// Returns an error if the buffer is too short, if a length-delimited payload
 /// length overflows `usize`, or if the wire type is a group.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn skip_field(tag: Tag, buf: &mut impl Buf) -> Result<(), DecodeError> {
     skip_field_depth(tag, buf, crate::RECURSION_LIMIT)
 }

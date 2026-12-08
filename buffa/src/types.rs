@@ -176,7 +176,8 @@ pub(crate) fn zigzag_decode_i64(value: u64) -> i64 {
 /// Negative values are sign-extended to 64 bits before encoding, always
 /// producing a 10-byte varint. Use [`encode_sint32`] when negative values are
 /// common.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_int32(value: i32, buf: &mut impl EncodeSink) {
     // Sign-extend to i64 then reinterpret as u64 per the protobuf spec.
     encode_varint(value as i64 as u64, buf);
@@ -186,27 +187,31 @@ pub fn encode_int32(value: i32, buf: &mut impl EncodeSink) {
 ///
 /// The low 32 bits of the decoded varint are returned; upper bits are
 /// truncated (consistent with the protobuf spec for 32-bit integer types).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_int32(buf: &mut impl Buf) -> Result<i32, DecodeError> {
     let v = decode_varint(buf)?;
     Ok(v as i32)
 }
 
 /// Encode an `int64` value as a varint (wire type 0).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_int64(value: i64, buf: &mut impl EncodeSink) {
     encode_varint(value as u64, buf);
 }
 
 /// Decode an `int64` value from a varint.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_int64(buf: &mut impl Buf) -> Result<i64, DecodeError> {
     let v = decode_varint(buf)?;
     Ok(v as i64)
 }
 
 /// Encode a `uint32` value as a varint (wire type 0).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_uint32(value: u32, buf: &mut impl EncodeSink) {
     encode_varint(value as u64, buf);
 }
@@ -215,20 +220,23 @@ pub fn encode_uint32(value: u32, buf: &mut impl EncodeSink) {
 ///
 /// The low 32 bits of the decoded varint are returned; upper bits are
 /// truncated.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_uint32(buf: &mut impl Buf) -> Result<u32, DecodeError> {
     let v = decode_varint(buf)?;
     Ok(v as u32)
 }
 
 /// Encode a `uint64` value as a varint (wire type 0).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_uint64(value: u64, buf: &mut impl EncodeSink) {
     encode_varint(value, buf);
 }
 
 /// Decode a `uint64` value from a varint.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_uint64(buf: &mut impl Buf) -> Result<u64, DecodeError> {
     decode_varint(buf)
 }
@@ -238,13 +246,15 @@ pub fn decode_uint64(buf: &mut impl Buf) -> Result<u64, DecodeError> {
 /// ZigZag maps signed integers to unsigned so that values with small absolute
 /// magnitude produce short varints. Prefer this over [`encode_int32`] when the
 /// field regularly holds negative values.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_sint32(value: i32, buf: &mut impl EncodeSink) {
     encode_varint(zigzag_encode_i32(value) as u64, buf);
 }
 
 /// Decode a `sint32` value from a ZigZag-encoded varint.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_sint32(buf: &mut impl Buf) -> Result<i32, DecodeError> {
     let v = decode_varint(buf)?;
     // Truncate to u32 before ZigZag decode (spec: upper bits are discarded
@@ -253,13 +263,15 @@ pub fn decode_sint32(buf: &mut impl Buf) -> Result<i32, DecodeError> {
 }
 
 /// Encode a `sint64` value as a varint using ZigZag encoding (wire type 0).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_sint64(value: i64, buf: &mut impl EncodeSink) {
     encode_varint(zigzag_encode_i64(value), buf);
 }
 
 /// Decode a `sint64` value from a ZigZag-encoded varint.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_sint64(buf: &mut impl Buf) -> Result<i64, DecodeError> {
     let v = decode_varint(buf)?;
     Ok(zigzag_decode_i64(v))
@@ -268,7 +280,8 @@ pub fn decode_sint64(buf: &mut impl Buf) -> Result<i64, DecodeError> {
 /// Encode a `bool` value as a varint (wire type 0).
 ///
 /// `true` encodes to `0x01`, `false` to `0x00`.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_bool(value: bool, buf: &mut impl EncodeSink) {
     // Both values are < 0x80, so a single byte is a valid varint.
     buf.put_u8(value as u8);
@@ -278,7 +291,8 @@ pub fn encode_bool(value: bool, buf: &mut impl EncodeSink) {
 ///
 /// Per the protobuf spec, zero decodes as `false`; any non-zero value decodes
 /// as `true`.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_bool(buf: &mut impl Buf) -> Result<bool, DecodeError> {
     let v = decode_varint(buf)?;
     Ok(v != 0)
@@ -448,37 +462,43 @@ extend_packed_varint_fn!(
 /// Encoded length of an `int32` value in bytes.
 ///
 /// Negative values sign-extend to 64 bits and always produce a 10-byte varint.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn int32_encoded_len(value: i32) -> usize {
     varint_len(value as i64 as u64)
 }
 
 /// Encoded length of an `int64` value in bytes.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn int64_encoded_len(value: i64) -> usize {
     varint_len(value as u64)
 }
 
 /// Encoded length of a `uint32` value in bytes.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn uint32_encoded_len(value: u32) -> usize {
     varint_len(value as u64)
 }
 
 /// Encoded length of a `uint64` value in bytes.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn uint64_encoded_len(value: u64) -> usize {
     varint_len(value)
 }
 
 /// Encoded length of a `sint32` value in bytes.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn sint32_encoded_len(value: i32) -> usize {
     varint_len(zigzag_encode_i32(value) as u64)
 }
 
 /// Encoded length of a `sint64` value in bytes.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn sint64_encoded_len(value: i64) -> usize {
     varint_len(zigzag_encode_i64(value))
 }
@@ -491,13 +511,15 @@ pub const BOOL_ENCODED_LEN: usize = 1;
 // ---------------------------------------------------------------------------
 
 /// Encode a `float` value as 4 bytes little-endian (wire type 5).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_float(value: f32, buf: &mut impl EncodeSink) {
     buf.put_f32_le(value);
 }
 
 /// Decode a `float` value from 4 bytes little-endian.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_float(buf: &mut impl Buf) -> Result<f32, DecodeError> {
     if buf.remaining() < 4 {
         return Err(DecodeError::UnexpectedEof);
@@ -506,13 +528,15 @@ pub fn decode_float(buf: &mut impl Buf) -> Result<f32, DecodeError> {
 }
 
 /// Encode a `fixed32` value as 4 bytes little-endian (wire type 5).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_fixed32(value: u32, buf: &mut impl EncodeSink) {
     buf.put_u32_le(value);
 }
 
 /// Decode a `fixed32` value from 4 bytes little-endian.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_fixed32(buf: &mut impl Buf) -> Result<u32, DecodeError> {
     if buf.remaining() < 4 {
         return Err(DecodeError::UnexpectedEof);
@@ -524,13 +548,15 @@ pub fn decode_fixed32(buf: &mut impl Buf) -> Result<u32, DecodeError> {
 ///
 /// `sfixed32` is a signed 32-bit integer stored as its two's complement
 /// representation in little-endian order — identical bit pattern to `fixed32`.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_sfixed32(value: i32, buf: &mut impl EncodeSink) {
     buf.put_i32_le(value);
 }
 
 /// Decode an `sfixed32` value from 4 bytes little-endian.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_sfixed32(buf: &mut impl Buf) -> Result<i32, DecodeError> {
     if buf.remaining() < 4 {
         return Err(DecodeError::UnexpectedEof);
@@ -543,13 +569,15 @@ pub fn decode_sfixed32(buf: &mut impl Buf) -> Result<i32, DecodeError> {
 // ---------------------------------------------------------------------------
 
 /// Encode a `double` value as 8 bytes little-endian (wire type 1).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_double(value: f64, buf: &mut impl EncodeSink) {
     buf.put_f64_le(value);
 }
 
 /// Decode a `double` value from 8 bytes little-endian.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_double(buf: &mut impl Buf) -> Result<f64, DecodeError> {
     if buf.remaining() < 8 {
         return Err(DecodeError::UnexpectedEof);
@@ -558,13 +586,15 @@ pub fn decode_double(buf: &mut impl Buf) -> Result<f64, DecodeError> {
 }
 
 /// Encode a `fixed64` value as 8 bytes little-endian (wire type 1).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_fixed64(value: u64, buf: &mut impl EncodeSink) {
     buf.put_u64_le(value);
 }
 
 /// Decode a `fixed64` value from 8 bytes little-endian.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_fixed64(buf: &mut impl Buf) -> Result<u64, DecodeError> {
     if buf.remaining() < 8 {
         return Err(DecodeError::UnexpectedEof);
@@ -576,13 +606,15 @@ pub fn decode_fixed64(buf: &mut impl Buf) -> Result<u64, DecodeError> {
 ///
 /// `sfixed64` is a signed 64-bit integer stored as its two's complement
 /// representation in little-endian order — identical bit pattern to `fixed64`.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_sfixed64(value: i64, buf: &mut impl EncodeSink) {
     buf.put_i64_le(value);
 }
 
 /// Decode an `sfixed64` value from 8 bytes little-endian.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_sfixed64(buf: &mut impl Buf) -> Result<i64, DecodeError> {
     if buf.remaining() < 8 {
         return Err(DecodeError::UnexpectedEof);
@@ -694,7 +726,9 @@ macro_rules! put_field_fn {
         // variants (already inlined). With the field number a literal at the call
         // site, inlining const-folds the tag to constant byte store(s): one byte
         // for field numbers 1-15, a few for larger numbers.
-        #[inline(always)]
+        // The `small-code` feature makes them out-of-line calls instead.
+        #[cfg_attr(not(feature = "small-code"), inline(always))]
+        #[cfg_attr(feature = "small-code", inline(never))]
         pub fn $name(field_number: u32, value: $value, buf: &mut impl EncodeSink) {
             Tag::new(field_number, $wire).encode(buf);
             $encode(value, buf);
@@ -821,7 +855,8 @@ impl AsSharedBytes for &[u8] {
 /// segments; `Vec<u8>` and view `&[u8]` values fall back to
 /// [`EncodeSink::put_slice`], where the rope's backing-buffer capture can
 /// still apply.
-#[inline(always)]
+#[cfg_attr(not(feature = "small-code"), inline(always))]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn put_shared_bytes_field<B: AsSharedBytes, S: EncodeSink>(
     field_number: u32,
     value: &B,
@@ -838,7 +873,8 @@ pub fn put_shared_bytes_field<B: AsSharedBytes, S: EncodeSink>(
 /// The tagless sibling of [`put_shared_bytes_field`] and the shared-aware
 /// counterpart of [`encode_bytes`]; map value codecs use it directly (the
 /// map entry writes the value tag itself).
-#[inline(always)]
+#[cfg_attr(not(feature = "small-code"), inline(always))]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_shared_bytes<B: AsSharedBytes, S: EncodeSink>(value: &B, buf: &mut S) {
     let slice = value.as_bytes_slice();
     encode_varint(slice.len() as u64, buf);
@@ -870,22 +906,91 @@ pub fn encode_shared_bytes<B: AsSharedBytes, S: EncodeSink>(value: &B, buf: &mut
 /// callers holding a `u32` (e.g. from
 /// [`SizeCache::consume_next`](crate::SizeCache::consume_next)) widen with
 /// `u64::from`.
-#[inline(always)]
+#[cfg_attr(not(feature = "small-code"), inline(always))]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn put_len_delimited_header(field_number: u32, len: u64, buf: &mut impl EncodeSink) {
     Tag::new(field_number, WireType::LengthDelimited).encode(buf);
     encode_varint(len, buf);
 }
 
 /// Write a group field's `StartGroup` tag.
-#[inline(always)]
+#[cfg_attr(not(feature = "small-code"), inline(always))]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn put_group_start(field_number: u32, buf: &mut impl EncodeSink) {
     Tag::new(field_number, WireType::StartGroup).encode(buf);
 }
 
 /// Write a group field's `EndGroup` tag.
-#[inline(always)]
+#[cfg_attr(not(feature = "small-code"), inline(always))]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn put_group_end(field_number: u32, buf: &mut impl EncodeSink) {
     Tag::new(field_number, WireType::EndGroup).encode(buf);
+}
+
+/// Size a sub-message field: its tag (`tag_len` bytes), length prefix, and
+/// payload.
+///
+/// Used by generated `compute_size`. Reserves the sub-message's
+/// [`SizeCache`](crate::SizeCache) slot, which [`put_message_field`] reads
+/// back in the write pass.
+#[cfg_attr(not(feature = "small-code"), inline(always))]
+#[cfg_attr(feature = "small-code", inline(never))]
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn message_field_size<M: crate::Message>(
+    tag_len: u64,
+    msg: &M,
+    cache: &mut crate::SizeCache,
+) -> u64 {
+    let slot = cache.reserve();
+    let inner = msg.compute_size(cache);
+    cache.set(slot, inner);
+    tag_len + crate::encoding::varint_len(inner as u64) as u64 + inner as u64
+}
+
+/// Write a sub-message field that [`message_field_size`] sized: the tag, the
+/// cached length, and the payload.
+///
+/// Used by generated `write_to`.
+#[cfg_attr(not(feature = "small-code"), inline(always))]
+#[cfg_attr(feature = "small-code", inline(never))]
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn put_message_field<M: crate::Message>(
+    field_number: u32,
+    msg: &M,
+    cache: &mut crate::SizeCache,
+    buf: &mut impl EncodeSink,
+) {
+    put_len_delimited_header(field_number, u64::from(cache.consume_next()), buf);
+    msg.write_to(cache, buf);
+}
+
+/// [`message_field_size`] for a message view.
+#[cfg_attr(not(feature = "small-code"), inline(always))]
+#[cfg_attr(feature = "small-code", inline(never))]
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn view_message_field_size<'a, V: crate::ViewEncode<'a>>(
+    tag_len: u64,
+    view: &V,
+    cache: &mut crate::SizeCache,
+) -> u64 {
+    let slot = cache.reserve();
+    let inner = view.compute_size(cache);
+    cache.set(slot, inner);
+    tag_len + crate::encoding::varint_len(inner as u64) as u64 + inner as u64
+}
+
+/// [`put_message_field`] for a message view.
+#[cfg_attr(not(feature = "small-code"), inline(always))]
+#[cfg_attr(feature = "small-code", inline(never))]
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn put_view_message_field<'a, V: crate::ViewEncode<'a>>(
+    field_number: u32,
+    view: &V,
+    cache: &mut crate::SizeCache,
+    buf: &mut impl EncodeSink,
+) {
+    put_len_delimited_header(field_number, u64::from(cache.consume_next()), buf);
+    view.write_to(cache, buf);
 }
 
 // ---------------------------------------------------------------------------
@@ -894,7 +999,8 @@ pub fn put_group_end(field_number: u32, buf: &mut impl EncodeSink) {
 
 /// Encode a `string` value as a varint length prefix followed by UTF-8 bytes
 /// (wire type 2).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_string(value: &str, buf: &mut impl EncodeSink) {
     encode_varint(value.len() as u64, buf);
     buf.put_slice(value.as_bytes());
@@ -915,7 +1021,8 @@ pub fn encode_string(value: &str, buf: &mut impl EncodeSink) {
 ///
 /// If `buf.chunk()` returns an empty slice before `len` bytes have been copied.
 /// The stock `copy_to_slice` spins forever on such a `Buf`; this one names it.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 fn copy_into_spare(buf: &mut impl Buf, dst: &mut Vec<u8>, len: usize) {
     dst.reserve(len);
     let start = dst.len();
@@ -966,7 +1073,8 @@ fn copy_into_spare(buf: &mut impl Buf, dst: &mut Vec<u8>, len: usize) {
 ///
 /// If `buf.chunk()` returns an empty slice before `buf.remaining()` bytes have
 /// been read — a `Buf` that violates its own contract.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_string(buf: &mut impl Buf) -> Result<String, DecodeError> {
     let len = decode_varint(buf)?;
     let len = usize::try_from(len).map_err(|_| DecodeError::MessageTooLarge)?;
@@ -1015,7 +1123,8 @@ pub fn decode_string(buf: &mut impl Buf) -> Result<String, DecodeError> {
 ///
 /// If `buf.chunk()` returns an empty slice before `buf.remaining()` bytes have
 /// been read — a `Buf` that violates its own contract. `value` is left empty.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn merge_string(value: &mut String, buf: &mut impl Buf) -> Result<(), DecodeError> {
     let len = decode_varint(buf)?;
     let len = usize::try_from(len).map_err(|_| DecodeError::MessageTooLarge)?;
@@ -1237,7 +1346,8 @@ impl<'a> WirePayload<'a> {
 ///
 /// On any error the `buf` cursor position is unspecified: a decode error aborts
 /// the whole decode, so the buffer is not left in a recoverable state.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub(crate) fn read_field_payload<R>(
     buf: &mut impl Buf,
     prefer_owned: bool,
@@ -1270,7 +1380,8 @@ pub(crate) fn read_field_payload<R>(
 
 /// Compute the encoded byte count of a `string` value (varint length prefix +
 /// UTF-8 byte count), excluding the field tag.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn string_encoded_len(value: &str) -> usize {
     let len = value.len();
     varint_len(len as u64) + len
@@ -1443,14 +1554,16 @@ const _: fn() = || {
 /// - [`DecodeError::MessageTooLarge`] if the declared length overflows `usize`.
 /// - [`DecodeError::InvalidUtf8`] (or another error) as returned by the
 ///   representation's [`from_wire`](ProtoString::from_wire).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_string_to<S: ProtoString>(buf: &mut impl Buf) -> Result<S, DecodeError> {
     read_field_payload(buf, false, S::from_wire)
 }
 
 /// Encode a `bytes` value as a varint length prefix followed by raw bytes
 /// (wire type 2).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn encode_bytes(value: &[u8], buf: &mut impl EncodeSink) {
     encode_varint(value.len() as u64, buf);
     buf.put_slice(value);
@@ -1471,7 +1584,8 @@ pub fn encode_bytes(value: &[u8], buf: &mut impl EncodeSink) {
 ///
 /// If `buf.chunk()` returns an empty slice before `buf.remaining()` bytes have
 /// been read — a `Buf` that violates its own contract.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_bytes(buf: &mut impl Buf) -> Result<Vec<u8>, DecodeError> {
     let len = decode_varint(buf)?;
     let len = usize::try_from(len).map_err(|_| DecodeError::MessageTooLarge)?;
@@ -1503,7 +1617,8 @@ pub fn decode_bytes(buf: &mut impl Buf) -> Result<Vec<u8>, DecodeError> {
 /// - [`DecodeError::UnexpectedEof`] if the buffer has fewer bytes than the
 ///   declared length.
 /// - [`DecodeError::MessageTooLarge`] if the declared length overflows `usize`.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_bytes_to_bytes(buf: &mut impl Buf) -> Result<Bytes, DecodeError> {
     let len = decode_varint(buf)?;
     let len = usize::try_from(len).map_err(|_| DecodeError::MessageTooLarge)?;
@@ -1777,7 +1892,8 @@ const _: fn() = || {
 /// - [`DecodeError::MessageTooLarge`] if the declared length overflows `usize`.
 /// - Any error returned by the representation's
 ///   [`from_wire`](ProtoBytes::from_wire).
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn decode_bytes_to<B: ProtoBytes>(buf: &mut impl Buf) -> Result<B, DecodeError> {
     read_field_payload(buf, B::PREFERS_OWNED_PAYLOAD, B::from_wire)
 }
@@ -1967,7 +2083,8 @@ const _: fn() = || {
 ///
 /// If `buf.chunk()` returns an empty slice before `buf.remaining()` bytes have
 /// been read — a `Buf` that violates its own contract. `value` is left empty.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn merge_bytes(value: &mut Vec<u8>, buf: &mut impl Buf) -> Result<(), DecodeError> {
     let len = decode_varint(buf)?;
     let len = usize::try_from(len).map_err(|_| DecodeError::MessageTooLarge)?;
@@ -1981,7 +2098,8 @@ pub fn merge_bytes(value: &mut Vec<u8>, buf: &mut impl Buf) -> Result<(), Decode
 
 /// Compute the encoded byte count of a `bytes` value (varint length prefix +
 /// byte count), excluding the field tag.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn bytes_encoded_len(value: &[u8]) -> usize {
     let len = value.len();
     varint_len(len as u64) + len
@@ -1999,7 +2117,8 @@ pub fn bytes_encoded_len(value: &[u8]) -> usize {
 ///   declared length.
 /// - [`DecodeError::MessageTooLarge`] if the declared length overflows `usize`.
 /// - [`DecodeError::InvalidUtf8`] if the bytes are not valid UTF-8.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn borrow_str<'a>(buf: &mut &'a [u8]) -> Result<&'a str, DecodeError> {
     let len = decode_varint(buf)?;
     let len = usize::try_from(len).map_err(|_| DecodeError::MessageTooLarge)?;
@@ -2030,7 +2149,8 @@ pub fn borrow_str<'a>(buf: &mut &'a [u8]) -> Result<&'a str, DecodeError> {
 /// - [`DecodeError::UnexpectedEof`] if the buffer has fewer bytes than the
 ///   declared length.
 /// - [`DecodeError::MessageTooLarge`] if the declared length overflows `usize`.
-#[inline]
+#[cfg_attr(not(feature = "small-code"), inline)]
+#[cfg_attr(feature = "small-code", inline(never))]
 pub fn borrow_bytes<'a>(buf: &mut &'a [u8]) -> Result<&'a [u8], DecodeError> {
     let len = decode_varint(buf)?;
     let len = usize::try_from(len).map_err(|_| DecodeError::MessageTooLarge)?;
@@ -2367,6 +2487,29 @@ mod tests {
         Tag::new(4, WireType::StartGroup).encode(&mut split);
         Tag::new(4, WireType::EndGroup).encode(&mut split);
         assert_eq!(fused, split);
+    }
+
+    #[test]
+    fn message_field_size_and_put_message_field() {
+        use crate::test_doubles::Mismatched;
+        let first = Mismatched {
+            declared: 2,
+            written: 2,
+        };
+        let second = Mismatched {
+            declared: 200,
+            written: 200,
+        };
+        let mut cache = crate::SizeCache::new();
+        assert_eq!(message_field_size(1, &first, &mut cache), 1 + 1 + 2);
+        assert_eq!(message_field_size(2, &second, &mut cache), 2 + 2 + 200);
+
+        let mut buf = Vec::new();
+        put_message_field(1, &first, &mut cache, &mut buf);
+        put_message_field(20, &second, &mut cache, &mut buf);
+        let mut expected = vec![0x0a, 2, 0x55, 0x55, 0xa2, 0x01, 0xc8, 0x01];
+        expected.extend([0x55; 200]);
+        assert_eq!(buf, expected);
     }
 
     // -----------------------------------------------------------------------
