@@ -648,7 +648,9 @@ Passed via `opt:` (works for `remote:` and `local:`):
 | `gate_impls=true` | Wrap json/views/text impls in `#[cfg(feature = ...)]` for library crates whose generated code is a public dependency surface (default: emitted unconditionally) |
 | `json_feature=<name>` | Rename the crate feature a gated impl kind is conditioned on (also `views_feature=`, `text_feature=`, `reflect_feature=`); inert without `gate_impls=true` |
 | `with_setters=false` | Disable `with_<name>()` builder-style setters for explicit-presence fields (default: emitted) |
-| `map_entries_omit_defaults=true` | Encode map entries as prost does: an entry's key or value at its default is left out, the entry itself is kept, in the messages generated with it (default: both written). Maps with several entries keep `HashMap` order, so they match prost's `btree_map` bytes only through `buffa-build`'s `map_type` — see [Map entries](migration-from-prost.md#map-entries) |
+| `map_entries_omit_defaults=true` | Encode map entries as prost does: an entry's key or value at its default is left out, the entry itself is kept, in the messages generated with it (default: both written). For maps with several entries to match prost's `btree_map` bytes, also use `map_type=btree_map` — see [Map entries](migration-from-prost.md#map-entries) |
+| `map_type=btree_map` | Generate every `map` field as a `BTreeMap`, whose entries encode in key order, instead of a `HashMap` (default `hash_map`). Custom map types are builder-only (`map_type_custom`) |
+| `map_type_in=<path>=<repr>` | Choose `btree_map` or `hash_map` for matching `map` fields. Repeatable; leading dot optional; applied after `map_type` whatever the option order, and the last matching rule wins |
 | `lazy_views=true` | Generate the lazy view family alongside the strict views (default: false) — see [Lazy views](#lazy-views--lazy_viewstrue) |
 | `register_types=false` | Disable the per-package `register_types()` helper that populates a `MessageRegistry` (default: emitted) |
 | `allow_message_set=true` | Permit `option message_set_wire_format = true;` instead of rejecting it (default: false) |

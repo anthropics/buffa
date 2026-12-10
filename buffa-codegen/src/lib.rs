@@ -2509,15 +2509,16 @@ pub enum CodeGenWarning {
     },
 }
 
-/// The `buffa-build` methods that add to the field-type rule list `option`,
-/// for [`CodeGenWarning::FieldTypeRuleMatchedNothing`]'s text. A user of
-/// `buffa-build` typed one of these, not the [`CodeGenConfig`] field's name.
-fn field_type_rule_builders(option: &str) -> &'static str {
+/// The `buffa-build` methods and `protoc-gen-buffa` options that add to the
+/// field-type rule list `option`, for
+/// [`CodeGenWarning::FieldTypeRuleMatchedNothing`]'s text. A user typed one of
+/// these, not the [`CodeGenConfig`] field's name.
+fn field_type_rule_sources(option: &str) -> &'static str {
     match option {
-        "bytes_fields" => "bytes_type_in / use_bytes_type_in / bytes_type_custom_in",
-        "string_fields" => "string_type_in / string_type_custom_in",
-        "map_fields" => "map_type_in / map_type_custom_in",
-        "repeated_fields" => "repeated_type_in / repeated_type_custom_in",
+        "bytes_fields" => "buffa-build: bytes_type_in / use_bytes_type_in / bytes_type_custom_in",
+        "string_fields" => "buffa-build: string_type_in / string_type_custom_in",
+        "map_fields" => "buffa-build: map_type_in / map_type_custom_in; plugin: map_type_in",
+        "repeated_fields" => "buffa-build: repeated_type_in / repeated_type_custom_in",
         _ => "",
     }
 }
@@ -2728,8 +2729,8 @@ impl core::fmt::Display for CodeGenWarning {
                 option,
                 matches_ungenerated,
             } => {
-                let builders = field_type_rule_builders(option);
-                write!(f, "{option} rule '{rule}' (buffa-build: {builders}) ")?;
+                let sources = field_type_rule_sources(option);
+                write!(f, "{option} rule '{rule}' ({sources}) ")?;
                 if *matches_ungenerated {
                     write!(
                         f,
