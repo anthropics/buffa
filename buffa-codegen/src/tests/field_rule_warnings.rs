@@ -310,8 +310,8 @@ fn the_warning_names_the_buffa_build_methods() {
     .to_string();
     assert!(
         typo.starts_with(
-            "map_fields rule '.items' (buffa-build: map_type_in / map_type_custom_in) \
-             matched no field of a generated message"
+            "map_fields rule '.items' (buffa-build: map_type_in / map_type_custom_in; \
+             plugin: map_type_in) matched no field of a generated message"
         ),
         "{typo}"
     );

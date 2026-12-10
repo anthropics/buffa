@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+    **`protoc-gen-buffa` options `map_type` and `map_type_in`** (closes #574). `map_type=btree_map` generates every `map` field as a `BTreeMap`, and the repeatable `map_type_in=<path>=<repr>` chooses `btree_map` or `hash_map` for matching fields, as `buffa_build::Config::map_type` and `map_type_in` do. A `BTreeMap` encodes its entries in key order, so crates generated through the plugin (for example with `buf generate`) can now write the same entries as the same bytes on every run and build, where the default `HashMap` order can change between them. `map_type` applies before every `map_type_in` rule, whatever the option order. Custom map types remain builder-only, and a `map_type_in` rule that matches no field is named in the codegen warning.
+time: 2026-12-10T12:00:00+00:00

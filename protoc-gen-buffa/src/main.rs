@@ -21,7 +21,7 @@ use buffa_codegen::generated::compiler::code_generator_response::File as CodeGen
 use buffa_codegen::generated::compiler::CodeGeneratorResponse;
 use buffa_codegen::generated::descriptor::Edition;
 
-use buffa_codegen::{CodeGenConfig, CodecStrategy, EnumTypeOverride, FeatureOverride};
+use buffa_codegen::{CodeGenConfig, CodecStrategy, EnumTypeOverride, FeatureOverride, MapRepr};
 
 const HELP: &str = "\
 protoc-gen-buffa — protoc plugin for generating Rust code with buffa.
@@ -188,6 +188,7 @@ struct PluginConfig {
 fn parse_config(params: &str) -> Result<PluginConfig, String> {
     let mut codegen = CodeGenConfig::default();
     let mut unbox_oneof = false;
+    let mut map_type = None;
 
     if params.is_empty() {
         return Ok(PluginConfig { codegen });
@@ -376,6 +377,25 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
                     parse_codec_strategy(strategy)?,
                 ));
             }
+            // `map_type=btree_map` selects the owned collection of every
+            // `map` field (default `hash_map`). Path-scoped rules use the
+            // repeatable `map_type_in=<path>=<repr>`, whatever the option
+            // order; the last matching rule wins. Custom map types stay
+            // builder-only.
+            "map_type" => map_type = Some(parse_map_repr(value)?),
+            "map_type_in" => {
+                let (path, repr) = value.rsplit_once('=').ok_or_else(|| {
+                    format!(
+                        "invalid map_type_in format '{value}', expected \
+                         'map_type_in=<proto_path>=<repr>' \
+                         (e.g. 'map_type_in=.my.pkg.Msg.field=btree_map')"
+                    )
+                })?;
+                codegen.map_fields.push((
+                    normalize_proto_path(path.trim(), "map_type_in")?,
+                    parse_map_repr(repr)?,
+                ));
+            }
             // `type_name_prefix=Rpc` prepends a prefix to every generated
             // message/enum type name (and their view types). The value is
             // passed through verbatim; buffa-codegen rejects anything that
@@ -463,6 +483,12 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
         codegen.unboxed_oneof_fields.push(".".to_string());
     }
 
+    // The global default goes first, so every `map_type_in` rule overrides it
+    // wherever it appears in the parameter string.
+    if let Some(repr) = map_type {
+        codegen.map_fields.insert(0, (".".to_string(), repr));
+    }
+
     // Without reflection there is no embedded descriptor pool to share.
     // Codegen core rejects this too, but its message names the CodeGenConfig
     // field (`generate_reflection`), which a buf.gen.yaml user never sees —
@@ -531,6 +557,17 @@ fn parse_codec_strategy(value: &str) -> Result<CodecStrategy, String> {
         "table" => Ok(CodecStrategy::Table),
         other => Err(format!(
             "invalid codec strategy '{other}', expected 'unrolled' or 'table'"
+        )),
+    }
+}
+
+fn parse_map_repr(value: &str) -> Result<MapRepr, String> {
+    match value.trim() {
+        "hash_map" => Ok(MapRepr::HashMap),
+        "btree_map" => Ok(MapRepr::BTreeMap),
+        other => Err(format!(
+            "invalid map type '{other}', expected 'hash_map' or 'btree_map' \
+             (custom map types are available only through buffa-build's map_type_custom_in)"
         )),
     }
 }
@@ -871,6 +908,43 @@ mod tests {
         let err = parse_err("codec_strategy_in=.my.pkg.Msg=");
         assert!(err.contains("invalid codec strategy ''"), "{err}");
         let err = parse_err("codec_strategy_in==table");
+        assert!(err.contains("non-empty proto path"), "{err}");
+    }
+
+    #[test]
+    fn map_type_sets_the_default_before_the_rules_whatever_the_order() {
+        let config = parse_config(
+            "map_type_in=my.pkg.Msg.cache=hash_map,map_type=btree_map,\
+             map_type_in= .my.pkg.Other. =btree_map",
+        )
+        .unwrap();
+        assert_eq!(
+            config.codegen.map_fields,
+            vec![
+                (".".to_string(), MapRepr::BTreeMap),
+                (".my.pkg.Msg.cache".to_string(), MapRepr::HashMap),
+                (".my.pkg.Other".to_string(), MapRepr::BTreeMap),
+            ]
+        );
+        // The last `map_type` is the default.
+        let config = parse_config("map_type=btree_map,map_type=hash_map").unwrap();
+        assert_eq!(
+            config.codegen.map_fields,
+            vec![(".".to_string(), MapRepr::HashMap)]
+        );
+        assert!(parse_config("").unwrap().codegen.map_fields.is_empty());
+    }
+
+    #[test]
+    fn map_type_rejects_unknown_reprs_and_malformed_rules() {
+        let err = parse_err("map_type=ordered");
+        assert!(err.contains("invalid map type 'ordered'"), "{err}");
+        let err = parse_err("map_type_in=.my.pkg.Msg.field");
+        assert!(err.contains("map_type_in=<proto_path>=<repr>"), "{err}");
+        let err = parse_err("map_type_in=.my.pkg.Msg.field=");
+        assert!(err.contains("invalid map type ''"), "{err}");
+        let err = parse_err("map_type_in==btree_map");
+        assert!(err.contains("map_type_in rules"), "{err}");
         assert!(err.contains("non-empty proto path"), "{err}");
     }
 
