@@ -86,7 +86,7 @@ Or use `.include_file("_include.rs")` in the build config and `include!` that si
 
 ## 3. Optional message fields
 
-This is the biggest API change. Prost uses `Option<Box<M>>`, which requires explicit unwrapping. Buffa uses `MessageField<M>`, which derefs to a default instance when unset.
+For a singular proto3 message field, prost normally generates `Option<M>`. It generates `Option<Box<M>>` when it needs to break a recursive type cycle or when the field is configured with `prost_build::Config::boxed`. Buffa's `MessageField` dereferences to the default message when unset.
 
 ```diff
  // Reading a sub-message field
@@ -99,10 +99,10 @@ This is the biggest API change. Prost uses `Option<Box<M>>`, which requires expl
 +}
 
  // Setting
--msg.address = Some(Box::new(Address {
+-msg.address = Some(Address {
 -    street: "123 Main".into(),
 -    ..Default::default()
--}));
+-});
 +msg.address = Address {
 +    street: "123 Main".into(),
 +    ..Default::default()
@@ -116,7 +116,7 @@ This is the biggest API change. Prost uses `Option<Box<M>>`, which requires expl
 +msg.address = buffa::MessageField::none();
 
  // Converting to Option for interop
--let opt: Option<&Address> = msg.address.as_deref();
+-let opt: Option<&Address> = msg.address.as_ref();
 +let opt: Option<&Address> = msg.address.as_option();
 
  // Converting an Option<&Address> back to a field (clones the Address)
@@ -127,7 +127,9 @@ This is the biggest API change. Prost uses `Option<Box<M>>`, which requires expl
 +let addr = msg.address.ok_or_else(|| Error::missing("address"))?;  // same
 ```
 
-`==` on a `MessageField` includes presence, as it does on prost's `Option<Box<M>>`: an unset field differs from one set to `M::default()`.
+For a boxed prost field, use `as_deref()` in place of `as_ref()` to get an `Option<&Address>`. The buffa examples are the same whether prost boxes the field or not.
+
+As with prost's `Option`, equality on a `MessageField` includes presence. An unset field differs from one set to the default message. Dereferencing both sides ignores presence only at that level. For example, if `a.person` is unset and `b.person` contains only an explicitly set, empty `address`, then `*a.person != *b.person` because the addresses differ in presence. Comparing `*a.person.address == *b.person.address` gives `true`.
 
 ## 4. Enum fields
 
@@ -314,7 +316,7 @@ Features that buffa has but prost does not:
 
 | buffa feature | prost equivalent |
 |---------------|-----------------|
-| `MessageField<T>` (deref to default) | `Option<Box<T>>` (manual unwrap) |
+| `MessageField` (deref to default) | `Option<T>`, or `Option<Box<T>>` for boxed fields |
 | `EnumValue<E>` (typed open enums) | `i32` (raw integer) |
 | Zero-copy `MessageView` types | None |
 | Unknown field preservation | None |
