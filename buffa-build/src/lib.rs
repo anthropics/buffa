@@ -1006,6 +1006,10 @@ impl Config {
     /// (the proto3 JSON encoding for `bytes`). Keep strict mapping disabled
     /// for fields that need JSON string interop with other implementations.
     ///
+    /// With [`generate_reflection`](Self::generate_reflection), compilation fails
+    /// if this option maps any generated string to bytes. The reflection
+    /// descriptor still requires a UTF-8 string.
+    ///
     /// **Interaction with [`use_bytes_type`]**: when both are enabled,
     /// `map<bytes, bytes>` values stay `Vec<u8>` (the bytes-keyed JSON helper
     /// is concrete `HashMap<Vec<u8>, Vec<u8>>`). All other `bytes` shapes —
