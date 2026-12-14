@@ -243,39 +243,19 @@ impl ::buffa::Message for Api {
             size += 1u64 + ::buffa::types::string_encoded_len(&self.name) as u64;
         }
         for v in &self.methods {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::message_field_size(1u64, v, __cache);
         }
         for v in &self.options {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::message_field_size(1u64, v, __cache);
         }
         if !self.version.is_empty() {
             size += 1u64 + ::buffa::types::string_encoded_len(&self.version) as u64;
         }
         if let ::core::option::Option::Some(__v) = self.source_context.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::message_field_size(1u64, __v, __cache);
         }
         for v in &self.mixins {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::message_field_size(1u64, v, __cache);
         }
         {
             let val = self.syntax.to_i32();
@@ -300,39 +280,19 @@ impl ::buffa::Message for Api {
             ::buffa::types::put_string_field(1u32, &self.name, buf);
         }
         for v in &self.methods {
-            ::buffa::types::put_len_delimited_header(
-                2u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_message_field(2u32, v, __cache, buf);
         }
         for v in &self.options {
-            ::buffa::types::put_len_delimited_header(
-                3u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_message_field(3u32, v, __cache, buf);
         }
         if !self.version.is_empty() {
             ::buffa::types::put_string_field(4u32, &self.version, buf);
         }
         if let ::core::option::Option::Some(__v) = self.source_context.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                5u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_message_field(5u32, __v, __cache, buf);
         }
         for v in &self.mixins {
-            ::buffa::types::put_len_delimited_header(
-                6u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_message_field(6u32, v, __cache, buf);
         }
         {
             let val = self.syntax.to_i32();
@@ -809,12 +769,7 @@ impl ::buffa::Message for Method {
             size += 1u64 + ::buffa::types::BOOL_ENCODED_LEN as u64;
         }
         for v in &self.options {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::message_field_size(1u64, v, __cache);
         }
         {
             let val = self.syntax.to_i32();
@@ -851,12 +806,7 @@ impl ::buffa::Message for Method {
             ::buffa::types::put_bool_field(5u32, self.response_streaming, buf);
         }
         for v in &self.options {
-            ::buffa::types::put_len_delimited_header(
-                6u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_message_field(6u32, v, __cache, buf);
         }
         {
             let val = self.syntax.to_i32();

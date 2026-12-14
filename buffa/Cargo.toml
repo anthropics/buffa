@@ -43,6 +43,10 @@ json = [
 ]
 arbitrary = ["dep:arbitrary"]
 text = []
+# Call the helpers that generated code uses once per field out of line
+# instead of inlining them: smaller and slower generated code, for targets
+# with little flash. Default builds inline them as before.
+small-code = []
 
 [dependencies]
 arbitrary = { workspace = true, optional = true }

@@ -101,12 +101,7 @@ impl<'a> ::buffa::ViewEncode<'a> for FileDescriptorSetView<'a> {
         use ::buffa::Enumeration as _;
         let mut size = 0u64;
         for v in &self.file {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -120,12 +115,7 @@ impl<'a> ::buffa::ViewEncode<'a> for FileDescriptorSetView<'a> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         for v in &self.file {
-            ::buffa::types::put_len_delimited_header(
-                1u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(1u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -721,52 +711,22 @@ impl<'a> ::buffa::ViewEncode<'a> for FileDescriptorProtoView<'a> {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
         for v in &self.message_type {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         for v in &self.enum_type {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         for v in &self.service {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         for v in &self.extension {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         if let ::core::option::Option::Some(__v) = self.source_code_info.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         for v in &self.public_dependency {
             size += 1u64 + ::buffa::types::int32_encoded_len(*v) as u64;
@@ -804,52 +764,22 @@ impl<'a> ::buffa::ViewEncode<'a> for FileDescriptorProtoView<'a> {
             ::buffa::types::put_string_field(3u32, v, buf);
         }
         for v in &self.message_type {
-            ::buffa::types::put_len_delimited_header(
-                4u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(4u32, v, __cache, buf);
         }
         for v in &self.enum_type {
-            ::buffa::types::put_len_delimited_header(
-                5u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(5u32, v, __cache, buf);
         }
         for v in &self.service {
-            ::buffa::types::put_len_delimited_header(
-                6u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(6u32, v, __cache, buf);
         }
         for v in &self.extension {
-            ::buffa::types::put_len_delimited_header(
-                7u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(7u32, v, __cache, buf);
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                8u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(8u32, __v, __cache, buf);
         }
         if let ::core::option::Option::Some(__v) = self.source_code_info.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                9u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(9u32, __v, __cache, buf);
         }
         for v in &self.public_dependency {
             ::buffa::types::put_int32_field(10u32, *v, buf);
@@ -1566,68 +1496,28 @@ impl<'a> ::buffa::ViewEncode<'a> for DescriptorProtoView<'a> {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
         for v in &self.field {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         for v in &self.nested_type {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         for v in &self.enum_type {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         for v in &self.extension_range {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         for v in &self.extension {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         for v in &self.oneof_decl {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         for v in &self.reserved_range {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         for v in &self.reserved_name {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
@@ -1650,68 +1540,28 @@ impl<'a> ::buffa::ViewEncode<'a> for DescriptorProtoView<'a> {
             ::buffa::types::put_string_field(1u32, v, buf);
         }
         for v in &self.field {
-            ::buffa::types::put_len_delimited_header(
-                2u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(2u32, v, __cache, buf);
         }
         for v in &self.nested_type {
-            ::buffa::types::put_len_delimited_header(
-                3u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(3u32, v, __cache, buf);
         }
         for v in &self.enum_type {
-            ::buffa::types::put_len_delimited_header(
-                4u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(4u32, v, __cache, buf);
         }
         for v in &self.extension_range {
-            ::buffa::types::put_len_delimited_header(
-                5u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(5u32, v, __cache, buf);
         }
         for v in &self.extension {
-            ::buffa::types::put_len_delimited_header(
-                6u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(6u32, v, __cache, buf);
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                7u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(7u32, __v, __cache, buf);
         }
         for v in &self.oneof_decl {
-            ::buffa::types::put_len_delimited_header(
-                8u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(8u32, v, __cache, buf);
         }
         for v in &self.reserved_range {
-            ::buffa::types::put_len_delimited_header(
-                9u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(9u32, v, __cache, buf);
         }
         for v in &self.reserved_name {
             ::buffa::types::put_string_field(10u32, v, buf);
@@ -2152,12 +2002,7 @@ pub mod descriptor_proto {
                 size += 1u64 + ::buffa::types::int32_encoded_len(v) as u64;
             }
             if let ::core::option::Option::Some(__v) = self.options.as_option() {
-                let __slot = __cache.reserve();
-                let inner_size = __v.compute_size(__cache);
-                __cache.set(__slot, inner_size);
-                size
-                    += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                        + inner_size as u64;
+                size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
             }
             size += self.__buffa_unknown_fields.encoded_len() as u64;
             ::buffa::saturate_size(size)
@@ -2177,12 +2022,7 @@ pub mod descriptor_proto {
                 ::buffa::types::put_int32_field(2u32, v, buf);
             }
             if let ::core::option::Option::Some(__v) = self.options.as_option() {
-                ::buffa::types::put_len_delimited_header(
-                    3u32,
-                    u64::from(__cache.consume_next()),
-                    buf,
-                );
-                __v.write_to(__cache, buf);
+                ::buffa::types::put_view_message_field(3u32, __v, __cache, buf);
             }
             self.__buffa_unknown_fields.write_to(buf);
         }
@@ -2867,31 +2707,16 @@ impl<'a> ::buffa::ViewEncode<'a> for ExtensionRangeOptionsView<'a> {
         use ::buffa::Enumeration as _;
         let mut size = 0u64;
         for v in &self.declaration {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         if let Some(ref v) = self.verification {
             size += 1u64 + ::buffa::types::int32_encoded_len(v.to_i32()) as u64;
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, __v, __cache);
         }
         for v in &self.uninterpreted_option {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -2905,31 +2730,16 @@ impl<'a> ::buffa::ViewEncode<'a> for ExtensionRangeOptionsView<'a> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         for v in &self.declaration {
-            ::buffa::types::put_len_delimited_header(
-                2u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(2u32, v, __cache, buf);
         }
         if let Some(ref v) = self.verification {
             ::buffa::types::put_int32_field(3u32, v.to_i32(), buf);
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                50u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(50u32, __v, __cache, buf);
         }
         for v in &self.uninterpreted_option {
-            ::buffa::types::put_len_delimited_header(
-                999u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(999u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -3836,12 +3646,7 @@ impl<'a> ::buffa::ViewEncode<'a> for FieldDescriptorProtoView<'a> {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         if let Some(v) = self.oneof_index {
             size += 1u64 + ::buffa::types::int32_encoded_len(v) as u64;
@@ -3885,12 +3690,7 @@ impl<'a> ::buffa::ViewEncode<'a> for FieldDescriptorProtoView<'a> {
             ::buffa::types::put_string_field(7u32, v, buf);
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                8u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(8u32, __v, __cache, buf);
         }
         if let Some(v) = self.oneof_index {
             ::buffa::types::put_int32_field(9u32, v, buf);
@@ -4318,12 +4118,7 @@ impl<'a> ::buffa::ViewEncode<'a> for OneofDescriptorProtoView<'a> {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -4340,12 +4135,7 @@ impl<'a> ::buffa::ViewEncode<'a> for OneofDescriptorProtoView<'a> {
             ::buffa::types::put_string_field(1u32, v, buf);
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                2u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(2u32, __v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -4741,28 +4531,13 @@ impl<'a> ::buffa::ViewEncode<'a> for EnumDescriptorProtoView<'a> {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
         for v in &self.value {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         for v in &self.reserved_range {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         for v in &self.reserved_name {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
@@ -4785,28 +4560,13 @@ impl<'a> ::buffa::ViewEncode<'a> for EnumDescriptorProtoView<'a> {
             ::buffa::types::put_string_field(1u32, v, buf);
         }
         for v in &self.value {
-            ::buffa::types::put_len_delimited_header(
-                2u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(2u32, v, __cache, buf);
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                3u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(3u32, __v, __cache, buf);
         }
         for v in &self.reserved_range {
-            ::buffa::types::put_len_delimited_header(
-                4u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(4u32, v, __cache, buf);
         }
         for v in &self.reserved_name {
             ::buffa::types::put_string_field(5u32, v, buf);
@@ -5479,12 +5239,7 @@ impl<'a> ::buffa::ViewEncode<'a> for EnumValueDescriptorProtoView<'a> {
             size += 1u64 + ::buffa::types::int32_encoded_len(v) as u64;
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -5504,12 +5259,7 @@ impl<'a> ::buffa::ViewEncode<'a> for EnumValueDescriptorProtoView<'a> {
             ::buffa::types::put_int32_field(2u32, v, buf);
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                3u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(3u32, __v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -5843,20 +5593,10 @@ impl<'a> ::buffa::ViewEncode<'a> for ServiceDescriptorProtoView<'a> {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
         for v in &self.method {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -5873,20 +5613,10 @@ impl<'a> ::buffa::ViewEncode<'a> for ServiceDescriptorProtoView<'a> {
             ::buffa::types::put_string_field(1u32, v, buf);
         }
         for v in &self.method {
-            ::buffa::types::put_len_delimited_header(
-                2u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(2u32, v, __cache, buf);
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                3u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(3u32, __v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -6248,12 +5978,7 @@ impl<'a> ::buffa::ViewEncode<'a> for MethodDescriptorProtoView<'a> {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         if self.client_streaming.is_some() {
             size += 1u64 + ::buffa::types::BOOL_ENCODED_LEN as u64;
@@ -6282,12 +6007,7 @@ impl<'a> ::buffa::ViewEncode<'a> for MethodDescriptorProtoView<'a> {
             ::buffa::types::put_string_field(3u32, v, buf);
         }
         if let ::core::option::Option::Some(__v) = self.options.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                4u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(4u32, __v, __cache, buf);
         }
         if let Some(v) = self.client_streaming {
             ::buffa::types::put_bool_field(5u32, v, buf);
@@ -7023,20 +6743,10 @@ impl<'a> ::buffa::ViewEncode<'a> for FileOptionsView<'a> {
             size += 2u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, __v, __cache);
         }
         for v in &self.uninterpreted_option {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -7107,20 +6817,10 @@ impl<'a> ::buffa::ViewEncode<'a> for FileOptionsView<'a> {
             ::buffa::types::put_string_field(45u32, v, buf);
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                50u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(50u32, __v, __cache, buf);
         }
         for v in &self.uninterpreted_option {
-            ::buffa::types::put_len_delimited_header(
-                999u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(999u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -7824,20 +7524,10 @@ impl<'a> ::buffa::ViewEncode<'a> for MessageOptionsView<'a> {
             size += 1u64 + ::buffa::types::BOOL_ENCODED_LEN as u64;
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         for v in &self.uninterpreted_option {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -7866,20 +7556,10 @@ impl<'a> ::buffa::ViewEncode<'a> for MessageOptionsView<'a> {
             ::buffa::types::put_bool_field(11u32, v, buf);
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                12u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(12u32, __v, __cache, buf);
         }
         for v in &self.uninterpreted_option {
-            ::buffa::types::put_len_delimited_header(
-                999u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(999u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -8636,36 +8316,16 @@ impl<'a> ::buffa::ViewEncode<'a> for FieldOptionsView<'a> {
             size += 2u64 + ::buffa::types::int32_encoded_len(v.to_i32()) as u64;
         }
         for v in &self.edition_defaults {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, v, __cache);
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, __v, __cache);
         }
         if let ::core::option::Option::Some(__v) = self.feature_support.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, __v, __cache);
         }
         for v in &self.uninterpreted_option {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -8709,36 +8369,16 @@ impl<'a> ::buffa::ViewEncode<'a> for FieldOptionsView<'a> {
             ::buffa::types::put_int32_field(19u32, v.to_i32(), buf);
         }
         for v in &self.edition_defaults {
-            ::buffa::types::put_len_delimited_header(
-                20u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(20u32, v, __cache, buf);
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                21u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(21u32, __v, __cache, buf);
         }
         if let ::core::option::Option::Some(__v) = self.feature_support.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                22u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(22u32, __v, __cache, buf);
         }
         for v in &self.uninterpreted_option {
-            ::buffa::types::put_len_delimited_header(
-                999u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(999u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -9963,20 +9603,10 @@ impl<'a> ::buffa::ViewEncode<'a> for OneofOptionsView<'a> {
         use ::buffa::Enumeration as _;
         let mut size = 0u64;
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         for v in &self.uninterpreted_option {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -9990,20 +9620,10 @@ impl<'a> ::buffa::ViewEncode<'a> for OneofOptionsView<'a> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                1u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(1u32, __v, __cache, buf);
         }
         for v in &self.uninterpreted_option {
-            ::buffa::types::put_len_delimited_header(
-                999u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(999u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -10382,20 +10002,10 @@ impl<'a> ::buffa::ViewEncode<'a> for EnumOptionsView<'a> {
             size += 1u64 + ::buffa::types::BOOL_ENCODED_LEN as u64;
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         for v in &self.uninterpreted_option {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -10418,20 +10028,10 @@ impl<'a> ::buffa::ViewEncode<'a> for EnumOptionsView<'a> {
             ::buffa::types::put_bool_field(6u32, v, buf);
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                7u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(7u32, __v, __cache, buf);
         }
         for v in &self.uninterpreted_option {
-            ::buffa::types::put_len_delimited_header(
-                999u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(999u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -10864,31 +10464,16 @@ impl<'a> ::buffa::ViewEncode<'a> for EnumValueOptionsView<'a> {
             size += 1u64 + ::buffa::types::BOOL_ENCODED_LEN as u64;
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         if self.debug_redact.is_some() {
             size += 1u64 + ::buffa::types::BOOL_ENCODED_LEN as u64;
         }
         if let ::core::option::Option::Some(__v) = self.feature_support.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
         }
         for v in &self.uninterpreted_option {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -10905,31 +10490,16 @@ impl<'a> ::buffa::ViewEncode<'a> for EnumValueOptionsView<'a> {
             ::buffa::types::put_bool_field(1u32, v, buf);
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                2u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(2u32, __v, __cache, buf);
         }
         if let Some(v) = self.debug_redact {
             ::buffa::types::put_bool_field(3u32, v, buf);
         }
         if let ::core::option::Option::Some(__v) = self.feature_support.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                4u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(4u32, __v, __cache, buf);
         }
         for v in &self.uninterpreted_option {
-            ::buffa::types::put_len_delimited_header(
-                999u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(999u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -11314,20 +10884,10 @@ impl<'a> ::buffa::ViewEncode<'a> for ServiceOptionsView<'a> {
             size += 2u64 + ::buffa::types::BOOL_ENCODED_LEN as u64;
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, __v, __cache);
         }
         for v in &self.uninterpreted_option {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -11344,20 +10904,10 @@ impl<'a> ::buffa::ViewEncode<'a> for ServiceOptionsView<'a> {
             ::buffa::types::put_bool_field(33u32, v, buf);
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                34u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(34u32, __v, __cache, buf);
         }
         for v in &self.uninterpreted_option {
-            ::buffa::types::put_len_delimited_header(
-                999u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(999u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -11743,20 +11293,10 @@ impl<'a> ::buffa::ViewEncode<'a> for MethodOptionsView<'a> {
             size += 2u64 + ::buffa::types::int32_encoded_len(v.to_i32()) as u64;
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            let __slot = __cache.reserve();
-            let inner_size = __v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, __v, __cache);
         }
         for v in &self.uninterpreted_option {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(2u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -11776,20 +11316,10 @@ impl<'a> ::buffa::ViewEncode<'a> for MethodOptionsView<'a> {
             ::buffa::types::put_int32_field(34u32, v.to_i32(), buf);
         }
         if let ::core::option::Option::Some(__v) = self.features.as_option() {
-            ::buffa::types::put_len_delimited_header(
-                35u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            __v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(35u32, __v, __cache, buf);
         }
         for v in &self.uninterpreted_option {
-            ::buffa::types::put_len_delimited_header(
-                999u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(999u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -12174,12 +11704,7 @@ impl<'a> ::buffa::ViewEncode<'a> for UninterpretedOptionView<'a> {
         use ::buffa::Enumeration as _;
         let mut size = 0u64;
         for v in &self.name {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         if let Some(ref v) = self.identifier_value {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
@@ -12211,12 +11736,7 @@ impl<'a> ::buffa::ViewEncode<'a> for UninterpretedOptionView<'a> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         for v in &self.name {
-            ::buffa::types::put_len_delimited_header(
-                2u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(2u32, v, __cache, buf);
         }
         if let Some(ref v) = self.identifier_value {
             ::buffa::types::put_string_field(3u32, v, buf);
@@ -13717,12 +13237,7 @@ impl<'a> ::buffa::ViewEncode<'a> for FeatureSetDefaultsView<'a> {
         use ::buffa::Enumeration as _;
         let mut size = 0u64;
         for v in &self.defaults {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         if let Some(ref v) = self.minimum_edition {
             size += 1u64 + ::buffa::types::int32_encoded_len(v.to_i32()) as u64;
@@ -13742,12 +13257,7 @@ impl<'a> ::buffa::ViewEncode<'a> for FeatureSetDefaultsView<'a> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         for v in &self.defaults {
-            ::buffa::types::put_len_delimited_header(
-                1u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(1u32, v, __cache, buf);
         }
         if let Some(ref v) = self.minimum_edition {
             ::buffa::types::put_int32_field(4u32, v.to_i32(), buf);
@@ -14138,20 +13648,10 @@ pub mod feature_set_defaults {
                 .overridable_features
                 .as_option()
             {
-                let __slot = __cache.reserve();
-                let inner_size = __v.compute_size(__cache);
-                __cache.set(__slot, inner_size);
-                size
-                    += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                        + inner_size as u64;
+                size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
             }
             if let ::core::option::Option::Some(__v) = self.fixed_features.as_option() {
-                let __slot = __cache.reserve();
-                let inner_size = __v.compute_size(__cache);
-                __cache.set(__slot, inner_size);
-                size
-                    += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                        + inner_size as u64;
+                size += ::buffa::types::view_message_field_size(1u64, __v, __cache);
             }
             size += self.__buffa_unknown_fields.encoded_len() as u64;
             ::buffa::saturate_size(size)
@@ -14171,20 +13671,10 @@ pub mod feature_set_defaults {
                 .overridable_features
                 .as_option()
             {
-                ::buffa::types::put_len_delimited_header(
-                    4u32,
-                    u64::from(__cache.consume_next()),
-                    buf,
-                );
-                __v.write_to(__cache, buf);
+                ::buffa::types::put_view_message_field(4u32, __v, __cache, buf);
             }
             if let ::core::option::Option::Some(__v) = self.fixed_features.as_option() {
-                ::buffa::types::put_len_delimited_header(
-                    5u32,
-                    u64::from(__cache.consume_next()),
-                    buf,
-                );
-                __v.write_to(__cache, buf);
+                ::buffa::types::put_view_message_field(5u32, __v, __cache, buf);
             }
             self.__buffa_unknown_fields.write_to(buf);
         }
@@ -14542,12 +14032,7 @@ impl<'a> ::buffa::ViewEncode<'a> for SourceCodeInfoView<'a> {
         use ::buffa::Enumeration as _;
         let mut size = 0u64;
         for v in &self.location {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -14561,12 +14046,7 @@ impl<'a> ::buffa::ViewEncode<'a> for SourceCodeInfoView<'a> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         for v in &self.location {
-            ::buffa::types::put_len_delimited_header(
-                1u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(1u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }
@@ -15475,12 +14955,7 @@ impl<'a> ::buffa::ViewEncode<'a> for GeneratedCodeInfoView<'a> {
         use ::buffa::Enumeration as _;
         let mut size = 0u64;
         for v in &self.annotation {
-            let __slot = __cache.reserve();
-            let inner_size = v.compute_size(__cache);
-            __cache.set(__slot, inner_size);
-            size
-                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+            size += ::buffa::types::view_message_field_size(1u64, v, __cache);
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
@@ -15494,12 +14969,7 @@ impl<'a> ::buffa::ViewEncode<'a> for GeneratedCodeInfoView<'a> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         for v in &self.annotation {
-            ::buffa::types::put_len_delimited_header(
-                1u32,
-                u64::from(__cache.consume_next()),
-                buf,
-            );
-            v.write_to(__cache, buf);
+            ::buffa::types::put_view_message_field(1u32, v, __cache, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
     }

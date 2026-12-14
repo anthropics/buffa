@@ -25,10 +25,11 @@ jobs:
   # ── Fast feedback: lint + test on stable ─────────────────────────────────
   lint-and-test:
     runs-on: ubuntu-latest
-    # 15 rather than 10: documenting the workspace (buffa-test's generated
-    # modules are large) and building buffa-test a second time with its
-    # `arbitrary` feature each add a few minutes on top of a cold-cache build.
-    timeout-minutes: 15
+    # 20 rather than 10: documenting the workspace (buffa-test's generated
+    # modules are large) and building buffa-test again with its `arbitrary`
+    # feature and with buffa's `small-code` feature each add a few minutes on
+    # top of a cold-cache build.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
 
@@ -80,6 +81,13 @@ jobs:
 
       - name: Tests (buffa-test, arbitrary)
         run: cargo test -p buffa-test --features arbitrary --lib --tests
+
+      # `small-code` changes only how buffa's per-field helpers are inlined,
+      # so the same tests must pass with it on. buffa-test runs generated
+      # code through the out-of-line helpers. Local equivalent:
+      # `task test-small-code`.
+      - name: Tests (small-code)
+        run: cargo test -p buffa -p buffa-test --features buffa/small-code --lib --tests
 
       # Rustdoc warnings are errors, in generated docs too: buffa-test's
       # build include!s codegen output (views, lazy views, json, reflect), so

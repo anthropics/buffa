@@ -272,6 +272,13 @@ tasks:
       - cargo clippy -p buffa-test --all-targets --features arbitrary -- -D warnings
       - cargo test -p buffa-test --features arbitrary --lib --tests
 
+  test-small-code:
+    desc: >-
+      Test buffa and buffa-test with buffa's `small-code` feature on. Local
+      mirror of the CI step "Tests (small-code)".
+    cmds:
+      - cargo test -p buffa -p buffa-test --features buffa/small-code --lib --tests
+
   test-codegen:
     desc: >-
       Run codegen integration tests that invoke protoc on real .proto files.

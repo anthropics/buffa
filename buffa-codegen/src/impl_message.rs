@@ -430,8 +430,8 @@ pub fn generate_message_impl(
     for kind in per_field {
         match kind {
             FieldKind::Scalar(f) => {
-                compute_stmts.push(scalar_compute_size_stmt(ctx, f, features)?);
-                write_stmts.push(scalar_write_to_stmt(ctx, f, features)?);
+                compute_stmts.push(scalar_compute_size_stmt(ctx, f, features, false)?);
+                write_stmts.push(scalar_write_to_stmt(ctx, f, features, false)?);
                 merge_arms.push(scalar_merge_arm(
                     ctx,
                     f,
@@ -450,8 +450,8 @@ pub fn generate_message_impl(
             }
             FieldKind::Repeated(f) => {
                 let repr = field_repeated_repr(ctx, proto_fqn, f.name.as_deref().unwrap_or(""));
-                compute_stmts.push(repeated_compute_size_stmt(ctx, f, features, &repr)?);
-                write_stmts.push(repeated_write_to_stmt(ctx, f, features, &repr)?);
+                compute_stmts.push(repeated_compute_size_stmt(ctx, f, features, &repr, false)?);
+                write_stmts.push(repeated_write_to_stmt(ctx, f, features, &repr, false)?);
                 merge_arms.push(repeated_merge_arm(
                     ctx,
                     f,
@@ -830,8 +830,8 @@ pub(crate) fn build_view_encode_methods(
                 write_stmts.push(write);
             }
             FieldKind::Scalar(f) => {
-                compute_stmts.push(scalar_compute_size_stmt(ctx, f, features)?);
-                write_stmts.push(scalar_write_to_stmt(ctx, f, features)?);
+                compute_stmts.push(scalar_compute_size_stmt(ctx, f, features, true)?);
+                write_stmts.push(scalar_write_to_stmt(ctx, f, features, true)?);
             }
             FieldKind::Repeated(f) => {
                 // The view's repeated fields are always borrowed `RepeatedView`s,
@@ -842,12 +842,14 @@ pub(crate) fn build_view_encode_methods(
                     f,
                     features,
                     &crate::RepeatedRepr::Vec,
+                    true,
                 )?);
                 write_stmts.push(repeated_write_to_stmt(
                     ctx,
                     f,
                     features,
                     &crate::RepeatedRepr::Vec,
+                    true,
                 )?);
             }
             // map_{compute_size,write_to}_stmt emit `for (k, v) in &self.field
@@ -883,8 +885,18 @@ pub(crate) fn build_view_encode_methods(
                             .ok_or(CodeGenError::MissingField("field.name"))?,
                     );
                     let tag_len = tag_encoded_len(field_number, wire_type_byte(ty));
-                    size_arms.push(oneof_size_arm(&qualified, &variant, tag_len, ty));
-                    write_arms.push(oneof_write_arm(&qualified, &variant, field_number, ty));
+                    // View oneof enums box every message variant.
+                    size_arms.push(oneof_size_arm(
+                        &qualified, &variant, tag_len, ty, true, true,
+                    ));
+                    write_arms.push(oneof_write_arm(
+                        &qualified,
+                        &variant,
+                        field_number,
+                        ty,
+                        true,
+                        true,
+                    ));
                 }
                 compute_stmts.push(quote! {
                     if let ::core::option::Option::Some(ref v) = self.#field_ident {
@@ -1583,10 +1595,30 @@ const fn tag_encoded_len(field_number: u32, wire_type: u8) -> u64 {
     bits.div_ceil(7) as u64
 }
 
+/// The function that sizes a message field, for a message or, with `view`,
+/// for a message view.
+fn message_field_size_fn(view: bool) -> TokenStream {
+    if view {
+        quote! { ::buffa::types::view_message_field_size }
+    } else {
+        quote! { ::buffa::types::message_field_size }
+    }
+}
+
+/// The function that writes a message field sized by [`message_field_size_fn`].
+fn put_message_field_fn(view: bool) -> TokenStream {
+    if view {
+        quote! { ::buffa::types::put_view_message_field }
+    } else {
+        quote! { ::buffa::types::put_message_field }
+    }
+}
+
 fn scalar_compute_size_stmt(
     ctx: &CodeGenContext,
     field: &FieldDescriptorProto,
     features: &ResolvedFeatures,
+    view: bool,
 ) -> Result<TokenStream, CodeGenError> {
     let field_name = field
         .name
@@ -1700,14 +1732,10 @@ fn scalar_compute_size_stmt(
             // back to `T::default_instance()`, which would pull a lazily
             // initialised static default, its initialiser and drop glue into
             // the binary for every message type an encoder can reach.
+            let message_size = message_field_size_fn(view);
             return Ok(quote! {
                 if let ::core::option::Option::Some(__v) = self.#ident.as_option() {
-                    let __slot = __cache.reserve();
-                    let inner_size = __v.compute_size(__cache);
-                    __cache.set(__slot, inner_size);
-                    size += #tag_len
-                        + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                        + inner_size as u64;
+                    size += #message_size(#tag_len, __v, __cache);
                 }
             });
         }
@@ -1742,6 +1770,7 @@ fn scalar_write_to_stmt(
     ctx: &CodeGenContext,
     field: &FieldDescriptorProto,
     features: &ResolvedFeatures,
+    view: bool,
 ) -> Result<TokenStream, CodeGenError> {
     let field_name = field
         .name
@@ -1827,14 +1856,10 @@ fn scalar_write_to_stmt(
         }
         Type::TYPE_MESSAGE => {
             // `as_option()` for the same reason as in `compute_size`.
+            let put_message = put_message_field_fn(view);
             return Ok(quote! {
                 if let ::core::option::Option::Some(__v) = self.#ident.as_option() {
-                    ::buffa::types::put_len_delimited_header(
-                        #field_number,
-                        u64::from(__cache.consume_next()),
-                        buf,
-                    );
-                    __v.write_to(__cache, buf);
+                    #put_message(#field_number, __v, __cache, buf);
                 }
             });
         }
@@ -2211,6 +2236,7 @@ fn repeated_compute_size_stmt(
     field: &FieldDescriptorProto,
     features: &ResolvedFeatures,
     repr: &crate::RepeatedRepr,
+    view: bool,
 ) -> Result<TokenStream, CodeGenError> {
     let field_name = field
         .name
@@ -2227,14 +2253,10 @@ fn repeated_compute_size_stmt(
 
     if ty == Type::TYPE_MESSAGE {
         // Messages are always length-delimited (one tag per element).
+        let message_size = message_field_size_fn(view);
         return Ok(quote! {
             for v in #elems {
-                let __slot = __cache.reserve();
-                let inner_size = v.compute_size(__cache);
-                __cache.set(__slot, inner_size);
-                size += #ld_tag_len
-                    + ::buffa::encoding::varint_len(inner_size as u64) as u64
-                    + inner_size as u64;
+                size += #message_size(#ld_tag_len, v, __cache);
             }
         });
     }
@@ -2309,6 +2331,7 @@ fn repeated_write_to_stmt(
     field: &FieldDescriptorProto,
     features: &ResolvedFeatures,
     repr: &crate::RepeatedRepr,
+    view: bool,
 ) -> Result<TokenStream, CodeGenError> {
     let field_name = field
         .name
@@ -2320,14 +2343,10 @@ fn repeated_write_to_stmt(
     let elems = repeated_for_iter(&ident, repr);
 
     if ty == Type::TYPE_MESSAGE {
+        let put_message = put_message_field_fn(view);
         return Ok(quote! {
             for v in #elems {
-                ::buffa::types::put_len_delimited_header(
-                    #field_number,
-                    u64::from(__cache.consume_next()),
-                    buf,
-                );
-                v.write_to(__cache, buf);
+                #put_message(#field_number, v, __cache, buf);
             }
         });
     }
@@ -2627,6 +2646,8 @@ fn oneof_size_arm(
     variant_ident: &Ident,
     tag_len: u64,
     ty: Type,
+    view: bool,
+    boxed: bool,
 ) -> TokenStream {
     match ty {
         Type::TYPE_STRING => quote! {
@@ -2644,16 +2665,19 @@ fn oneof_size_arm(
                 size += #tag_len + ::buffa::types::int32_encoded_len(x.to_i32()) as u64;
             }
         },
-        Type::TYPE_MESSAGE => quote! {
-            #enum_ident::#variant_ident(x) => {
-                let __slot = __cache.reserve();
-                let inner = x.compute_size(__cache);
-                __cache.set(__slot, inner);
-                size += #tag_len
-                    + ::buffa::encoding::varint_len(inner as u64) as u64
-                    + inner as u64;
+        Type::TYPE_MESSAGE => {
+            let message_size = message_field_size_fn(view);
+            let msg = if boxed {
+                quote! { &**x }
+            } else {
+                quote! { x }
+            };
+            quote! {
+                #enum_ident::#variant_ident(x) => {
+                    size += #message_size(#tag_len, #msg, __cache);
+                }
             }
-        },
+        }
         Type::TYPE_GROUP => quote! {
             #enum_ident::#variant_ident(x) => {
                 let inner = x.compute_size(__cache);
@@ -2698,6 +2722,8 @@ fn oneof_write_arm(
     variant_ident: &Ident,
     field_number: u32,
     ty: Type,
+    view: bool,
+    boxed: bool,
 ) -> TokenStream {
     match ty {
         Type::TYPE_STRING => quote! {
@@ -2715,16 +2741,19 @@ fn oneof_write_arm(
                 ::buffa::types::put_int32_field(#field_number, x.to_i32(), buf);
             }
         },
-        Type::TYPE_MESSAGE => quote! {
-            #enum_ident::#variant_ident(x) => {
-                ::buffa::types::put_len_delimited_header(
-                    #field_number,
-                    u64::from(__cache.consume_next()),
-                    buf,
-                );
-                x.write_to(__cache, buf);
+        Type::TYPE_MESSAGE => {
+            let put_message = put_message_field_fn(view);
+            let msg = if boxed {
+                quote! { &**x }
+            } else {
+                quote! { x }
+            };
+            quote! {
+                #enum_ident::#variant_ident(x) => {
+                    #put_message(#field_number, #msg, __cache, buf);
+                }
             }
-        },
+        }
         Type::TYPE_GROUP => quote! {
             #enum_ident::#variant_ident(x) => {
                 ::buffa::types::put_group_start(#field_number, buf);
@@ -2929,18 +2958,28 @@ fn generate_oneof_impls(
         let variant_ident = crate::oneof::oneof_variant_ident(field_name);
         let tag_len = tag_encoded_len(field_number, wire_type_byte(ty));
 
-        size_arms.push(oneof_size_arm(&qualified_enum, &variant_ident, tag_len, ty));
+        let variant_fqn = format!(".{proto_fqn}.{oneof_name}.{field_name}");
+        let boxed = crate::oneof::variant_boxed(ctx, ty, &variant_fqn);
+
+        size_arms.push(oneof_size_arm(
+            &qualified_enum,
+            &variant_ident,
+            tag_len,
+            ty,
+            false,
+            boxed,
+        ));
         write_arms.push(oneof_write_arm(
             &qualified_enum,
             &variant_ident,
             field_number,
             ty,
+            false,
+            boxed,
         ));
         let field_features = crate::features::resolve_field(ctx, field, features);
         let bytes_repr = field_bytes_repr(ctx, proto_fqn, field_name);
         let string_repr = field_string_repr(ctx, proto_fqn, field_name);
-        let variant_fqn = format!(".{proto_fqn}.{oneof_name}.{field_name}");
-        let boxed = crate::oneof::variant_boxed(ctx, ty, &variant_fqn);
         // A boxed message/group variant with a custom pointer needs the inner
         // message type (to type the decoded value) and the pointer type (to
         // construct it). Resolve both here; `None` means the default `Box`.
@@ -3277,14 +3316,7 @@ fn map_view_compute_size_stmt(
             }
         }
     } else if val_ty == Type::TYPE_MESSAGE {
-        quote! {
-            #val_tag_len + {
-                let __slot = __cache.reserve();
-                let inner = #v.compute_size(__cache);
-                __cache.set(__slot, inner);
-                ::buffa::encoding::varint_len(inner as u64) as u64 + inner as u64
-            }
-        }
+        quote! { ::buffa::types::view_message_field_size(#val_tag_len, #v, __cache) }
     } else {
         let val_size = map_element_size_expr(val_ty, &v);
         if omit_defaults {

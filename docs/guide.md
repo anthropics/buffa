@@ -30,6 +30,7 @@ This is **optional** — it does not install the library. It puts the `protoc-ge
 | `json` | No | Proto-canonical JSON via serde (works with `no_std` + `alloc`) |
 | `arbitrary` | No | `arbitrary::Arbitrary` derive on generated types, for fuzzing |
 | `text` (`buffa` only) | No | Text format (`textproto`) encode/decode — see [Text format](#text-format-textproto) |
+| `small-code` (`buffa` only) | No | Call the helpers that generated code uses for each field out of line instead of inlining them, for smaller and slower code — see [The `small-code` feature](#the-small-code-feature) |
 | `reflect` (`buffa-types` only) | No | `ReflectMessage` impls for the well-known types, so messages that embed WKTs reflect end to end — see [Runtime reflection](#runtime-reflection) |
 
 ```sh
@@ -1264,6 +1265,30 @@ Codegen prints one warning per run that counts the messages that fell back, grou
 The table code needs Rust 1.77 or later; `buffa-build` returns an error on an older compiler, and the plugin's output does not compile on one. It contains `unsafe` code, in macros inside `buffa`, so the generated code compiles in a crate with `#![forbid(unsafe_code)]`. The `buffa::table` module the code calls may change in any release, so regenerate the code whenever you update `buffa`; a mismatch is a compile error.
 
 `compute_size`, decoding from a contiguous buffer, and encoding into a `BufMut` are compiled in `buffa`, at the `opt-level` `buffa` is built with. A build that sets `opt-level = "z"` for everything can spend a little size to recover speed with `[profile.release.package.buffa] opt-level = 3`. Encoding into any other sink, such as a `Rope`, and the generic wrappers around decoding are compiled in your crate. A map field has no size, write, or decode logic per key or value type; only iterating the map and inserting into it are instantiated per collection type, in the crate that owns the message, at its `opt-level`. Raising `buffa`'s `opt-level` therefore speeds the interpreters but not the hash map's insertion and iteration.
+
+### The `small-code` feature
+
+Generated code calls small helpers in `buffa` for each field: tags, varints, scalar and string encoders and decoders, sizes, sub-message length prefixes, and `SizeCache` slots. By default `buffa` inlines these helpers, so each field of each message carries a copy of them. The `small-code` feature of `buffa` calls them out of line instead. The generated code is the same with and without the feature, and the feature combines with either `codec_strategy`. Under `CodecStrategy::Table` it shrinks the code that the table does not replace, such as views and the messages that stay `Unrolled`.
+
+```toml
+[dependencies]
+buffa = { version = "0.10", default-features = false, features = ["small-code"] }
+```
+
+Cargo turns a feature on for every crate in the build that depends on `buffa`, so a library that enables `small-code` slows the protobuf code of every binary that uses the library. Enable it only in the crate that builds the final binary.
+
+On buffa's benchmark messages plus a copy of `descriptor.proto`, built for `thumbv7em-none-eabihf` with fat LTO, `codegen-units = 1`, and `panic = "abort"`, the feature changes the text section as follows:
+
+| `opt-level` | `codec_strategy` | without | with `small-code` |
+|---|---|---:|---:|
+| `s` | `Unrolled` | 262 KB | 151 KB (−42%) |
+| `s` | `Table` | 190 KB | 121 KB (−37%) |
+| `z` | `Unrolled` | 131 KB | 124 KB (−5%) |
+| `z` | `Table` | 101 KB | 97 KB (−4%) |
+
+At `z`, LLVM already declines to inline most of the helpers, so the feature matters most for builds at `s`. The cost is speed. On x86-64 at `opt-level = 3`, the benchmark messages take about 15% more instructions to decode, 60% more to encode, and 50% more for `compute_size`, and up to twice as many for encoding messages made of many small fields.
+
+The table interpreters call the same helpers, so with `small-code`, building `buffa` at `opt-level = 3` in a `z` build recovers less speed. With fat LTO, it took decoding the benchmark messages to 0.72x the instructions of an all-`z` build, encoding to 0.78x, and `compute_size` to 0.98x, against 0.67x, 0.65x, and 0.76x without the feature.
 
 ### Error handling
 
