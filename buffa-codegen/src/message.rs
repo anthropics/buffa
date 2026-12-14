@@ -2023,6 +2023,8 @@ fn generate_field(
         .as_deref()
         .ok_or(CodeGenError::MissingField("field.name"))?;
     let field_number = field.number.unwrap_or(0);
+    let field_fqn = format!("{}.{}", proto_fqn, field_name);
+    crate::impl_message::check_reflection_mapping(ctx, Some(msg), field, features, &field_fqn)?;
 
     // Real oneof fields are excluded from the struct body.
     if is_real_oneof_member(field) {
@@ -2032,7 +2034,6 @@ fn generate_field(
     let info = classify_field(scope, msg, field, resolver)?;
     let rust_name = ctx.field_ident(field_name, field_number);
 
-    let field_fqn = format!("{}.{}", proto_fqn, field_name);
     let tag_line = format!("Field {field_number}: `{field_name}`");
     let doc = crate::comments::doc_attrs_with_tag_resolved(
         ctx.comment(&field_fqn),

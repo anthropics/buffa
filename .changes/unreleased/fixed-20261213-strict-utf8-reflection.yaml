@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **Code generation rejects strings mapped to bytes when reflection is enabled.** With `strict_utf8_mapping(true)`, a string with `utf8_validation = NONE` could make `to_dynamic()` panic on non-UTF-8 bytes or produce different JSON for valid text. The error names the affected field. Disable strict mapping or reflection, or use `VERIFY` for that field in editions. Validated strings and declared `bytes` fields still work with both options.
+time: 2026-12-13T16:55:00+01:00

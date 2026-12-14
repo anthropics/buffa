@@ -2638,6 +2638,11 @@ string. If you need JSON interop with other protobuf implementations that
 expect string fields to be JSON strings, keep `strict_utf8_mapping` disabled
 for those fields (or use `VERIFY`).
 
+With reflection enabled, generation fails if strict mapping changes a string
+to bytes, including a map key or value. Reflection reads the original string
+descriptor and expects UTF-8. Disable one option or, in editions, set
+`features.utf8_validation = VERIFY` on the affected field.
+
 ## Unknown field preservation
 
 By default, buffa preserves fields that aren't recognized by the current schema. This is important for:
