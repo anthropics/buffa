@@ -48,6 +48,7 @@ pub(crate) mod table_plan;
 pub(crate) mod view;
 
 use crate::generated::descriptor::{DescriptorProto, EnumDescriptorProto, FileDescriptorProto};
+use crate::idents::is_proto_identifier;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
@@ -3353,6 +3354,8 @@ fn warn_excluded_refs_msg(
 /// - [`CodeGenError::DuplicateFieldNumber`] if a message of a file in
 ///   `files_to_generate` has two fields with one field number, which protoc
 ///   rejects.
+/// - [`CodeGenError::InvalidName`] if a file in `file_descriptors`, generated
+///   or only imported, has a name that breaks protobuf's grammar.
 /// - Other [`CodeGenError`] variants for a schema that generation does not
 ///   support or a malformed descriptor, such as
 ///   [`CodeGenError::MissingField`].
@@ -3431,6 +3434,11 @@ pub fn generate_with_diagnostics(
 
     config.validate_type_name_prefix()?;
     context::validate_custom_attributes(config)?;
+
+    // Imported files too, because generated code refers to their types by name.
+    for file in file_descriptors {
+        validate_names(file)?;
+    }
 
     // Normalize exclude_packages entries (optional leading dot stripped). The
     // plugin normalizes before it gets here and buffa-build validates in
@@ -3796,6 +3804,11 @@ impl OutputNames {
 /// `emit_inner_allow` adds a `#![allow(...)]` inner attribute at the top —
 /// valid when the output is used directly as a module file (`mod.rs`),
 /// invalid when consumed via `include!`.
+///
+/// # Panics
+///
+/// Panics if a segment of a `package` is not an identifier. Every segment that
+/// [`idents::is_proto_identifier`] accepts is one.
 pub fn generate_module_tree<F: AsRef<str>, P: AsRef<str>>(
     entries: &[(F, P)],
     include_mode: IncludeMode<'_>,
@@ -4287,6 +4300,76 @@ fn check_field_numbers(
             }
         }
         check_field_numbers(&msg.nested_type, &fqn)?;
+    }
+    Ok(())
+}
+
+/// Returns [`CodeGenError::InvalidName`] if a name in `file` breaks protobuf's
+/// grammar.
+///
+/// Generated code uses the names as identifiers, module names and type paths.
+/// An absent name is reported where it is used.
+fn validate_names(file: &FileDescriptorProto) -> Result<(), CodeGenError> {
+    use crate::generated::descriptor::field_descriptor_proto::Type;
+
+    // For a message or enum, `required_type_name` reports an empty name. An
+    // empty default value means that there is none.
+    fn is_empty_or_ident(name: &str) -> bool {
+        name.is_empty() || is_proto_identifier(name)
+    }
+    // The unnamed package has an empty name.
+    fn is_package(name: &str) -> bool {
+        name.is_empty() || name.split('.').all(is_proto_identifier)
+    }
+    fn is_type_reference(name: &str) -> bool {
+        is_package(name.strip_prefix('.').unwrap_or(name))
+    }
+    let check = |element, name: &Option<String>, valid: fn(&str) -> bool| match name {
+        Some(name) if !valid(name) => Err(CodeGenError::InvalidName {
+            file: file.name.clone().unwrap_or_default(),
+            element,
+            name: name.clone(),
+        }),
+        _ => Ok(()),
+    };
+
+    // A filename is free text, but generated code has it in a line comment.
+    check("file", &file.name, |name| !name.contains(['\n', '\r']))?;
+    check("package", &file.package, is_package)?;
+
+    let mut messages: Vec<_> = file.message_type.iter().collect();
+    let mut enums: Vec<_> = file.enum_type.iter().collect();
+    let mut fields: Vec<_> = file.extension.iter().collect();
+    while let Some(message) = messages.pop() {
+        check("message", &message.name, is_empty_or_ident)?;
+        for oneof in &message.oneof_decl {
+            check("oneof", &oneof.name, is_proto_identifier)?;
+        }
+        messages.extend(&message.nested_type);
+        enums.extend(&message.enum_type);
+        fields.extend(message.field.iter().chain(&message.extension));
+    }
+    for enum_type in enums {
+        check("enum", &enum_type.name, is_empty_or_ident)?;
+        for value in &enum_type.value {
+            check("enum value", &value.name, is_proto_identifier)?;
+        }
+    }
+    for field in fields {
+        check("field", &field.name, is_proto_identifier)?;
+        check("type reference", &field.type_name, is_type_reference)?;
+        check("type reference", &field.extendee, is_type_reference)?;
+        if field.r#type == Some(Type::TYPE_ENUM) {
+            check("default value", &field.default_value, is_empty_or_ident)?;
+        }
+    }
+    for service in &file.service {
+        check("service", &service.name, is_proto_identifier)?;
+        for method in &service.method {
+            check("method", &method.name, is_proto_identifier)?;
+            check("type reference", &method.input_type, is_type_reference)?;
+            check("type reference", &method.output_type, is_type_reference)?;
+        }
     }
     Ok(())
 }
@@ -5283,12 +5366,7 @@ pub fn normalize_extern_path_proto_name(value: &str) -> Result<String, String> {
                 "'extern_path' proto name '{given}' has an empty segment; {EXPECTED}"
             ));
         }
-        // protoc's identifier rule: a letter or `_`, then letters, digits or `_`.
-        let mut chars = segment.chars();
-        let starts_ok = chars
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
-        if !(starts_ok && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+        if !is_proto_identifier(segment) {
             return Err(format!(
                 "'extern_path' proto name '{given}': segment '{segment}' is not a \
                  protobuf identifier; {EXPECTED}"
@@ -5755,6 +5833,22 @@ pub enum CodeGenError {
         /// The number both fields have, as the descriptor gives it. It may be
         /// outside the valid range for a field number.
         number: i32,
+    },
+    /// A name in a descriptor breaks protobuf's grammar, such as a message named
+    /// `two words`. protoc rejects such a name, so the descriptor was built in
+    /// code or changed after protoc wrote it.
+    ///
+    /// Files that are only imported are checked too, because generated code
+    /// refers to their types by name. A filename that contains a line break also
+    /// returns this error.
+    #[error("{file:?}: {element} {name:?} is not a valid protobuf name")]
+    InvalidName {
+        /// The name of the file, as its descriptor gives it.
+        file: String,
+        /// What has the name, such as `message` or `type reference`.
+        element: &'static str,
+        /// The name, as the descriptor gives it.
+        name: String,
     },
 }
 
