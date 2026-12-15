@@ -1307,6 +1307,19 @@ impl<'a> LinkScope<'a> {
 /// or accumulated via [`DescriptorPool::add_file_descriptor_set`]. Once built,
 /// the pool is immutable — descriptor handles are pool indices and all data
 /// is stored in flat `Vec`s.
+// Over-aligned (#434) so that, inside an `Arc<DescriptorPool>`, the pool starts
+// a full cache line after the reference counts and the counts no longer share a
+// line with the `Vec` headers that `message(idx)` and friends read. Every
+// `DynamicMessage` node holds its own clone of the `Arc`, so the counts are
+// written on every create, clone, nested decode and drop.
+//
+// The alignment is per target: 128 on aarch64, where Apple M-series cores have
+// 128-byte lines (measured in #434), and 64 elsewhere. On x86_64, `align(64)`
+// matched `align(128)` in multi-thread benchmarks on one Alder Lake machine;
+// older Intel parts whose spatial prefetcher pulls pairs of lines (the reason
+// crossbeam's `CachePadded` uses 128 there) were not measured. See #434.
+#[cfg_attr(target_arch = "aarch64", repr(align(128)))]
+#[cfg_attr(not(target_arch = "aarch64"), repr(align(64)))]
 #[derive(Clone, Debug, Default)]
 pub struct DescriptorPool {
     /// Original file descriptors, retained for raw access.
@@ -3525,6 +3538,48 @@ mod dependency_index_tests {
                 ..
             })
         ));
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use alloc::sync::Arc;
+    use core::mem::{align_of, size_of};
+    use core::sync::atomic::AtomicUsize;
+
+    use super::DescriptorPool;
+
+    /// Same shape as std's private `ArcInner<T>`: `repr(C)`, strong and weak
+    /// counts first, then the value. That layout is a std implementation
+    /// detail, so this mirrors it rather than relying on it directly.
+    #[repr(C)]
+    struct ArcInnerShape {
+        _strong: AtomicUsize,
+        _weak: AtomicUsize,
+        _data: DescriptorPool,
+    }
+
+    /// The alignment `DescriptorPool` is expected to carry on this target.
+    /// Keep in step with the `cfg_attr`s on the struct.
+    const EXPECTED_ALIGN: usize = if cfg!(target_arch = "aarch64") {
+        128
+    } else {
+        64
+    };
+
+    /// The pool must start a full cache line after the `Arc` reference counts,
+    /// so a count write never lands in a cache line the pool's readers use
+    /// (#434). Fails if the `repr(align(..))` on `DescriptorPool` is dropped or
+    /// weakened.
+    #[test]
+    fn pool_starts_a_cache_line_after_the_arc_counts() {
+        assert!(align_of::<DescriptorPool>() >= EXPECTED_ALIGN);
+        assert_eq!(
+            size_of::<ArcInnerShape>(),
+            EXPECTED_ALIGN + size_of::<DescriptorPool>()
+        );
+        let pool = Arc::new(DescriptorPool::default());
+        assert_eq!(Arc::as_ptr(&pool) as usize % EXPECTED_ALIGN, 0);
     }
 }
 
