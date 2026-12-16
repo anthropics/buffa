@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **Serializing an `Any` that has a `value` but no `type_url` to JSON is an error, not `{}`**. The typed serializer wrote an empty object and dropped the payload, so the JSON parsed back as an empty `Any`. The reflective serializer already rejected this `Any`, as protobuf-go and protobuf C++ do. An `Any` with neither field still writes `{}`.
+time: 2026-11-26T21:58:24.000000000+00:00
