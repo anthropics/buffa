@@ -149,13 +149,12 @@ pub trait MessageView<'a>: Sized {
     /// [`RECURSION_LIMIT`](crate::RECURSION_LIMIT),
     /// [`DEFAULT_UNKNOWN_FIELD_LIMIT`](crate::DEFAULT_UNKNOWN_FIELD_LIMIT), and
     /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](crate::DEFAULT_ELEMENT_MEMORY_LIMIT).
-    /// Repeated message, group, string, and bytes elements are charged by the
-    /// size of the view element stored in the `Vec`; map entries are charged by
-    /// their key and value slot sizes. Borrowed string and bytes contents are
-    /// not charged. Repeated numeric and enum elements are not charged, whether
-    /// packed or unpacked. Since a view element can have a different size from
-    /// its owned type (`&str` versus `String`), a payload near the limit can
-    /// have a different result in owned and view decoding.
+    /// Repeated message, group, string, and bytes elements and map entries are
+    /// charged, each at its size in the view or in the owned message, whichever
+    /// is larger. So the budget also covers the owned elements that converting
+    /// the view creates. Borrowed string and bytes contents are not charged.
+    /// Repeated numeric and enum elements are not charged, whether packed or
+    /// unpacked.
     ///
     /// This method does not enforce a maximum input size; use
     /// [`DecodeOptions::decode_view`](crate::DecodeOptions::decode_view) when
@@ -2956,7 +2955,8 @@ where
     /// serialized to protobuf bytes, then a zero-copy view is decoded from
     /// those bytes. This is useful when the original wire bytes are not
     /// available (e.g., after JSON deserialization or programmatic construction),
-    /// but note the cost: one allocation + O(n) encode + O(n) decode.
+    /// but note the cost: one allocation + O(n) encode + O(n) decode. The
+    /// element-memory limit does not apply to this decode.
     ///
     /// For the common case where you already have wire bytes, prefer
     /// [`decode`](Self::decode) instead.
@@ -2976,7 +2976,11 @@ where
             msg.try_encode_to_vec()
                 .map_err(|_| DecodeError::MessageTooLarge)?,
         );
-        Self::decode(bytes)
+        // The owned elements already exist, so their memory is not limited here.
+        Self::decode_with_options(
+            bytes,
+            &crate::DecodeOptions::new().with_element_memory_limit(usize::MAX),
+        )
     }
 
     /// Create an `OwnedView` from a buffer and a pre-decoded view.
