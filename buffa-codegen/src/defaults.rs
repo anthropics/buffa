@@ -261,15 +261,33 @@ where
             }
         }
         _ => {
+            // Rust float parsing also accepts non-canonical spellings of the
+            // special values ("+inf", "-nan", "Infinity") and overflows to
+            // infinity instead of failing ("1e999", or "3.5e38" for f32).
+            // Interpolating a non-finite value into quote! panics, because
+            // the literal constructor requires a finite float, so reject
+            // anything non-finite that reaches here: the canonical spellings
+            // are handled by the arms above, and an overflowing magnitude is
+            // out of range for the field type, as protoc reports it.
             if is_f32 {
                 let val: f32 = s
                     .parse()
                     .map_err(|_| CodeGenError::Other(format!("invalid f32 default: '{s}'")))?;
+                if !val.is_finite() {
+                    return Err(CodeGenError::Other(format!(
+                        "invalid f32 default: '{s}' is out of range"
+                    )));
+                }
                 Ok(quote! { #val })
             } else {
                 let val: f64 = s
                     .parse()
                     .map_err(|_| CodeGenError::Other(format!("invalid f64 default: '{s}'")))?;
+                if !val.is_finite() {
+                    return Err(CodeGenError::Other(format!(
+                        "invalid f64 default: '{s}' is out of range"
+                    )));
+                }
                 Ok(quote! { #val })
             }
         }
@@ -599,5 +617,37 @@ mod tests {
     #[test]
     fn parse_float_invalid() {
         assert!(parse_float_default::<f32>("not_a_number").is_err());
+    }
+
+    #[test]
+    fn parse_float_non_finite_spellings_are_errors_not_panics() {
+        // Rust float parsing accepts these spellings, but only the canonical
+        // "inf" / "-inf" / "nan" forms are valid default values. These used
+        // to reach the quote! interpolation, where building a literal from a
+        // non-finite float panics.
+        for src in ["+inf", "-nan", "Infinity", "INF", "NaN"] {
+            assert!(
+                parse_float_default::<f32>(src).is_err(),
+                "f32 default {src:?} should be rejected"
+            );
+            assert!(
+                parse_float_default::<f64>(src).is_err(),
+                "f64 default {src:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_float_overflow_is_an_error_not_a_panic() {
+        // An overflowing magnitude parses to infinity in Rust rather than
+        // failing, which used to panic in the quote! interpolation. It is
+        // out of range for the field type and must be reported as an error.
+        assert!(parse_float_default::<f64>("1e999").is_err());
+        assert!(parse_float_default::<f64>("-1e999").is_err());
+        assert!(parse_float_default::<f32>("3.5e38").is_err());
+        assert!(parse_float_default::<f32>("-3.5e38").is_err());
+        // The largest finite magnitudes still parse.
+        assert!(parse_float_default::<f64>("1.7976931348623157e308").is_ok());
+        assert!(parse_float_default::<f32>("3.4028235e38").is_ok());
     }
 }

@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **Codegen no longer panics on a non-finite float or double default that is not spelled canonically.** A hand-built descriptor whose `default_value` was an overflowing magnitude such as `1e999` (or `3.5e38` for a `float` field), or a non-canonical spelling such as `+inf` or `-nan`, parsed to a non-finite Rust float and then panicked while building the generated literal, instead of returning a codegen error. Such defaults are now rejected as out of range; the canonical `inf`, `-inf` and `nan` spellings protoc emits are unchanged.
+time: 2026-12-18T19:20:37+08:00
