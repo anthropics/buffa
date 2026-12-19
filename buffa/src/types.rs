@@ -1890,6 +1890,9 @@ pub trait ProtoBytes:
     ///         let mut out = Vec::with_capacity(payload.remaining());
     ///         while payload.has_remaining() {
     ///             let chunk = payload.chunk();
+    ///             if chunk.is_empty() {
+    ///                 return Err(DecodeError::UnexpectedEof);
+    ///             }
     ///             out.extend_from_slice(chunk);
     ///             let read = chunk.len();
     ///             payload.advance(read);
