@@ -215,7 +215,7 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
                     .to_string());
                 }
                 codegen.adapters = Some(
-                    buffa_codegen::adapters::AdapterConfig::read_json(value)
+                    buffa_codegen::adapters::AdapterConfig::read_json(value.trim())
                         .map_err(|error| error.to_string())?,
                 );
             }
@@ -679,6 +679,16 @@ mod tests {
             "adapter_manifest={manifest},adapter_manifest=private-path"
         ));
         assert_eq!(error, "adapter generation failed: InvalidPluginOption");
+    }
+
+    #[test]
+    fn native_manifest_trims_surrounding_whitespace() {
+        let manifest = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/empty_adapters.json"
+        );
+        let cfg = parse_config(&format!("adapter_manifest = {manifest} ")).unwrap();
+        assert!(cfg.codegen.adapters.is_some());
     }
 
     #[test]
