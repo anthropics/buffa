@@ -72,6 +72,11 @@ pub struct TextEncoder<'a> {
     /// [`write_repeated_extension`](Self::write_repeated_extension) writes it
     /// again before each element after the first.
     ext_name: Option<&'static str>,
+    /// Set by [`mark_any_expansion_aborted`](Self::mark_any_expansion_aborted)
+    /// when an `Any` payload decode exceeds the remaining depth budget, so
+    /// [`try_write_any_expanded`](Self::try_write_any_expanded) skips emitting
+    /// `[type_url]` and lets `Any` fall back losslessly to `type_url`/`value`.
+    any_expansion_aborted: bool,
 }
 
 impl<'a> TextEncoder<'a> {
@@ -86,6 +91,7 @@ impl<'a> TextEncoder<'a> {
             emit_unknown: false,
             last: Last::Open,
             ext_name: None,
+            any_expansion_aborted: false,
         }
     }
 
@@ -101,6 +107,7 @@ impl<'a> TextEncoder<'a> {
             emit_unknown: false,
             last: Last::Open,
             ext_name: None,
+            any_expansion_aborted: false,
         }
     }
 
@@ -285,13 +292,34 @@ impl<'a> TextEncoder<'a> {
         self.w.write_char('}')
     }
 
+    /// Remaining nesting depth budget available when decoding an embedded
+    /// `Any` or extension payload whose body will be written inside a new
+    /// `{ ... }` block (`self.depth + 1`).
+    #[inline]
+    pub(crate) fn remaining_decode_depth(&self) -> u32 {
+        MAX_ANY_EXPANSION_DEPTH
+            .saturating_sub(self.depth)
+            .saturating_sub(1)
+    }
+
+    /// Signal that the current `Any` payload could not be decoded within the
+    /// remaining depth budget, instructing
+    /// [`try_write_any_expanded`](Self::try_write_any_expanded) to fall back
+    /// losslessly to the raw `type_url`/`value` form.
+    #[inline]
+    pub(crate) fn mark_any_expansion_aborted(&mut self) {
+        self.any_expansion_aborted = true;
+    }
+
     /// Write `[type_url] { fields }` when the registry has an entry for
     /// `type_url` or for its message full name; otherwise write nothing and
     /// return `false`.
     ///
     /// `true` means the expanded form was written — the caller skips its
     /// vanilla `type_url: "..." value: "..."` fallback. `false` means
-    /// nothing was written — the caller should fall through.
+    /// nothing was written — the caller should fall through. Returns
+    /// `Ok(false)` when `type_url` is unregistered, contains unsafe bracket
+    /// bytes, or expanding it would exceed [`MAX_ANY_EXPANSION_DEPTH`].
     ///
     /// The URL is written between the brackets as given, with no escaping,
     /// so it is expanded only when it is made of ASCII letters, digits and
@@ -322,14 +350,95 @@ impl<'a> TextEncoder<'a> {
         // An `Any` whose payload is another `Any` re-enters here through the
         // registered encoder. Past the cap, fall back to the vanilla
         // `type_url`/`value` form: still valid textproto, and finite.
-        if self.any_depth >= MAX_ANY_EXPANSION_DEPTH {
+        if self.depth >= MAX_ANY_EXPANSION_DEPTH || self.any_depth >= MAX_ANY_EXPANSION_DEPTH {
             return Ok(false);
         }
-        self.write_extension_name(type_url)?;
-        self.any_depth += 1;
-        let r = (entry.text_encode)(value, self);
-        self.any_depth -= 1;
-        r?;
+        struct LazyAnyHeader<'w, 'u> {
+            inner: &'w mut dyn Write,
+            type_url: &'u str,
+            pretty: bool,
+            depth: u32,
+            prev_last: Last,
+            header_written: bool,
+        }
+        impl LazyAnyHeader<'_, '_> {
+            fn flush_header(&mut self) -> core::fmt::Result {
+                if self.header_written {
+                    return Ok(());
+                }
+                self.header_written = true;
+                if !self.pretty {
+                    if self.prev_last == Last::Value {
+                        self.inner.write_char(' ')?;
+                    }
+                } else {
+                    match self.prev_last {
+                        Last::Name => {}
+                        Last::Open => {
+                            if self.depth > 0 {
+                                self.inner.write_char('\n')?;
+                                for _ in 0..self.depth {
+                                    self.inner.write_str("  ")?;
+                                }
+                            }
+                        }
+                        Last::Value => {
+                            self.inner.write_char('\n')?;
+                            for _ in 0..self.depth {
+                                self.inner.write_str("  ")?;
+                            }
+                        }
+                    }
+                }
+                self.inner.write_char('[')?;
+                self.inner.write_str(self.type_url)?;
+                self.inner.write_char(']')
+            }
+        }
+        impl Write for LazyAnyHeader<'_, '_> {
+            fn write_str(&mut self, s: &str) -> core::fmt::Result {
+                if s.is_empty() {
+                    return Ok(());
+                }
+                self.flush_header()?;
+                self.inner.write_str(s)
+            }
+        }
+        let mut lazy = LazyAnyHeader {
+            inner: self.w,
+            type_url,
+            pretty: self.pretty,
+            depth: self.depth,
+            prev_last: self.last,
+            header_written: false,
+        };
+        let (res, aborted, child_last) = {
+            let mut child = TextEncoder {
+                w: &mut lazy,
+                depth: self.depth,
+                any_depth: self.any_depth + 1,
+                ext_depth: self.ext_depth,
+                pretty: self.pretty,
+                emit_unknown: self.emit_unknown,
+                last: Last::Name,
+                ext_name: None,
+                any_expansion_aborted: false,
+            };
+            let res = (entry.text_encode)(value, &mut child);
+            (res, child.any_expansion_aborted, child.last)
+        };
+        let header_written = lazy.header_written;
+        res?;
+        if aborted && !header_written {
+            return Ok(false);
+        }
+        if !header_written {
+            lazy.flush_header()?;
+            self.last = Last::Name;
+        } else {
+            self.last = child_last;
+        }
+        self.ext_name = None;
         Ok(true)
     }
 
@@ -359,10 +468,12 @@ impl<'a> TextEncoder<'a> {
             return Ok(());
         }
         // Self-referential extensions decoded opaquely into `UnknownFields`
-        // re-enter here through the registered encoder. Bound nesting so
-        // nested extension payloads cannot overflow the stack.
-        if self.ext_depth >= MAX_ANY_EXPANSION_DEPTH {
-            return Err(core::fmt::Error);
+        // re-enter here through the registered encoder. Stop expanding once
+        // total nesting depth or extension depth reaches the cap — returning
+        // `Ok(())` rather than `Err(fmt::Error)` so enclosing messages still
+        // emit their closing braces cleanly instead of truncating output.
+        if self.depth >= MAX_ANY_EXPANSION_DEPTH || self.ext_depth >= MAX_ANY_EXPANSION_DEPTH {
+            return Ok(());
         }
         // One `text_encode` call per field number: the entry reads every
         // record at that number. Mirrors JSON's `serialize_extensions` dedup
@@ -1100,8 +1211,9 @@ mod tests {
         let mut s = String::new();
         let mut enc = TextEncoder::new(&mut s);
         enc.ext_depth = MAX_ANY_EXPANSION_DEPTH;
-        assert!(enc
-            .write_extension_fields("test.Extendee", &fields)
-            .is_err());
+        // Must return Ok(()) (stopping expansion cleanly so enclosing braces
+        // remain balanced) and write nothing past the cap.
+        assert!(enc.write_extension_fields("test.Extendee", &fields).is_ok());
+        assert!(s.is_empty());
     }
 }

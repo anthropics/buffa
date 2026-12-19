@@ -113,7 +113,10 @@ impl UnknownFields {
         use crate::encoding::{decode_unknown_field, Tag};
         use crate::message::{DecodeContext, RECURSION_LIMIT};
         let limit = core::cell::Cell::new(usize::MAX);
-        let ctx = DecodeContext::new(RECURSION_LIMIT, &limit);
+        // Reserve 1 nesting level for the enclosing `UnknownFieldData::Group`
+        // wrapper so encoded group payloads never exceed `RECURSION_LIMIT` when
+        // decoded back from the wire.
+        let ctx = DecodeContext::new(RECURSION_LIMIT.saturating_sub(1), &limit);
         let mut out = Self::new();
         while !data.is_empty() {
             let tag = Tag::decode(&mut data)?;
