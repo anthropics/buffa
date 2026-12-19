@@ -40,7 +40,7 @@ use alloc::vec::Vec;
 use core::fmt::Display;
 use core::marker::PhantomData;
 use core::str::FromStr;
-use serde::de::{DeserializeOwned, DeserializeSeed, Deserializer};
+use serde::de::{DeserializeSeed, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 
 /// Protobuf JSON encoding for a custom [`ProtoBytes`](crate::ProtoBytes)
@@ -208,7 +208,6 @@ macro_rules! policy_plumbing {
     (
         trait: $trait:ident,
         borrowed: $borrowed:ty,
-        owned: $owned:ident,
         singular: $singular:ident,
         optional: $optional:ident,
         adapter: $adapter:ident,
@@ -216,16 +215,6 @@ macro_rules! policy_plumbing {
         seed: $seed:ident,
         $(,)?
     ) => {
-        /// Owned value deserialized through its policy, so that
-        /// `Option<_>` handles JSON `null` before the policy runs.
-        struct $owned<T>(T);
-
-        impl<'de, T: $trait> Deserialize<'de> for $owned<T> {
-            fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-                T::deserialize_json(d).map($owned)
-            }
-        }
-
         /// Serde with-module for an implicit-presence field whose type implements
         /// this policy trait. JSON `null` deserializes to the default value.
         #[doc(hidden)]
@@ -241,8 +230,11 @@ macro_rules! policy_plumbing {
             /// Deserialize through the type's policy, mapping `null` to the
             /// default value.
             pub fn deserialize<'de, T: $trait, D: Deserializer<'de>>(d: D) -> Result<T, D::Error> {
-                <Option<super::$owned<T>> as serde::Deserialize>::deserialize(d)
-                    .map(|value| value.map(|owned| owned.0).unwrap_or_default())
+                serde::de::DeserializeSeed::deserialize(
+                    super::super::NullableDeserializeSeed(super::$seed::<T>::new()),
+                    d,
+                )
+                .map(Option::unwrap_or_default)
             }
         }
 
@@ -268,8 +260,10 @@ macro_rules! policy_plumbing {
             pub fn deserialize<'de, T: $trait, D: Deserializer<'de>>(
                 d: D,
             ) -> Result<Option<T>, D::Error> {
-                <Option<super::$owned<T>> as serde::Deserialize>::deserialize(d)
-                    .map(|value| value.map(|owned| owned.0))
+                serde::de::DeserializeSeed::deserialize(
+                    super::super::NullableDeserializeSeed(super::$seed::<T>::new()),
+                    d,
+                )
             }
         }
 
@@ -344,7 +338,6 @@ macro_rules! policy_plumbing {
 policy_plumbing! {
     trait: ProtoBytesJson,
     borrowed: [u8],
-    owned: OwnedBytes,
     singular: bytes_policy,
     optional: opt_bytes_policy,
     adapter: BytesPolicyJson,
@@ -355,7 +348,6 @@ policy_plumbing! {
 policy_plumbing! {
     trait: ProtoStringJson,
     borrowed: str,
-    owned: OwnedString,
     singular: string_policy,
     optional: opt_string_policy,
     adapter: StringPolicyJson,
@@ -461,10 +453,79 @@ where
     d.deserialize_any(Vis::<VC, T>(PhantomData))
 }
 
-/// How a map key reaches JSON.
-trait KeyCodec<K> {
+/// How a map key is serialized to JSON.
+trait KeySerialize<K> {
     fn serialize<S: Serializer>(key: &K, s: S) -> Result<S::Ok, S::Error>;
-    fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<K, D::Error>;
+}
+
+/// How a map key is deserialized from JSON.
+trait KeyDeserialize<'de, K> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<K, D::Error>;
+}
+
+/// Non-echoing visitor rejections for string-typed map keys on human-readable
+/// formats (where `deserialize_any` delivers non-string keys such as YAML
+/// integers or booleans directly to the visitor).
+macro_rules! reject_non_string_keys {
+    () => {
+        fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Self::Value, E> {
+            Err(E::invalid_type(
+                serde::de::Unexpected::Other("boolean"),
+                &self,
+            ))
+        }
+        fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Self::Value, E> {
+            Err(E::invalid_type(
+                serde::de::Unexpected::Other("integer"),
+                &self,
+            ))
+        }
+        fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Self::Value, E> {
+            Err(E::invalid_type(
+                serde::de::Unexpected::Other("integer"),
+                &self,
+            ))
+        }
+        fn visit_i128<E: serde::de::Error>(self, _: i128) -> Result<Self::Value, E> {
+            Err(E::invalid_type(
+                serde::de::Unexpected::Other("integer"),
+                &self,
+            ))
+        }
+        fn visit_u128<E: serde::de::Error>(self, _: u128) -> Result<Self::Value, E> {
+            Err(E::invalid_type(
+                serde::de::Unexpected::Other("integer"),
+                &self,
+            ))
+        }
+        fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Self::Value, E> {
+            Err(E::invalid_type(
+                serde::de::Unexpected::Other("floating point"),
+                &self,
+            ))
+        }
+        fn visit_bytes<E: serde::de::Error>(self, _: &[u8]) -> Result<Self::Value, E> {
+            Err(E::invalid_type(
+                serde::de::Unexpected::Other("byte array"),
+                &self,
+            ))
+        }
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Err(E::invalid_type(serde::de::Unexpected::Unit, &self))
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, _: A) -> Result<Self::Value, A::Error> {
+            Err(serde::de::Error::invalid_type(
+                serde::de::Unexpected::Seq,
+                &self,
+            ))
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, _: A) -> Result<Self::Value, A::Error> {
+            Err(serde::de::Error::invalid_type(
+                serde::de::Unexpected::Map,
+                &self,
+            ))
+        }
+    };
 }
 
 /// Integer, `bool` and `String` keys: written with `Display`, read with
@@ -472,13 +533,16 @@ trait KeyCodec<K> {
 /// key in errors.
 struct DisplayKeys;
 
-impl<K: Display + FromStr> KeyCodec<K> for DisplayKeys {
+impl<K: Display> KeySerialize<K> for DisplayKeys {
     fn serialize<S: Serializer>(key: &K, s: S) -> Result<S::Ok, S::Error> {
         s.collect_str(key)
     }
-    fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<K, D::Error> {
+}
+
+impl<'de, K: FromStr> KeyDeserialize<'de, K> for DisplayKeys {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<K, D::Error> {
         struct Vis<K>(Marker<K>);
-        impl<K: FromStr> serde::de::Visitor<'_> for Vis<K> {
+        impl<'de, K: FromStr> serde::de::Visitor<'de> for Vis<K> {
             type Value = K;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a map key string")
@@ -488,8 +552,13 @@ impl<K: Display + FromStr> KeyCodec<K> for DisplayKeys {
                 // Keep its contents outside the JSON error boundary.
                 v.parse().map_err(|_| E::custom("invalid map key"))
             }
+            reject_non_string_keys!();
         }
-        d.deserialize_str(Vis(PhantomData))
+        if d.is_human_readable() {
+            d.deserialize_any(Vis(PhantomData))
+        } else {
+            d.deserialize_str(Vis(PhantomData))
+        }
     }
 }
 
@@ -497,11 +566,14 @@ impl<K: Display + FromStr> KeyCodec<K> for DisplayKeys {
 /// [`proto_str_key_map`](super::proto_str_key_map).
 struct SerdeKeys;
 
-impl<K: Serialize + DeserializeOwned> KeyCodec<K> for SerdeKeys {
+impl<K: Serialize> KeySerialize<K> for SerdeKeys {
     fn serialize<S: Serializer>(key: &K, s: S) -> Result<S::Ok, S::Error> {
         key.serialize(s)
     }
-    fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<K, D::Error> {
+}
+
+impl<'de, K: Deserialize<'de>> KeyDeserialize<'de, K> for SerdeKeys {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<K, D::Error> {
         K::deserialize(d)
     }
 }
@@ -509,11 +581,14 @@ impl<K: Serialize + DeserializeOwned> KeyCodec<K> for SerdeKeys {
 /// Keys through [`ProtoStringJson`], as in [`policy_str_key_map`].
 struct PolicyKeys;
 
-impl<K: ProtoStringJson> KeyCodec<K> for PolicyKeys {
+impl<K: ProtoStringJson> KeySerialize<K> for PolicyKeys {
     fn serialize<S: Serializer>(key: &K, s: S) -> Result<S::Ok, S::Error> {
         K::serialize_json(key.as_ref(), s)
     }
-    fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<K, D::Error> {
+}
+
+impl<'de, K: ProtoStringJson> KeyDeserialize<'de, K> for PolicyKeys {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<K, D::Error> {
         K::deserialize_json(d)
     }
 }
@@ -522,13 +597,16 @@ impl<K: ProtoStringJson> KeyCodec<K> for PolicyKeys {
 /// but without echoing the key in errors.
 struct Base64Keys;
 
-impl<K: AsRef<[u8]> + From<Vec<u8>>> KeyCodec<K> for Base64Keys {
+impl<K: AsRef<[u8]>> KeySerialize<K> for Base64Keys {
     fn serialize<S: Serializer>(key: &K, s: S) -> Result<S::Ok, S::Error> {
         super::bytes::serialize(key.as_ref(), s)
     }
-    fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<K, D::Error> {
+}
+
+impl<'de, K: From<Vec<u8>>> KeyDeserialize<'de, K> for Base64Keys {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<K, D::Error> {
         struct Vis;
-        impl serde::de::Visitor<'_> for Vis {
+        impl<'de> serde::de::Visitor<'de> for Vis {
             type Value = Vec<u8>;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a base64 map key string")
@@ -536,15 +614,21 @@ impl<K: AsRef<[u8]> + From<Vec<u8>>> KeyCodec<K> for Base64Keys {
             fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Vec<u8>, E> {
                 super::decode_base64(v).map_err(|_| E::custom("invalid base64 map key"))
             }
+            reject_non_string_keys!();
         }
-        d.deserialize_str(Vis).map(K::from)
+        let decoded = if d.is_human_readable() {
+            d.deserialize_any(Vis)?
+        } else {
+            d.deserialize_str(Vis)?
+        };
+        Ok(K::from(decoded))
     }
 }
 
 /// Serializes a borrowed key through its codec.
 struct KeyJson<'a, KC, K>(&'a K, Marker<KC>);
 
-impl<KC: KeyCodec<K>, K> Serialize for KeyJson<'_, KC, K> {
+impl<KC: KeySerialize<K>, K> Serialize for KeyJson<'_, KC, K> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         KC::serialize(self.0, s)
     }
@@ -553,7 +637,7 @@ impl<KC: KeyCodec<K>, K> Serialize for KeyJson<'_, KC, K> {
 /// Deserializes a key through its codec.
 struct KeySeed<KC, K>(Marker<(KC, K)>);
 
-impl<'de, KC: KeyCodec<K>, K> DeserializeSeed<'de> for KeySeed<KC, K> {
+impl<'de, KC: KeyDeserialize<'de, K>, K> DeserializeSeed<'de> for KeySeed<KC, K> {
     type Value = K;
     fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<K, D::Error> {
         KC::deserialize(d)
@@ -563,7 +647,7 @@ impl<'de, KC: KeyCodec<K>, K> DeserializeSeed<'de> for KeySeed<KC, K> {
 fn serialize_map<KC, VC, C, S>(m: &C, s: S) -> Result<S::Ok, S::Error>
 where
     C: MapStorage,
-    KC: KeyCodec<C::Key>,
+    KC: KeySerialize<C::Key>,
     VC: ValueCodec<C::Value>,
     S: Serializer,
 {
@@ -581,7 +665,7 @@ where
 fn deserialize_map<'de, KC, VC, C, D>(d: D) -> Result<C, D::Error>
 where
     C: MapStorage + Default,
-    KC: KeyCodec<C::Key>,
+    KC: KeyDeserialize<'de, C::Key>,
     VC: ValueCodec<C::Value>,
     D: Deserializer<'de>,
 {
@@ -589,7 +673,7 @@ where
     impl<'de, KC, VC, C> serde::de::Visitor<'de> for Vis<KC, VC, C>
     where
         C: MapStorage + Default,
-        KC: KeyCodec<C::Key>,
+        KC: KeyDeserialize<'de, C::Key>,
         VC: ValueCodec<C::Value>,
     {
         type Value = C;
@@ -652,7 +736,8 @@ policy_seq_module!(repeated_string_policy, ProtoStringJson, super::StringValues)
 macro_rules! policy_map_module {
     (
         $name:ident, $trait:ident, $value_codec:ty, $key_codec:ty, $keys:literal,
-        [$($key_bounds:tt)*]
+        ser: [$($ser_bounds:tt)*],
+        de: [$($de_bounds:tt)*]
     ) => {
         #[doc = concat!(
             "Serde with-module for a `map` field whose value type implements [`",
@@ -671,7 +756,7 @@ macro_rules! policy_map_module {
                 C: MapStorage,
                 C::Value: $trait,
                 S: Serializer,
-                $($key_bounds)*
+                $($ser_bounds)*
             {
                 super::serialize_map::<$key_codec, $value_codec, C, S>(m, s)
             }
@@ -682,7 +767,7 @@ macro_rules! policy_map_module {
                 C: MapStorage + Default,
                 C::Value: $trait,
                 D: Deserializer<'de>,
-                $($key_bounds)*
+                $($de_bounds)*
             {
                 super::deserialize_map::<$key_codec, $value_codec, C, D>(d)
             }
@@ -696,22 +781,26 @@ macro_rules! policy_map_modules {
         policy_map_module!(
             $display, $trait, $value_codec, super::DisplayKeys,
             "integers, `bool` or `String`, written with `Display` and read with `FromStr` (a key's `ProtoStringJson` policy is not consulted: use the `_policy_key` variant for a policy key)",
-            [C::Key: Display + FromStr,]
+            ser: [C::Key: Display,],
+            de: [C::Key: FromStr,]
         );
         policy_map_module!(
             $str_key, $trait, $value_codec, super::SerdeKeys,
             "a custom string type without a JSON policy, through its own `serde` impls (a key's `ProtoStringJson` policy is not consulted: use the `_policy_key` variant for a policy key)",
-            [C::Key: serde::Serialize + serde::de::DeserializeOwned,]
+            ser: [C::Key: serde::Serialize,],
+            de: [C::Key: serde::Deserialize<'de>,]
         );
         policy_map_module!(
             $policy_key, $trait, $value_codec, super::PolicyKeys,
             "a string type that implements [`ProtoStringJson`], through its policy",
-            [C::Key: ProtoStringJson,]
+            ser: [C::Key: ProtoStringJson,],
+            de: [C::Key: ProtoStringJson,]
         );
         policy_map_module!(
             $bytes_key, $trait, $value_codec, super::Base64Keys,
             "`string` keys normalized to bytes (`Vec<u8>` or `Bytes`), as base64",
-            [C::Key: AsRef<[u8]> + From<alloc::vec::Vec<u8>>,]
+            ser: [C::Key: AsRef<[u8]>,],
+            de: [C::Key: From<alloc::vec::Vec<u8>>,]
         );
     };
 }

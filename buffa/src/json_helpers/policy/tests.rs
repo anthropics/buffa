@@ -397,3 +397,31 @@ fn policy_key_errors_propagate_and_duplicates_keep_the_last_entry() {
     assert_eq!(value.keyed.len(), 1);
     assert_eq!(value.keyed.get(&Tilde("a".to_string())), Some(&2));
 }
+
+#[test]
+fn non_string_policy_map_keys_omit_rejected_value() {
+    use serde::de::{DeserializeSeed as _, IntoDeserializer};
+    let err = KeySeed::<DisplayKeys, i32>(PhantomData)
+        .deserialize(IntoDeserializer::<serde::de::value::Error>::into_deserializer(987654321_i64))
+        .unwrap_err()
+        .to_string();
+    assert!(!err.contains("987654321"), "{err}");
+
+    let err = KeySeed::<Base64Keys, alloc::vec::Vec<u8>>(PhantomData)
+        .deserialize(IntoDeserializer::<serde::de::value::Error>::into_deserializer(true))
+        .unwrap_err()
+        .to_string();
+    assert!(!err.contains("true"), "{err}");
+}
+
+#[test]
+fn serde_key_map_supports_borrowed_deserialize_keys() {
+    #[derive(serde::Deserialize, Debug, Default, PartialEq)]
+    struct BorrowedKeyMap<'a> {
+        #[serde(borrow, with = "map_bytes_policy_serde_key", default)]
+        entries: BTreeMap<&'a str, Hex>,
+    }
+    let json = r#"{"entries":{"alpha":"0a"}}"#;
+    let decoded: BorrowedKeyMap<'_> = serde_json::from_str(json).unwrap();
+    assert_eq!(decoded.entries.get("alpha"), Some(&Hex(alloc::vec![0x0a])));
+}
