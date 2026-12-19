@@ -36,27 +36,33 @@ impl std::fmt::Debug for Error {
     }
 }
 
+enum Carrier {
+    Live(serde_norway::Error),
+    Redacted(Option<Location>),
+}
+
 struct InnerError {
-    carrier: serde_norway::Error,
+    carrier: Carrier,
     io_error_kind: Option<std::io::ErrorKind>,
-    is_decode: bool,
 }
 
 impl InnerError {
-    fn redacts_carrier(&self) -> bool {
-        self.is_decode && self.io_error_kind.is_none()
+    fn location(&self) -> Option<Location> {
+        match &self.carrier {
+            Carrier::Live(carrier) => carrier.location().map(|loc| Location {
+                line: loc.line(),
+                column: loc.column(),
+            }),
+            Carrier::Redacted(loc) => *loc,
+        }
     }
 }
 
 impl std::fmt::Debug for InnerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let location = self.carrier.location().map(|loc| Location {
-            line: loc.line(),
-            column: loc.column(),
-        });
         f.debug_struct("Error")
             .field("message", &format_args!("{self}"))
-            .field("location", &location)
+            .field("location", &self.location())
             .field("io_error_kind", &self.io_error_kind)
             .finish()
     }
@@ -64,29 +70,23 @@ impl std::fmt::Debug for InnerError {
 
 impl std::fmt::Display for InnerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.redacts_carrier() {
-            if let Some(loc) = self.carrier.location() {
-                write!(
-                    f,
-                    "YAML deserialization failed at line {} column {}",
-                    loc.line(),
-                    loc.column()
-                )
-            } else {
-                f.write_str("YAML deserialization failed")
-            }
-        } else {
-            std::fmt::Display::fmt(&self.carrier, f)
+        match &self.carrier {
+            Carrier::Redacted(Some(loc)) => write!(
+                f,
+                "YAML deserialization failed at line {} column {}",
+                loc.line, loc.column
+            ),
+            Carrier::Redacted(None) => f.write_str("YAML deserialization failed"),
+            Carrier::Live(carrier) => std::fmt::Display::fmt(carrier, f),
         }
     }
 }
 
 impl std::error::Error for InnerError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        if self.redacts_carrier() {
-            None
-        } else {
-            self.carrier.source()
+        match &self.carrier {
+            Carrier::Redacted(_) => None,
+            Carrier::Live(carrier) => carrier.source(),
         }
     }
 }
@@ -96,10 +96,7 @@ impl Error {
     /// if the carrier was able to determine one.
     #[must_use]
     pub fn location(&self) -> Option<Location> {
-        self.inner.carrier.location().map(|loc| Location {
-            line: loc.line(),
-            column: loc.column(),
-        })
+        self.inner.location()
     }
 
     /// Returns the [`std::io::ErrorKind`] of the reader or writer failure
@@ -123,11 +120,22 @@ impl Error {
         inner: serde_norway::Error,
         io_error_kind: Option<std::io::ErrorKind>,
     ) -> Self {
+        // Drop the raw `serde_norway::Error` eagerly on non-I/O decode failures
+        // so untrusted map keys or scalar values are not retained on the heap.
+        let carrier = if io_error_kind.is_none() {
+            let location = inner.location().map(|loc| Location {
+                line: loc.line(),
+                column: loc.column(),
+            });
+            drop(inner);
+            Carrier::Redacted(location)
+        } else {
+            Carrier::Live(inner)
+        };
         Self {
             inner: InnerError {
-                carrier: inner,
+                carrier,
                 io_error_kind,
-                is_decode: true,
             },
         }
     }
@@ -142,9 +150,8 @@ impl Error {
     ) -> Self {
         Self {
             inner: InnerError {
-                carrier: inner,
+                carrier: Carrier::Live(inner),
                 io_error_kind,
-                is_decode: false,
             },
         }
     }
