@@ -546,6 +546,34 @@ impl<K: Display> KeySerialize<K> for DisplayKeys {
 
 impl<'de, K: FromStr> KeyDeserialize<'de, K> for DisplayKeys {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<K, D::Error> {
+        struct StackBuf {
+            buf: [u8; 64],
+            len: usize,
+        }
+        impl core::fmt::Write for StackBuf {
+            fn write_str(&mut self, s: &str) -> core::fmt::Result {
+                let bytes = s.as_bytes();
+                let end = self.len + bytes.len();
+                if end > self.buf.len() {
+                    return Err(core::fmt::Error);
+                }
+                self.buf[self.len..end].copy_from_slice(bytes);
+                self.len = end;
+                Ok(())
+            }
+        }
+        fn parse_display<K: FromStr, E: serde::de::Error>(v: impl Display) -> Result<K, E> {
+            use core::fmt::Write as _;
+            let mut sb = StackBuf {
+                buf: [0u8; 64],
+                len: 0,
+            };
+            write!(sb, "{v}").map_err(|_| E::custom("invalid map key"))?;
+            let s = core::str::from_utf8(&sb.buf[..sb.len])
+                .map_err(|_| E::custom("invalid map key"))?;
+            s.parse().map_err(|_| E::custom("invalid map key"))
+        }
+
         struct Vis<K>(Marker<K>);
         impl<'de, K: FromStr> serde::de::Visitor<'de> for Vis<K> {
             type Value = K;
@@ -557,7 +585,56 @@ impl<'de, K: FromStr> KeyDeserialize<'de, K> for DisplayKeys {
                 // Keep its contents outside the JSON error boundary.
                 v.parse().map_err(|_| E::custom("invalid map key"))
             }
-            reject_non_string_keys!();
+            // Accept unquoted integer and boolean keys from YAML while still
+            // redacting any range/conversion failure without echoing the key.
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<K, E> {
+                parse_display(v)
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<K, E> {
+                parse_display(v)
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<K, E> {
+                parse_display(v)
+            }
+            fn visit_i128<E: serde::de::Error>(self, v: i128) -> Result<K, E> {
+                parse_display(v)
+            }
+            fn visit_u128<E: serde::de::Error>(self, v: u128) -> Result<K, E> {
+                parse_display(v)
+            }
+            fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Self::Value, E> {
+                Err(E::invalid_type(
+                    serde::de::Unexpected::Other("floating point"),
+                    &self,
+                ))
+            }
+            fn visit_bytes<E: serde::de::Error>(self, _: &[u8]) -> Result<Self::Value, E> {
+                Err(E::invalid_type(
+                    serde::de::Unexpected::Other("byte array"),
+                    &self,
+                ))
+            }
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Err(E::invalid_type(serde::de::Unexpected::Unit, &self))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                _: A,
+            ) -> Result<Self::Value, A::Error> {
+                Err(serde::de::Error::invalid_type(
+                    serde::de::Unexpected::Seq,
+                    &self,
+                ))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                _: A,
+            ) -> Result<Self::Value, A::Error> {
+                Err(serde::de::Error::invalid_type(
+                    serde::de::Unexpected::Map,
+                    &self,
+                ))
+            }
         }
         if d.is_human_readable() {
             d.deserialize_any(Vis(PhantomData))

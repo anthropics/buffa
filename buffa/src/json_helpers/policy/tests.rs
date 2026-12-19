@@ -401,11 +401,30 @@ fn policy_key_errors_propagate_and_duplicates_keep_the_last_entry() {
 #[test]
 fn non_string_policy_map_keys_omit_rejected_value() {
     use serde::de::{DeserializeSeed as _, IntoDeserializer};
-    let err = KeySeed::<DisplayKeys, i32>(PhantomData)
+    // Valid unquoted integer/boolean keys (YAML) decode through DisplayKeys.
+    let ok_int = KeySeed::<DisplayKeys, i32>(PhantomData)
         .deserialize(IntoDeserializer::<serde::de::value::Error>::into_deserializer(987654321_i64))
+        .unwrap();
+    assert_eq!(ok_int, 987654321);
+    let ok_bool = KeySeed::<DisplayKeys, bool>(PhantomData)
+        .deserialize(IntoDeserializer::<serde::de::value::Error>::into_deserializer(true))
+        .unwrap();
+    assert!(ok_bool);
+
+    // Out-of-range integer keys and wrong-kind keys fail without echoing values.
+    let err = KeySeed::<DisplayKeys, i32>(PhantomData)
+        .deserialize(
+            IntoDeserializer::<serde::de::value::Error>::into_deserializer(9_876_543_210_000_i64),
+        )
         .unwrap_err()
         .to_string();
-    assert!(!err.contains("987654321"), "{err}");
+    assert!(!err.contains("9876543210000"), "{err}");
+
+    let err = KeySeed::<DisplayKeys, i32>(PhantomData)
+        .deserialize(IntoDeserializer::<serde::de::value::Error>::into_deserializer(1.25_f64))
+        .unwrap_err()
+        .to_string();
+    assert!(!err.contains("1.25"), "{err}");
 
     let err = KeySeed::<Base64Keys, alloc::vec::Vec<u8>>(PhantomData)
         .deserialize(IntoDeserializer::<serde::de::value::Error>::into_deserializer(true))
