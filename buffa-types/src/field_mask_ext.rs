@@ -348,23 +348,26 @@ impl<'de> serde::Deserialize<'de> for FieldMask {
         let paths = if s.is_empty() {
             Vec::new()
         } else {
-            s.split(',')
-                .map(|component| {
-                    if component.contains('_') {
-                        return Err(serde::de::Error::custom(alloc::format!(
-                            "FieldMask path '{component}' contains underscore, \
-                             which is invalid in JSON (lowerCamelCase) representation"
-                        )));
-                    }
-                    let snake = camel_to_snake(component);
-                    if !field_mask_path_round_trips(&snake) || snake_to_camel(&snake) != component {
-                        return Err(serde::de::Error::custom(alloc::format!(
-                            "FieldMask path '{component}' is not a valid lowerCamelCase path"
-                        )));
-                    }
-                    Ok(snake)
-                })
-                .collect::<Result<_, _>>()?
+            let mut local_used = 0usize;
+            let elem_size = core::mem::size_of::<String>();
+            let mut out = Vec::new();
+            for component in s.split(',') {
+                buffa::__private::charge_json_element_memory(&mut local_used, elem_size)?;
+                if component.contains('_') {
+                    return Err(serde::de::Error::custom(alloc::format!(
+                        "FieldMask path '{component}' contains underscore, \
+                         which is invalid in JSON (lowerCamelCase) representation"
+                    )));
+                }
+                let snake = camel_to_snake(component);
+                if !field_mask_path_round_trips(&snake) || snake_to_camel(&snake) != component {
+                    return Err(serde::de::Error::custom(alloc::format!(
+                        "FieldMask path '{component}' is not a valid lowerCamelCase path"
+                    )));
+                }
+                out.push(snake);
+            }
+            out
         };
         Ok(Self {
             paths,

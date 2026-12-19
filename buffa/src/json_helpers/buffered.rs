@@ -211,9 +211,13 @@ impl<'de> Deserialize<'de> for BufferedObject {
 }
 
 fn read_object<'de, A: MapAccess<'de>>(mut map: A) -> Result<Map<String, Value>, A::Error> {
+    let _depth = crate::json::enter_scoped_recursion()?;
+    let mut local_used = 0usize;
+    let entry_size = core::mem::size_of::<(String, Value)>();
     let mut out = Map::new();
     while let Some(key) = map.next_key::<String>()? {
         let BufferedValue(value) = map.next_value()?;
+        crate::json::charge_element_memory(&mut local_used, entry_size)?;
         out.insert(key, value);
     }
     Ok(out)
@@ -293,8 +297,12 @@ impl<'de> Visitor<'de> for ValueVisitor {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+        let _depth = crate::json::enter_scoped_recursion()?;
+        let mut local_used = 0usize;
+        let elem_size = core::mem::size_of::<Value>();
         let mut out = Vec::new();
         while let Some(BufferedValue(element)) = seq.next_element()? {
+            crate::json::charge_element_memory(&mut local_used, elem_size)?;
             out.push(element);
         }
         Ok(Value::Array(out))

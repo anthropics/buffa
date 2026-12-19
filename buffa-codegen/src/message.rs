@@ -1428,9 +1428,11 @@ fn custom_deser_regular_field(
             .map_err(|_| CodeGenError::InvalidTypePath(module.to_string()))?;
         let inner = quote! { #module_path::deserialize(d) };
         deser_seed_expr(rust_type, inner)
-    } else if null_deser.is_some() {
-        // repeated / map without a specific helper -> null_as_default
-        let inner = quote! { ::buffa::json_helpers::null_as_default(d) };
+    } else if let Some(null_fn) = null_deser {
+        // repeated / map without a specific helper -> budgeted container null-as-default
+        let null_path: syn::Path = syn::parse_str(null_fn)
+            .map_err(|_| CodeGenError::InvalidTypePath(null_fn.to_string()))?;
+        let inner = quote! { #null_path(d) };
         deser_seed_expr(rust_type, inner)
     } else {
         quote! { map.next_value::<#rust_type>()? }
@@ -2611,8 +2613,14 @@ fn field_deser_modules(
         singular_serde_module(field_type, features)
     };
 
-    let null_deser = if with_module.is_none() && (info.is_repeated || info.is_map) {
-        Some("::buffa::json_helpers::null_as_default")
+    let null_deser = if with_module.is_none() {
+        if info.is_map {
+            Some("::buffa::json_helpers::map_null_as_default")
+        } else if info.is_repeated {
+            Some("::buffa::json_helpers::repeated_null_as_default")
+        } else {
+            None
+        }
     } else {
         None
     };

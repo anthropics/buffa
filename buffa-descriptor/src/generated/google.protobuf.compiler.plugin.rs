@@ -323,7 +323,7 @@ pub struct CodeGeneratorRequest {
             rename = "fileToGenerate",
             alias = "file_to_generate",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub file_to_generate: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
@@ -365,7 +365,7 @@ pub struct CodeGeneratorRequest {
             rename = "protoFile",
             alias = "proto_file",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub proto_file: ::buffa::alloc::vec::Vec<super::FileDescriptorProto>,
@@ -380,7 +380,7 @@ pub struct CodeGeneratorRequest {
             rename = "sourceFileDescriptors",
             alias = "source_file_descriptors",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub source_file_descriptors: ::buffa::alloc::vec::Vec<super::FileDescriptorProto>,
@@ -797,7 +797,7 @@ pub struct CodeGeneratorResponse {
         serde(
             rename = "file",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub file: ::buffa::alloc::vec::Vec<code_generator_response::File>,

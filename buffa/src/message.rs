@@ -1168,23 +1168,39 @@ pub trait MessageName {
 /// Use this to set custom recursion depth limits or maximum message sizes
 /// when decoding from untrusted input.
 ///
-/// # Scope: the protobuf binary codec
+/// # Scope: binary and JSON codecs
 ///
-/// Every limit here bounds the binary decoders — owned, view, and the
-/// reflective `DynamicMessage` codec — and only those. Decoding the same
-/// message from JSON goes through `serde_json` (or another `Deserializer`)
-/// straight into the generated `Deserialize` impls, which never see a
-/// `DecodeOptions`, so none of these limits apply to it. JSON input that must
-/// be bounded needs a bound imposed by the caller, for example by capping the
-/// input length before parsing.
+/// Every limit here bounds the protobuf binary decoders — owned, view, and the
+/// reflective `DynamicMessage` codec.
 ///
-/// One JSON path applies an element-memory limit of its own:
-/// `buffa_descriptor`'s reflective parser (`DynamicMessage::from_json`)
-/// charges the repeated elements and map entries it builds against a limit
-/// that defaults to [`DEFAULT_ELEMENT_MEMORY_LIMIT`] and is changed with
-/// `buffa_descriptor::DynamicMessageSeed::with_element_memory_limit`, not
-/// here. The parser also charges that limit for the buffer it reads a
-/// `google.protobuf.Any` payload into, until it has decoded the payload.
+/// When both `json` and `std` are enabled, [`decode_json_from_slice`] and
+/// [`decode_json_from_str`] apply [`with_max_message_size`],
+/// [`with_element_memory_limit`], and [`with_recursion_limit`] to generated
+/// protobuf JSON deserialization (installing a per-call
+/// [`JsonParseOptions`](crate::json::JsonParseOptions) scope that preserves any
+/// enclosing boolean flags such as `ignore_unknown_enum_values`).
+/// `unknown_field_limit` applies only to binary decoding (JSON drops unknown
+/// fields rather than storing them unless they are registered extensions).
+/// Note that `serde_json` also enforces its own structural recursion limit
+/// (128 by default).
+///
+/// Callers invoking `serde_json::from_str` or another `Deserializer` (such as
+/// `buffa-yaml`) directly still receive per-container
+/// [`DEFAULT_ELEMENT_MEMORY_LIMIT`] protection and [`RECURSION_LIMIT`] nesting
+/// bounds; wrap the call in
+/// [`with_json_parse_options`](crate::json::with_json_parse_options) (or
+/// configure `set_global_json_parse_options` on `no_std`) to customize them or
+/// share one cumulative element-memory budget across the entire message tree.
+///
+/// For `buffa_descriptor`'s reflective JSON parser (`DynamicMessage::from_json`),
+/// configure the element-memory limit via
+/// `buffa_descriptor::DynamicMessageSeed::with_element_memory_limit`.
+///
+/// [`decode_json_from_slice`]: Self::decode_json_from_slice
+/// [`decode_json_from_str`]: Self::decode_json_from_str
+/// [`with_max_message_size`]: Self::with_max_message_size
+/// [`with_element_memory_limit`]: Self::with_element_memory_limit
+/// [`with_recursion_limit`]: Self::with_recursion_limit
 ///
 /// # Examples
 ///
@@ -1644,6 +1660,51 @@ impl DecodeOptions {
         }
         self.decode_from_slice::<M>(&buf)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    }
+
+    /// Decode a message from a JSON byte slice under these options'
+    /// `max_message_size`, `element_memory_limit`, and `recursion_limit`.
+    ///
+    /// Preserves any enclosing [`JsonParseOptions`](crate::json::JsonParseOptions)
+    /// boolean flags (`ignore_unknown_enum_values`, `strict_extension_keys`,
+    /// `strict_any_type_urls`) while installing a fresh per-call element-memory
+    /// budget and recursion limit.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`serde_json::Error`] if `bytes.len() > max_message_size`,
+    /// if the JSON is malformed, if nesting exceeds `recursion_limit` (or
+    /// `serde_json`'s built-in 128-level structural limit), or if materialized
+    /// container/sub-message memory exceeds `element_memory_limit`.
+    #[cfg(all(feature = "json", feature = "std"))]
+    pub fn decode_json_from_slice<M>(&self, bytes: &[u8]) -> Result<M, serde_json::Error>
+    where
+        M: Message + serde::de::DeserializeOwned,
+    {
+        if bytes.len() > self.max_message_size {
+            return Err(serde::de::Error::custom(DecodeError::MessageTooLarge));
+        }
+        crate::json::with_decode_limits(self.element_memory_limit, self.recursion_limit, || {
+            serde_json::from_slice(bytes)
+        })
+    }
+
+    /// Decode a message from a JSON string under these options'
+    /// `max_message_size`, `element_memory_limit`, and `recursion_limit`.
+    ///
+    /// Equivalent to [`decode_json_from_slice`](Self::decode_json_from_slice)
+    /// on `s.as_bytes()`, using `serde_json::from_str`.
+    #[cfg(all(feature = "json", feature = "std"))]
+    pub fn decode_json_from_str<M>(&self, s: &str) -> Result<M, serde_json::Error>
+    where
+        M: Message + serde::de::DeserializeOwned,
+    {
+        if s.len() > self.max_message_size {
+            return Err(serde::de::Error::custom(DecodeError::MessageTooLarge));
+        }
+        crate::json::with_decode_limits(self.element_memory_limit, self.recursion_limit, || {
+            serde_json::from_str(s)
+        })
     }
 
     /// Read all bytes from a reader up to the configured reader limit.

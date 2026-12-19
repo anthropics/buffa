@@ -433,7 +433,7 @@ pub struct FileDescriptorSet {
         serde(
             rename = "file",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub file: ::buffa::alloc::vec::Vec<FileDescriptorProto>,
@@ -632,7 +632,7 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
                                         ::buffa::alloc::vec::Vec<FileDescriptorProto>,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -789,7 +789,7 @@ pub struct FileDescriptorProto {
         serde(
             rename = "dependency",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub dependency: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
@@ -830,7 +830,7 @@ pub struct FileDescriptorProto {
             rename = "optionDependency",
             alias = "option_dependency",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub option_dependency: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
@@ -843,7 +843,7 @@ pub struct FileDescriptorProto {
             rename = "messageType",
             alias = "message_type",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub message_type: ::buffa::alloc::vec::Vec<DescriptorProto>,
@@ -854,7 +854,7 @@ pub struct FileDescriptorProto {
             rename = "enumType",
             alias = "enum_type",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub enum_type: ::buffa::alloc::vec::Vec<EnumDescriptorProto>,
@@ -864,7 +864,7 @@ pub struct FileDescriptorProto {
         serde(
             rename = "service",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub service: ::buffa::alloc::vec::Vec<ServiceDescriptorProto>,
@@ -874,7 +874,7 @@ pub struct FileDescriptorProto {
         serde(
             rename = "extension",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub extension: ::buffa::alloc::vec::Vec<FieldDescriptorProto>,
@@ -1662,7 +1662,7 @@ pub struct DescriptorProto {
         serde(
             rename = "field",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub field: ::buffa::alloc::vec::Vec<FieldDescriptorProto>,
@@ -1672,7 +1672,7 @@ pub struct DescriptorProto {
         serde(
             rename = "extension",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub extension: ::buffa::alloc::vec::Vec<FieldDescriptorProto>,
@@ -1683,7 +1683,7 @@ pub struct DescriptorProto {
             rename = "nestedType",
             alias = "nested_type",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub nested_type: ::buffa::alloc::vec::Vec<Self>,
@@ -1694,7 +1694,7 @@ pub struct DescriptorProto {
             rename = "enumType",
             alias = "enum_type",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub enum_type: ::buffa::alloc::vec::Vec<EnumDescriptorProto>,
@@ -1705,7 +1705,7 @@ pub struct DescriptorProto {
             rename = "extensionRange",
             alias = "extension_range",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub extension_range: ::buffa::alloc::vec::Vec<descriptor_proto::ExtensionRange>,
@@ -1716,7 +1716,7 @@ pub struct DescriptorProto {
             rename = "oneofDecl",
             alias = "oneof_decl",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub oneof_decl: ::buffa::alloc::vec::Vec<OneofDescriptorProto>,
@@ -1736,7 +1736,7 @@ pub struct DescriptorProto {
             rename = "reservedRange",
             alias = "reserved_range",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub reserved_range: ::buffa::alloc::vec::Vec<descriptor_proto::ReservedRange>,
@@ -1750,7 +1750,7 @@ pub struct DescriptorProto {
             rename = "reservedName",
             alias = "reserved_name",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub reserved_name: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
@@ -2881,7 +2881,7 @@ pub struct ExtensionRangeOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -2895,7 +2895,7 @@ pub struct ExtensionRangeOptions {
         serde(
             rename = "declaration",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub declaration: ::buffa::alloc::vec::Vec<extension_range_options::Declaration>,
@@ -3259,7 +3259,7 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
                                         ::buffa::alloc::vec::Vec<UninterpretedOption>,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -3281,7 +3281,7 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
                                         >,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -5377,7 +5377,7 @@ pub struct EnumDescriptorProto {
         serde(
             rename = "value",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub value: ::buffa::alloc::vec::Vec<EnumValueDescriptorProto>,
@@ -5401,7 +5401,7 @@ pub struct EnumDescriptorProto {
             rename = "reservedRange",
             alias = "reserved_range",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub reserved_range: ::buffa::alloc::vec::Vec<
@@ -5417,7 +5417,7 @@ pub struct EnumDescriptorProto {
             rename = "reservedName",
             alias = "reserved_name",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub reserved_name: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
@@ -6330,7 +6330,7 @@ pub struct ServiceDescriptorProto {
         serde(
             rename = "method",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub method: ::buffa::alloc::vec::Vec<MethodDescriptorProto>,
@@ -7346,7 +7346,7 @@ pub struct FileOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -8500,7 +8500,7 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
                                         ::buffa::alloc::vec::Vec<UninterpretedOption>,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -8991,7 +8991,7 @@ pub struct MessageOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -9461,7 +9461,7 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
                                         ::buffa::alloc::vec::Vec<UninterpretedOption>,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -9769,7 +9769,7 @@ pub struct FieldOptions {
             rename = "editionDefaults",
             alias = "edition_defaults",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub edition_defaults: ::buffa::alloc::vec::Vec<field_options::EditionDefault>,
@@ -9809,7 +9809,7 @@ pub struct FieldOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -10673,7 +10673,7 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
                                         ::buffa::alloc::vec::Vec<field_options::EditionDefault>,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -10713,7 +10713,7 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
                                         ::buffa::alloc::vec::Vec<UninterpretedOption>,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -12251,7 +12251,7 @@ pub struct OneofOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -12500,7 +12500,7 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
                                         ::buffa::alloc::vec::Vec<UninterpretedOption>,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -12700,7 +12700,7 @@ pub struct EnumOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -13081,7 +13081,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
                                         ::buffa::alloc::vec::Vec<UninterpretedOption>,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -13288,7 +13288,7 @@ pub struct EnumValueOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -13670,7 +13670,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
                                         ::buffa::alloc::vec::Vec<UninterpretedOption>,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -13853,7 +13853,7 @@ pub struct ServiceOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -14143,7 +14143,7 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
                                         ::buffa::alloc::vec::Vec<UninterpretedOption>,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -14331,7 +14331,7 @@ pub struct MethodOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -14693,7 +14693,7 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
                                         ::buffa::alloc::vec::Vec<UninterpretedOption>,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -15007,7 +15007,7 @@ pub struct UninterpretedOption {
         serde(
             rename = "name",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub name: ::buffa::alloc::vec::Vec<uninterpreted_option::NamePart>,
@@ -18085,7 +18085,7 @@ pub struct FeatureSetDefaults {
         serde(
             rename = "defaults",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub defaults: ::buffa::alloc::vec::Vec<
@@ -18778,7 +18778,7 @@ pub struct SourceCodeInfo {
         serde(
             rename = "location",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub location: ::buffa::alloc::vec::Vec<source_code_info::Location>,
@@ -18979,7 +18979,7 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
                                         ::buffa::alloc::vec::Vec<source_code_info::Location>,
                                         __D::Error,
                                     > {
-                                        ::buffa::json_helpers::null_as_default(d)
+                                        ::buffa::json_helpers::repeated_null_as_default(d)
                                     }
                                 }
                                 map.next_value_seed(_S)?
@@ -19242,7 +19242,7 @@ pub mod source_code_info {
                 rename = "leadingDetachedComments",
                 alias = "leading_detached_comments",
                 skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-                deserialize_with = "::buffa::json_helpers::null_as_default"
+                deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
             )
         )]
         pub leading_detached_comments: ::buffa::alloc::vec::Vec<
@@ -19659,7 +19659,7 @@ pub struct GeneratedCodeInfo {
         serde(
             rename = "annotation",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub annotation: ::buffa::alloc::vec::Vec<generated_code_info::Annotation>,

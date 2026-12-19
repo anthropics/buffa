@@ -167,6 +167,14 @@ macro_rules! impl_default_instance {
     )
 )]
 pub trait ProtoBox<T>: Deref<Target = T> + DerefMut {
+    /// Heap allocation footprint (in bytes) incurred when materializing a new
+    /// `Self` for the decode element-memory budget.
+    ///
+    /// Defaults to `size_of::<T>()` (accurate for `Box<T>` and custom
+    /// heap-backed pointers). [`Inline<T>`] overrides this to `0` because its
+    /// storage is already part of the parent struct.
+    const HEAP_FOOTPRINT: usize = core::mem::size_of::<T>();
+
     /// Box a freshly-decoded or constructed message value.
     fn new(value: T) -> Self;
 
@@ -220,6 +228,8 @@ impl<T> DerefMut for Inline<T> {
 }
 
 impl<T> ProtoBox<T> for Inline<T> {
+    const HEAP_FOOTPRINT: usize = 0;
+
     #[inline]
     fn new(value: T) -> Self {
         Inline(value)
@@ -674,10 +684,42 @@ impl<'de, T: Default + serde::Deserialize<'de>, P: ProtoBox<T>> serde::Deseriali
     for MessageField<T, P>
 {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Option::<T>::deserialize(d).map(|opt| match opt {
-            Some(v) => Self::some(v),
-            None => Self::none(),
-        })
+        struct MessageFieldVisitor<T, P>(core::marker::PhantomData<(T, P)>);
+
+        impl<'de, T: Default + serde::Deserialize<'de>, P: ProtoBox<T>> serde::de::Visitor<'de>
+            for MessageFieldVisitor<T, P>
+        {
+            type Value = MessageField<T, P>;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a message or null")
+            }
+
+            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(MessageField::none())
+            }
+
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(MessageField::none())
+            }
+
+            fn visit_some<D: serde::Deserializer<'de>>(
+                self,
+                deserializer: D,
+            ) -> Result<Self::Value, D::Error> {
+                let _depth = crate::json::enter_recursion()?;
+                if <P as ProtoBox<T>>::HEAP_FOOTPRINT > 0 {
+                    let mut local = 0usize;
+                    crate::json::charge_element_memory(
+                        &mut local,
+                        <P as ProtoBox<T>>::HEAP_FOOTPRINT,
+                    )?;
+                }
+                T::deserialize(deserializer).map(MessageField::some)
+            }
+        }
+
+        d.deserialize_option(MessageFieldVisitor::<T, P>(core::marker::PhantomData))
     }
 }
 

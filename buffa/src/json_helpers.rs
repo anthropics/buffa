@@ -67,10 +67,21 @@ const URL_SAFE_LENIENT: GeneralPurpose = GeneralPurpose::new(&alphabet::URL_SAFE
 /// reallocs for small-to-medium collections.
 const MAX_PREALLOC_HINT: usize = 4096;
 
-/// Clamp a deserializer size hint to [`MAX_PREALLOC_HINT`].
+/// Clamp a deserializer size hint to [`MAX_PREALLOC_HINT`] and to the active
+/// JSON element-memory budget for elements of type `T`.
 #[inline]
-fn clamp_size_hint(hint: Option<usize>) -> usize {
-    hint.unwrap_or(0).min(MAX_PREALLOC_HINT)
+pub(crate) fn clamp_size_hint_for<T>(hint: Option<usize>, local_used: usize) -> usize {
+    let capped = hint.unwrap_or(0).min(MAX_PREALLOC_HINT);
+    let elem_size = core::mem::size_of::<T>();
+    if elem_size == 0 {
+        return capped;
+    }
+    let rem = crate::json::remaining_element_memory(local_used);
+    if rem == usize::MAX {
+        capped
+    } else {
+        capped.min(rem / elem_size)
+    }
 }
 
 // ── ProtoElemJson: per-element proto3-JSON dispatch trait ───────────────────
@@ -299,10 +310,13 @@ pub mod proto_seq {
                 self,
                 mut seq: A,
             ) -> Result<Vec<T>, A::Error> {
-                let mut out = Vec::with_capacity(super::clamp_size_hint(seq.size_hint()));
+                let mut local_used = 0usize;
+                let mut out =
+                    Vec::with_capacity(super::clamp_size_hint_for::<T>(seq.size_hint(), 0));
                 while let Some(elem) =
                     seq.next_element_seed(ProtoElemSeed::<T>(core::marker::PhantomData))?
                 {
+                    crate::json::charge_element_memory(&mut local_used, core::mem::size_of::<T>())?;
                     out.push(elem);
                 }
                 Ok(out)
@@ -387,6 +401,8 @@ pub mod proto_map {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let mut local_used = 0usize;
+                let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
                 let mut out = C::default();
                 while let Some(key) = map.next_key::<String>()? {
                     let k = <C::Key as FromStr>::from_str(&key).map_err(|e| {
@@ -394,6 +410,7 @@ pub mod proto_map {
                     })?;
                     let v =
                         map.next_value_seed(ProtoElemSeed::<C::Value>(core::marker::PhantomData))?;
+                    crate::json::charge_element_memory(&mut local_used, entry_size)?;
                     out.storage_insert(k, v);
                 }
                 Ok(out)
@@ -460,10 +477,13 @@ pub mod proto_str_key_map {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let mut local_used = 0usize;
+                let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
                 let mut out = C::default();
                 while let Some(k) = map.next_key::<C::Key>()? {
                     let v =
                         map.next_value_seed(ProtoElemSeed::<C::Value>(core::marker::PhantomData))?;
+                    crate::json::charge_element_memory(&mut local_used, entry_size)?;
                     out.storage_insert(k, v);
                 }
                 Ok(out)
@@ -817,10 +837,17 @@ pub mod repeated_enum {
                 self,
                 mut seq: A,
             ) -> Result<Vec<crate::EnumValue<E>>, A::Error> {
-                let mut out = Vec::with_capacity(super::clamp_size_hint(seq.size_hint()));
+                let mut local_used = 0usize;
+                let elem_size = core::mem::size_of::<crate::EnumValue<E>>();
+                let mut out = Vec::with_capacity(
+                    super::clamp_size_hint_for::<crate::EnumValue<E>>(seq.size_hint(), 0),
+                );
                 while let Some(super::BufferedValue(raw)) = seq.next_element()? {
                     match super::try_deserialize_enum::<crate::EnumValue<E>>(raw) {
-                        Ok(Some(v)) => out.push(v),
+                        Ok(Some(v)) => {
+                            crate::json::charge_element_memory(&mut local_used, elem_size)?;
+                            out.push(v);
+                        }
                         Ok(None) => continue,
                         Err(e) => return Err(serde::de::Error::custom(e)),
                     }
@@ -891,11 +918,14 @@ pub mod map_enum {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let mut local_used = 0usize;
+                let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
                 let mut out = C::default();
                 while let Some(key) = map.next_key::<C::Key>()? {
                     let super::BufferedValue(raw) = map.next_value()?;
                     match super::try_deserialize_enum::<C::Value>(raw) {
                         Ok(Some(v)) => {
+                            crate::json::charge_element_memory(&mut local_used, entry_size)?;
                             out.storage_insert(key, v);
                         }
                         Ok(None) => continue,
@@ -922,6 +952,94 @@ where
     T: Default + serde::Deserialize<'de>,
 {
     <Option<T> as serde::Deserialize>::deserialize(d).map(|opt| opt.unwrap_or_default())
+}
+
+/// Deserialize a repeated field that uses native serde element decoding
+/// (`string`, `bool`, `Message`), treating JSON `null` as an empty collection
+/// and charging each element against the active JSON element-memory budget.
+///
+/// Use with `#[serde(deserialize_with = "::buffa::json_helpers::repeated_null_as_default")]`.
+pub fn repeated_null_as_default<'de, T, C, D>(d: D) -> Result<C, D::Error>
+where
+    T: serde::Deserialize<'de>,
+    C: From<alloc::vec::Vec<T>>,
+    D: serde::Deserializer<'de>,
+{
+    struct V<T>(core::marker::PhantomData<T>);
+    impl<'de, T: serde::Deserialize<'de>> serde::de::Visitor<'de> for V<T> {
+        type Value = alloc::vec::Vec<T>;
+        fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str("an array or null")
+        }
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(alloc::vec::Vec::new())
+        }
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(alloc::vec::Vec::new())
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut local_used = 0usize;
+            let elem_size = core::mem::size_of::<T>();
+            let mut out =
+                alloc::vec::Vec::with_capacity(clamp_size_hint_for::<T>(seq.size_hint(), 0));
+            while let Some(elem) = seq.next_element::<T>()? {
+                crate::json::charge_element_memory(&mut local_used, elem_size)?;
+                out.push(elem);
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_any(V::<T>(core::marker::PhantomData))
+        .map(C::from)
+}
+
+/// Deserialize a map field that uses native serde key/value decoding
+/// (`map<string, string | bool | Message>`), treating JSON `null` as an empty
+/// map and charging each entry against the active JSON element-memory budget.
+///
+/// Use with `#[serde(deserialize_with = "::buffa::json_helpers::map_null_as_default")]`.
+pub fn map_null_as_default<'de, C, D>(d: D) -> Result<C, D::Error>
+where
+    C: crate::map_codec::MapStorage + Default,
+    C::Key: serde::Deserialize<'de>,
+    C::Value: serde::Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    struct V<C>(core::marker::PhantomData<C>);
+    impl<'de, C> serde::de::Visitor<'de> for V<C>
+    where
+        C: crate::map_codec::MapStorage + Default,
+        C::Key: serde::Deserialize<'de>,
+        C::Value: serde::Deserialize<'de>,
+    {
+        type Value = C;
+        fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str("a map or null")
+        }
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(C::default())
+        }
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(C::default())
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut local_used = 0usize;
+            let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
+            let mut out = C::default();
+            while let Some((k, v)) = map.next_entry::<C::Key, C::Value>()? {
+                crate::json::charge_element_memory(&mut local_used, entry_size)?;
+                out.storage_insert(k, v);
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_any(V::<C>(core::marker::PhantomData))
 }
 
 // ── shared helper: parse string as integer, accepting floats/exponentials ────
@@ -1556,11 +1674,14 @@ pub mod bytes_key_map {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let mut local_used = 0usize;
+                let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
                 let mut out = C::default();
                 while let Some(key_str) = map.next_key::<alloc::string::String>()? {
                     let k = super::decode_base64(&key_str).map_err(serde::de::Error::custom)?;
                     let v =
                         map.next_value_seed(ProtoElemSeed::<C::Value>(core::marker::PhantomData))?;
+                    crate::json::charge_element_memory(&mut local_used, entry_size)?;
                     out.storage_insert(k, v);
                 }
                 Ok(out)
@@ -1614,12 +1735,15 @@ pub mod bytes_key_bytes_val_map {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let mut local_used = 0usize;
+                let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
                 let mut out = C::default();
                 while let Some((ks, vs)) =
                     map.next_entry::<alloc::string::String, alloc::string::String>()?
                 {
                     let k = super::decode_base64(&ks).map_err(serde::de::Error::custom)?;
                     let v = super::decode_base64(&vs).map_err(serde::de::Error::custom)?;
+                    crate::json::charge_element_memory(&mut local_used, entry_size)?;
                     out.storage_insert(k, v);
                 }
                 Ok(out)
@@ -1688,6 +1812,8 @@ pub mod string_key_map {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let mut local_used = 0usize;
+                let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
                 let mut out = C::default();
                 while let Some(key_str) = map.next_key::<alloc::string::String>()? {
                     let key = key_str.parse::<C::Key>().map_err(|e| {
@@ -1698,6 +1824,7 @@ pub mod string_key_map {
                         ))
                     })?;
                     let value = map.next_value()?;
+                    crate::json::charge_element_memory(&mut local_used, entry_size)?;
                     out.storage_insert(key, value);
                 }
                 Ok(out)
@@ -1930,6 +2057,11 @@ where
     P: crate::ProtoBox<T>,
     D: serde::Deserializer<'de>,
 {
+    let _depth = crate::json::enter_recursion()?;
+    if <P as crate::ProtoBox<T>>::HEAP_FOOTPRINT > 0 {
+        let mut local = 0usize;
+        crate::json::charge_element_memory(&mut local, <P as crate::ProtoBox<T>>::HEAP_FOOTPRINT)?;
+    }
     T::deserialize(d).map(crate::MessageField::some)
 }
 
@@ -2158,10 +2290,16 @@ pub mod repeated_closed_enum {
                 self,
                 mut seq: A,
             ) -> Result<Vec<E>, A::Error> {
-                let mut out = Vec::with_capacity(super::clamp_size_hint(seq.size_hint()));
+                let mut local_used = 0usize;
+                let elem_size = core::mem::size_of::<E>();
+                let mut out =
+                    Vec::with_capacity(super::clamp_size_hint_for::<E>(seq.size_hint(), 0));
                 while let Some(super::BufferedValue(raw)) = seq.next_element()? {
                     match super::try_deserialize_closed_enum::<E>(&raw) {
-                        Ok(Some(v)) => out.push(v),
+                        Ok(Some(v)) => {
+                            crate::json::charge_element_memory(&mut local_used, elem_size)?;
+                            out.push(v);
+                        }
                         Ok(None) => continue,
                         Err(e) => return Err(serde::de::Error::custom(e)),
                     }
@@ -2230,11 +2368,14 @@ pub mod map_closed_enum {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let mut local_used = 0usize;
+                let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
                 let mut out = C::default();
                 while let Some(key) = map.next_key::<C::Key>()? {
                     let super::BufferedValue(raw) = map.next_value()?;
                     match super::try_deserialize_closed_enum::<C::Value>(&raw) {
                         Ok(Some(v)) => {
+                            crate::json::charge_element_memory(&mut local_used, entry_size)?;
                             out.storage_insert(key, v);
                         }
                         Ok(None) => continue,

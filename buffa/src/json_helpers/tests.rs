@@ -2,26 +2,41 @@ use super::*;
 use alloc::vec;
 use alloc::vec::Vec;
 
-// ── clamp_size_hint ───────────────────────────────────────────────────
+// ── clamp_size_hint_for ───────────────────────────────────────────────
 
 #[test]
 fn clamp_size_hint_none_is_zero() {
-    assert_eq!(clamp_size_hint(None), 0);
+    assert_eq!(clamp_size_hint_for::<u64>(None, 0), 0);
 }
 
 #[test]
 fn clamp_size_hint_small_passes_through() {
-    assert_eq!(clamp_size_hint(Some(10)), 10);
-    assert_eq!(clamp_size_hint(Some(MAX_PREALLOC_HINT)), MAX_PREALLOC_HINT);
+    assert_eq!(clamp_size_hint_for::<u64>(Some(10), 0), 10);
+    assert_eq!(
+        clamp_size_hint_for::<u64>(Some(MAX_PREALLOC_HINT), 0),
+        MAX_PREALLOC_HINT
+    );
 }
 
 #[test]
 fn clamp_size_hint_caps_large_values() {
-    assert_eq!(clamp_size_hint(Some(usize::MAX)), MAX_PREALLOC_HINT);
     assert_eq!(
-        clamp_size_hint(Some(MAX_PREALLOC_HINT + 1)),
+        clamp_size_hint_for::<u64>(Some(usize::MAX), 0),
         MAX_PREALLOC_HINT
     );
+    assert_eq!(
+        clamp_size_hint_for::<u64>(Some(MAX_PREALLOC_HINT + 1), 0),
+        MAX_PREALLOC_HINT
+    );
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn clamp_size_hint_respects_active_budget() {
+    let opts = crate::json::JsonParseOptions::new().element_memory_limit(64);
+    crate::json::with_json_parse_options(&opts, || {
+        assert_eq!(clamp_size_hint_for::<u64>(Some(1000), 0), 8);
+    });
 }
 
 // ── proto_seq ───────────────────────────────────────────────────────────

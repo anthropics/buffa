@@ -616,15 +616,25 @@ impl<'de> serde::Deserialize<'de> for Value {
                 Ok(Value::from(v))
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+                let _depth = buffa::__private::enter_json_recursion()?;
+                let mut local_used = 0usize;
+                let entry_size = core::mem::size_of::<(String, Value)>();
                 let mut st = Struct::default();
                 while let Some((k, v)) = map.next_entry::<String, Value>()? {
+                    buffa::__private::charge_json_element_memory(&mut local_used, entry_size)?;
                     st.fields.insert(k, v);
                 }
                 Ok(Value::from(st))
             }
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
-                let mut values = Vec::new();
+                let _depth = buffa::__private::enter_json_recursion()?;
+                let mut local_used = 0usize;
+                let elem_size = core::mem::size_of::<Value>();
+                let mut values = Vec::with_capacity(
+                    buffa::__private::clamp_json_size_hint::<Value>(seq.size_hint(), 0),
+                );
                 while let Some(v) = seq.next_element::<Value>()? {
+                    buffa::__private::charge_json_element_memory(&mut local_used, elem_size)?;
                     values.push(v);
                 }
                 Ok(Value::from(ListValue {
@@ -660,8 +670,12 @@ impl<'de> serde::Deserialize<'de> for Struct {
                 f.write_str("a JSON object")
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Struct, A::Error> {
+                let _depth = buffa::__private::enter_json_recursion()?;
+                let mut local_used = 0usize;
+                let entry_size = core::mem::size_of::<(String, Value)>();
                 let mut st = Struct::default();
                 while let Some((k, v)) = map.next_entry::<String, Value>()? {
+                    buffa::__private::charge_json_element_memory(&mut local_used, entry_size)?;
                     st.fields.insert(k, v);
                 }
                 Ok(st)
@@ -694,8 +708,14 @@ impl<'de> serde::Deserialize<'de> for ListValue {
                 f.write_str("a JSON array")
             }
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<ListValue, A::Error> {
-                let mut values = Vec::new();
+                let _depth = buffa::__private::enter_json_recursion()?;
+                let mut local_used = 0usize;
+                let elem_size = core::mem::size_of::<Value>();
+                let mut values = Vec::with_capacity(
+                    buffa::__private::clamp_json_size_hint::<Value>(seq.size_hint(), 0),
+                );
                 while let Some(v) = seq.next_element::<Value>()? {
+                    buffa::__private::charge_json_element_memory(&mut local_used, elem_size)?;
                     values.push(v);
                 }
                 Ok(ListValue {
@@ -1426,13 +1446,50 @@ mod tests {
 
         #[test]
         fn value_deep_nesting_json_bounded() {
-            // serde_json has its own recursion limit (default 128). A deeply-
-            // nested JSON array deserialize into Value must error cleanly,
-            // not stack-overflow. serde_json returns its own error type, not
-            // our DecodeError, so just assert is_err().
+            // Enforced by buffa's own JSON recursion limit (default 100) as
+            // well as serde_json's structural limit (128).
             let deep = alloc::format!("{}null{}", "[".repeat(200), "]".repeat(200));
             let result: Result<Value, _> = serde_json::from_str(&deep);
             assert!(result.is_err(), "200-level JSON nesting must be rejected");
+        }
+
+        #[cfg(feature = "std")]
+        #[test]
+        fn value_and_struct_respect_decode_options_json_limits() {
+            use buffa::DecodeOptions;
+
+            // Recursion limit tighter than serde_json's 128.
+            let nested = alloc::format!("{}null{}", "[".repeat(12), "]".repeat(12));
+            let err = DecodeOptions::new()
+                .with_recursion_limit(10)
+                .decode_json_from_str::<Value>(&nested)
+                .expect_err("12-deep Value array must exceed recursion_limit=10");
+            assert!(
+                err.to_string().contains("recursion limit exceeded"),
+                "unexpected error: {err}"
+            );
+
+            // Element memory limit on ListValue.
+            let elem_size = core::mem::size_of::<Value>();
+            let err = DecodeOptions::new()
+                .with_element_memory_limit(elem_size * 2)
+                .decode_json_from_str::<ListValue>("[1,2,3]")
+                .expect_err("3 Value elements must exceed 2-element budget");
+            assert!(
+                err.to_string().contains("element memory limit exceeded"),
+                "unexpected error: {err}"
+            );
+
+            // Element memory limit on Struct.
+            let entry_size = core::mem::size_of::<(String, Value)>();
+            let err = DecodeOptions::new()
+                .with_element_memory_limit(entry_size)
+                .decode_json_from_str::<Struct>(r#"{"a":1,"b":2}"#)
+                .expect_err("2 Struct entries must exceed 1-entry budget");
+            assert!(
+                err.to_string().contains("element memory limit exceeded"),
+                "unexpected error: {err}"
+            );
         }
     }
 }

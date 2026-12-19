@@ -301,6 +301,47 @@ pub mod __private {
         crate::json::strict_any_type_urls()
     }
 
+    /// Charge `bytes` against the active JSON/YAML element-memory budget.
+    #[cfg(feature = "json")]
+    #[inline]
+    pub fn charge_json_element_memory<E: serde::de::Error>(
+        local_used: &mut usize,
+        bytes: usize,
+    ) -> Result<(), E> {
+        crate::json::charge_element_memory(local_used, bytes)
+    }
+
+    /// Snapshot the remaining shared JSON element-memory budget (if in a scope).
+    #[cfg(feature = "json")]
+    #[inline]
+    #[must_use]
+    pub fn json_budget_snapshot() -> Option<usize> {
+        crate::json::budget_snapshot()
+    }
+
+    /// Refund temporary JSON buffer charges to the active shared budget.
+    #[cfg(feature = "json")]
+    #[inline]
+    pub fn refund_json_element_memory(bytes: usize) {
+        crate::json::refund_element_memory(bytes);
+    }
+
+    /// Enter one level of JSON/YAML message or container recursion.
+    #[cfg(feature = "json")]
+    #[inline]
+    pub fn enter_json_recursion<E: serde::de::Error>() -> Result<crate::json::RecursionGuard, E> {
+        crate::json::enter_recursion()
+    }
+
+    /// Clamp a serde `size_hint` for elements of type `T` to both a fixed cap
+    /// and the active JSON element-memory budget.
+    #[cfg(feature = "json")]
+    #[inline]
+    #[must_use]
+    pub fn clamp_json_size_hint<T>(hint: Option<usize>, local_used: usize) -> usize {
+        crate::json_helpers::clamp_size_hint_for::<T>(hint, local_used)
+    }
+
     /// The memory one element of a repeated field occupies in the collection
     /// holding it, for charging against
     /// [`DecodeContext::register_element_memory`](crate::DecodeContext::register_element_memory).

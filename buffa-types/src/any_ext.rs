@@ -506,11 +506,26 @@ impl serde::Serialize for Any {
 #[cfg(feature = "json")]
 impl<'de> serde::Deserialize<'de> for Any {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let _depth = buffa::__private::enter_json_recursion()?;
+        // Track the budget consumed while buffering the temporary `Any` object
+        // so it can be returned once the inner payload is decoded into wire
+        // bytes (avoiding double-charging the payload's elements).
+        let before_buffer = buffa::__private::json_budget_snapshot();
         // Buffer the entire object so @type can appear at any position.
         // `BufferedObject`, never `serde_json::Map`'s own `Deserialize`:
         // see `buffa::json_helpers::buffered`.
         let buffa::json_helpers::buffered::BufferedObject(mut obj) =
             serde::Deserialize::deserialize(d)?;
+        let buffered_cost = before_buffer
+            .zip(buffa::__private::json_budget_snapshot())
+            .map_or(0, |(before, after)| before.saturating_sub(after));
+        struct RefundGuard(usize);
+        impl Drop for RefundGuard {
+            fn drop(&mut self) {
+                buffa::__private::refund_json_element_memory(self.0);
+            }
+        }
+        let _refund = RefundGuard(buffered_cost);
 
         let type_url = match obj.remove("@type") {
             Some(serde_json::Value::String(s)) => s,

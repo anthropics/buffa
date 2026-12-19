@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+    Enforce `element_memory_limit`, `recursion_limit`, and `max_message_size` on generated-message JSON and YAML decoding (#330): add `element_memory_limit` (default `DEFAULT_ELEMENT_MEMORY_LIMIT`, 32 MiB) and `recursion_limit` (default `RECURSION_LIMIT`, 100) to `JsonParseOptions`; add `DecodeOptions::decode_json_from_slice` and `DecodeOptions::decode_json_from_str` (on `std` with `json`); route default repeated/map JSON deserialization through budgeted `repeated_null_as_default` and `map_null_as_default` helpers; charge all `json_helpers` containers, `MessageField`, oneof message variants, `BufferedValue`/`BufferedObject`, and `buffa-types` WKTs (`Value`, `Struct`, `ListValue`, `FieldMask`, `Any`) against the active JSON element-memory and recursion budgets.
+time: 2026-12-19T20:00:00Z

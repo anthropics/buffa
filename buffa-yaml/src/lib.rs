@@ -624,4 +624,33 @@ mod tests {
         let err = to_writer(FailingIo, &msg).expect_err("should fail");
         assert_forwards_io_source(&err);
     }
+
+    #[test]
+    fn yaml_respects_json_parse_options_recursion_and_element_memory_limits() {
+        use buffa::json::{with_json_parse_options, JsonParseOptions};
+        use buffa_types::google::protobuf::{ListValue, Value};
+
+        // Recursion limit protects YAML even though serde_norway has no depth cap.
+        let deep_yaml = format!("{}null{}", "[".repeat(15), "]".repeat(15));
+        let err = with_json_parse_options(&JsonParseOptions::new().recursion_limit(10), || {
+            from_str::<Value>(&deep_yaml)
+        })
+        .expect_err("15-deep YAML sequence must exceed recursion_limit=10");
+        assert!(
+            err.to_string().contains("recursion limit exceeded"),
+            "unexpected error: {err}"
+        );
+
+        // Element memory limit bounds YAML sequences too.
+        let elem_size = core::mem::size_of::<Value>();
+        let err = with_json_parse_options(
+            &JsonParseOptions::new().element_memory_limit(elem_size * 2),
+            || from_str::<ListValue>("- 1\n- 2\n- 3\n"),
+        )
+        .expect_err("3-item YAML list must exceed 2-item budget");
+        assert!(
+            err.to_string().contains("element memory limit exceeded"),
+            "unexpected error: {err}"
+        );
+    }
 }
