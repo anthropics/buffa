@@ -1606,17 +1606,17 @@ fn scalar_compute_size_stmt(
     if is_explicit_presence_scalar(field, ty, features) {
         return match ty {
             Type::TYPE_STRING => Ok(quote! {
-                if let Some(ref v) = self.#ident {
+                if let ::core::option::Option::Some(ref v) = self.#ident {
                     size += #tag_len + ::buffa::types::string_encoded_len(v) as u64;
                 }
             }),
             Type::TYPE_BYTES => Ok(quote! {
-                if let Some(ref v) = self.#ident {
+                if let ::core::option::Option::Some(ref v) = self.#ident {
                     size += #tag_len + ::buffa::types::bytes_encoded_len(v) as u64;
                 }
             }),
             Type::TYPE_ENUM => Ok(quote! {
-                if let Some(ref v) = self.#ident {
+                if let ::core::option::Option::Some(ref v) = self.#ident {
                     size += #tag_len + ::buffa::types::int32_encoded_len(v.to_i32()) as u64;
                 }
             }),
@@ -1643,7 +1643,7 @@ fn scalar_compute_size_stmt(
                     })
                 } else {
                     Ok(quote! {
-                        if let Some(v) = self.#ident {
+                        if let ::core::option::Option::Some(v) = self.#ident {
                             size += #tag_len + #size_expr;
                         }
                     })
@@ -1756,24 +1756,24 @@ fn scalar_write_to_stmt(
     if is_explicit_presence_scalar(field, ty, features) {
         return match ty {
             Type::TYPE_STRING => Ok(quote! {
-                if let Some(ref v) = self.#ident {
+                if let ::core::option::Option::Some(ref v) = self.#ident {
                     ::buffa::types::put_string_field(#field_number, v, buf);
                 }
             }),
             Type::TYPE_BYTES => Ok(quote! {
-                if let Some(ref v) = self.#ident {
+                if let ::core::option::Option::Some(ref v) = self.#ident {
                     ::buffa::types::put_shared_bytes_field(#field_number, v, buf);
                 }
             }),
             Type::TYPE_ENUM => Ok(quote! {
-                if let Some(ref v) = self.#ident {
+                if let ::core::option::Option::Some(ref v) = self.#ident {
                     ::buffa::types::put_int32_field(#field_number, v.to_i32(), buf);
                 }
             }),
             _ => {
                 let put_fn = put_field_fn_token(ty);
                 Ok(quote! {
-                    if let Some(v) = self.#ident {
+                    if let ::core::option::Option::Some(v) = self.#ident {
                         #put_fn(#field_number, v, buf);
                     }
                 })

@@ -805,7 +805,7 @@ fn generate_oneof_serialize(
         impl ::serde::Serialize for #enum_ident {
             fn serialize<__S: ::serde::Serializer>(&self, s: __S) -> ::core::result::Result<__S::Ok, __S::Error> {
                 use ::serde::ser::SerializeMap;
-                let mut map = s.serialize_map(Some(1))?;
+                let mut map = s.serialize_map(::core::option::Option::Some(1))?;
                 match self {
                     #(#arms)*
                 }

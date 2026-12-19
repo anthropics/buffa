@@ -1890,7 +1890,7 @@ fn test_message_proto3_optional() {
     );
     // impl Message should use if-let pattern for optional
     assert!(
-        content.contains("if let Some"),
+        content.contains("if let ::core::option::Option::Some"),
         "missing if-let in impl: {content}"
     );
     assert!(
