@@ -65,7 +65,18 @@ fn any_type_name(type_url: &str) -> Option<&str> {
 ///
 /// This cap is a constant.
 /// [`DecodeOptions::with_recursion_limit`](crate::DecodeOptions::with_recursion_limit)
-/// does not move it, since it bounds serialization rather than decoding.
+/// does not move it, since it bounds JSON/text expansion rather than wire
+/// decoding.
+///
+/// # Multi-threaded `no_std` caveat
+///
+/// Under `std`, JSON `Any`/extension expansion depth is tracked per-thread in
+/// thread-local storage. Under `no_std` (without `std`), no thread-local
+/// storage is available, so the depth counter is a single process-wide atomic;
+/// concurrent threads expanding deep JSON `Any` payloads on a multi-threaded
+/// `no_std` host share this budget and may hit the cap earlier than
+/// `MAX_ANY_EXPANSION_DEPTH` individually, though it can never admit unbounded
+/// recursion.
 pub const MAX_ANY_EXPANSION_DEPTH: u32 = crate::RECURSION_LIMIT;
 
 // ── Any-expansion depth tracking ───────────────────────────────────────────
@@ -82,19 +93,26 @@ mod any_depth {
     std::thread_local! {
         static DEPTH: Cell<u32> = const { Cell::new(0) };
     }
-    /// Increment and return `true`, or return `false` if already at `cap`.
-    pub(crate) fn enter(cap: u32) -> bool {
+    /// Add `cost` and return `true`, or return `false` if doing so would
+    /// exceed `cap`.
+    pub(crate) fn enter(cost: u32, cap: u32) -> bool {
         DEPTH.with(|c| {
             let cur = c.get();
-            if cur >= cap {
+            let Some(next) = cur.checked_add(cost) else {
+                return false;
+            };
+            if next > cap {
                 return false;
             }
-            c.set(cur + 1);
+            c.set(next);
             true
         })
     }
-    pub(crate) fn leave() {
-        DEPTH.with(|c| c.set(c.get().saturating_sub(1)));
+    pub(crate) fn leave(cost: u32) {
+        DEPTH.with(|c| c.set(c.get().saturating_sub(cost)));
+    }
+    pub(crate) fn current() -> u32 {
+        DEPTH.with(Cell::get)
     }
 }
 
@@ -110,39 +128,47 @@ mod any_depth {
     // writing its stale low value back would let a deep chain run past the
     // cap — which is why this is not simply `set(prev)`.
     static DEPTH: AtomicU32 = AtomicU32::new(0);
-    pub(crate) fn enter(cap: u32) -> bool {
+    pub(crate) fn enter(cost: u32, cap: u32) -> bool {
         let mut cur = DEPTH.load(Ordering::Relaxed);
         loop {
-            if cur >= cap {
+            let Some(next) = cur.checked_add(cost) else {
+                return false;
+            };
+            if next > cap {
                 return false;
             }
-            match DEPTH.compare_exchange_weak(cur, cur + 1, Ordering::Relaxed, Ordering::Relaxed) {
+            match DEPTH.compare_exchange_weak(cur, next, Ordering::Relaxed, Ordering::Relaxed) {
                 Ok(_) => return true,
                 Err(actual) => cur = actual,
             }
         }
     }
-    pub(crate) fn leave() {
+    pub(crate) fn leave(cost: u32) {
         // Balanced by RAII, so this cannot underflow; saturate rather than
         // wrap if it somehow does, since a wrapped counter would disable the
         // bound entirely.
         let _ = DEPTH.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-            Some(v.saturating_sub(1))
+            Some(v.saturating_sub(cost))
         });
+    }
+    pub(crate) fn current() -> u32 {
+        DEPTH.load(Ordering::Relaxed)
     }
 }
 
-/// Scope guard that releases one level of `Any` expansion depth on drop,
-/// including when the serializer returns early with an error.
+/// Scope guard that releases `Any`/extension expansion depth on drop,
+/// including when the serializer or deserializer returns early with an error.
 #[cfg(feature = "json")]
 #[doc(hidden)]
 #[derive(Debug)]
-pub struct AnyExpansionGuard(());
+pub struct AnyExpansionGuard(u32);
 
 #[cfg(feature = "json")]
 impl Drop for AnyExpansionGuard {
     fn drop(&mut self) {
-        any_depth::leave();
+        if self.0 > 0 {
+            any_depth::leave(self.0);
+        }
     }
 }
 
@@ -159,7 +185,52 @@ impl Drop for AnyExpansionGuard {
 #[doc(hidden)]
 #[must_use]
 pub fn enter_any_expansion() -> Option<AnyExpansionGuard> {
-    any_depth::enter(MAX_ANY_EXPANSION_DEPTH).then(|| AnyExpansionGuard(()))
+    enter_expansion(1)
+}
+
+/// Enter `cost` levels of JSON `Any`/extension expansion, or return `None` if
+/// adding `cost` would exceed [`MAX_ANY_EXPANSION_DEPTH`].
+#[cfg(feature = "json")]
+#[doc(hidden)]
+#[must_use]
+pub fn enter_expansion(cost: u32) -> Option<AnyExpansionGuard> {
+    // Use `then` (lazy), NOT `then_some`: constructing `AnyExpansionGuard` on
+    // `false` would immediately drop it and decrement active depth!
+    any_depth::enter(cost, MAX_ANY_EXPANSION_DEPTH).then(|| AnyExpansionGuard(cost))
+}
+
+/// Remaining nesting depth available under [`MAX_ANY_EXPANSION_DEPTH`].
+#[cfg(feature = "json")]
+#[doc(hidden)]
+#[must_use]
+pub fn remaining_expansion_depth() -> u32 {
+    MAX_ANY_EXPANSION_DEPTH.saturating_sub(any_depth::current())
+}
+
+/// Decode `M` from wire `bytes` using the remaining ambient expansion depth
+/// budget, and charge the maximum nesting depth actually reached during that
+/// decode for the lifetime of the returned guard.
+///
+/// This prevents alternating `Any`/extension hops and regular sub-messages
+/// from multiplying `MAX_ANY_EXPANSION_DEPTH * RECURSION_LIMIT` stack frames.
+#[cfg(feature = "json")]
+#[doc(hidden)]
+pub fn decode_within_expansion_budget<M: crate::Message>(
+    bytes: &[u8],
+) -> Result<(M, AnyExpansionGuard), crate::DecodeError> {
+    let rem = remaining_expansion_depth();
+    let limit = core::cell::Cell::new(crate::DEFAULT_UNKNOWN_FIELD_LIMIT);
+    let elem = core::cell::Cell::new(crate::DEFAULT_ELEMENT_MEMORY_LIMIT);
+    let min_depth = core::cell::Cell::new(rem);
+    let ctx = crate::DecodeContext::new(rem, &limit)
+        .with_element_memory(&elem)
+        .with_min_depth_seen(&min_depth);
+    let mut msg = M::default();
+    let mut slice = bytes;
+    msg.merge(&mut slice, ctx)?;
+    let used = rem.saturating_sub(min_depth.get());
+    let guard = enter_expansion(used).ok_or(crate::DecodeError::RecursionLimitExceeded)?;
+    Ok((msg, guard))
 }
 
 // A cap this high stops bounding anything: 100 levels of expansion is already
@@ -628,7 +699,7 @@ where
     M: crate::Message + serde::Serialize,
 {
     use alloc::format;
-    let m = M::decode_from_slice(bytes).map_err(|e| format!("{e}"))?;
+    let (m, _guard) = decode_within_expansion_budget::<M>(bytes).map_err(|e| format!("{e}"))?;
     serde_json::to_value(&m).map_err(|e| format!("{e}"))
 }
 
@@ -662,9 +733,10 @@ pub fn any_encode_text<M>(bytes: &[u8], enc: &mut crate::text::TextEncoder<'_>) 
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
-    // If the stored bytes don't decode (corrupt Any), emit an empty `{}` —
-    // best effort in the fmt::Result error model. Round-trip won't be perfect
-    // but the output is still syntactically valid textproto.
+    // If the stored bytes don't decode (corrupt Any or deeper than the
+    // remaining text-encoder budget), emit an empty `{}` — best effort in the
+    // fmt::Result error model. Round-trip won't be perfect but the output is
+    // still syntactically valid textproto and total nesting stays bounded.
     //
     // Deliberately not a `debug_assert!`. `Any.value` is a raw `bytes` field
     // that decode never validates, so undecodable content is an ordinary

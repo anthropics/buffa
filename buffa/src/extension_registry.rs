@@ -198,6 +198,12 @@ pub fn serialize_extensions<S: serde::Serializer>(
             continue;
         }
         if let Some(entry) = reg.by_number(extendee, uf.number) {
+            let Some(_depth_guard) = crate::type_registry::enter_any_expansion() else {
+                return Err(S::Error::custom(format!(
+                    "extension expansion nested deeper than {} levels",
+                    crate::type_registry::MAX_ANY_EXPANSION_DEPTH
+                )));
+            };
             let json = (entry.to_json)(uf.number, fields).map_err(S::Error::custom)?;
             let key = format!("[{}]", entry.full_name);
             map.serialize_entry(&key, &json)?;
@@ -245,6 +251,12 @@ pub fn deserialize_extension_key(
             entry.extendee
         )));
     }
+    let Some(_depth_guard) = crate::type_registry::enter_any_expansion() else {
+        return Some(Err(format!(
+            "extension expansion nested deeper than {} levels",
+            crate::type_registry::MAX_ANY_EXPANSION_DEPTH
+        )));
+    };
     Some((entry.from_json)(value, entry.number))
 }
 
@@ -632,7 +644,21 @@ pub mod helpers {
     where
         M: crate::Message + Default + serde::Serialize,
     {
-        let m = MessageCodec::<M>::decode(n, f).ok_or_else(|| missing(n))?;
+        let rem = crate::type_registry::remaining_expansion_depth();
+        let (m, used) = MessageCodec::<M>::decode_with_depth_limit(n, f, rem)
+            .map_err(|_| {
+                alloc::format!(
+                    "field {n}: extension expansion nested deeper than {} levels",
+                    crate::type_registry::MAX_ANY_EXPANSION_DEPTH
+                )
+            })?
+            .ok_or_else(|| missing(n))?;
+        let Some(_guard) = crate::type_registry::enter_expansion(used) else {
+            return Err(alloc::format!(
+                "field {n}: extension expansion nested deeper than {} levels",
+                crate::type_registry::MAX_ANY_EXPANSION_DEPTH
+            ));
+        };
         serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))
     }
 
@@ -887,9 +913,21 @@ pub mod helpers {
     where
         M: crate::Message + Default + serde::Serialize,
     {
-        let ms = Repeated::<MessageCodec<M>>::decode(n, f);
+        let rem = crate::type_registry::remaining_expansion_depth();
+        let ms = MessageCodec::<M>::decode_repeated_with_depth_limit(n, f, rem).map_err(|_| {
+            alloc::format!(
+                "field {n}: extension expansion nested deeper than {} levels",
+                crate::type_registry::MAX_ANY_EXPANSION_DEPTH
+            )
+        })?;
         let mut arr = Vec::with_capacity(ms.len());
-        for m in ms {
+        for (m, used) in ms {
+            let Some(_guard) = crate::type_registry::enter_expansion(used) else {
+                return Err(alloc::format!(
+                    "field {n}: extension expansion nested deeper than {} levels",
+                    crate::type_registry::MAX_ANY_EXPANSION_DEPTH
+                ));
+            };
             arr.push(serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))?);
         }
         Ok(serde_json::Value::Array(arr))
@@ -1600,5 +1638,204 @@ mod tests {
             enum_from_json::<Color>;
         let _: fn(u32, &UnknownFields) -> Result<serde_json::Value, String> =
             repeated_enum_to_json::<Color>;
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn nested_message_extension_json_and_text_do_not_overflow_stack() {
+        use crate::encoding::{decode_unknown_field, Tag, WireType};
+        use crate::message::{DecodeContext, Message};
+        use crate::{DecodeError, DefaultInstance, EncodeSink, MessageField, SizeCache};
+
+        // Self-recursive message with both a regular child field (field 1)
+        // and unknown fields (extensions at field 100).
+        #[derive(Clone, Default, PartialEq, Debug)]
+        struct ExtNode {
+            child: MessageField<ExtNode>,
+            unknown: UnknownFields,
+        }
+
+        impl DefaultInstance for ExtNode {
+            fn default_instance() -> &'static Self {
+                static INSTANCE: crate::__private::OnceBox<ExtNode> =
+                    crate::__private::OnceBox::new();
+                INSTANCE.get_or_init(|| Box::new(ExtNode::default()))
+            }
+        }
+
+        impl Message for ExtNode {
+            fn compute_size(&self, cache: &mut SizeCache) -> u32 {
+                let mut size = 0u64;
+                if let Some(c) = self.child.as_option() {
+                    let slot = cache.reserve();
+                    let inner = c.compute_size(cache);
+                    cache.set(slot, inner);
+                    size += 1u64 + crate::encoding::varint_len(inner as u64) as u64 + inner as u64;
+                }
+                size += self.unknown.encoded_len() as u64;
+                crate::message::saturate_size(size)
+            }
+
+            fn write_to(&self, cache: &mut SizeCache, buf: &mut impl EncodeSink) {
+                if let Some(c) = self.child.as_option() {
+                    let inner = cache.consume_next();
+                    Tag::new(1, WireType::LengthDelimited).encode(buf);
+                    crate::encoding::encode_varint(inner as u64, buf);
+                    c.write_to(cache, buf);
+                }
+                self.unknown.write_to(buf);
+            }
+
+            fn clear(&mut self) {
+                self.child = MessageField::none();
+                self.unknown.clear();
+            }
+
+            fn merge_field(
+                &mut self,
+                tag: Tag,
+                buf: &mut impl bytes::Buf,
+                ctx: DecodeContext<'_>,
+            ) -> Result<(), DecodeError> {
+                if tag.field_number() == 1 && tag.wire_type() == WireType::LengthDelimited {
+                    self.child
+                        .get_or_insert_default()
+                        .merge_length_delimited(buf, ctx)?;
+                } else {
+                    self.unknown.push(decode_unknown_field(tag, buf, ctx)?);
+                }
+                Ok(())
+            }
+        }
+
+        impl serde::Serialize for ExtNode {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                use serde::ser::SerializeMap;
+                // Emit child + extensions via serialize_extensions.
+                struct Wrapper<'a>(&'a ExtNode);
+                impl serde::Serialize for Wrapper<'_> {
+                    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                        serialize_extensions("test.ExtNode", &self.0.unknown, s)
+                    }
+                }
+                if let Some(c) = self.child.as_option() {
+                    let mut m = s.serialize_map(None)?;
+                    m.serialize_entry("child", c)?;
+                    if !self.unknown.is_empty() {
+                        let ext = serde_json::to_value(Wrapper(self))
+                            .map_err(serde::ser::Error::custom)?;
+                        if let serde_json::Value::Object(map) = ext {
+                            for (k, v) in map {
+                                m.serialize_entry(&k, &v)?;
+                            }
+                        }
+                    }
+                    m.end()
+                } else {
+                    serialize_extensions("test.ExtNode", &self.unknown, s)
+                }
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for ExtNode {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                let unknown = deserialize_extensions("test.ExtNode", d)?;
+                Ok(Self {
+                    child: MessageField::none(),
+                    unknown,
+                })
+            }
+        }
+
+        #[cfg(feature = "text")]
+        impl crate::text::TextFormat for ExtNode {
+            fn encode_text(&self, enc: &mut crate::text::TextEncoder<'_>) -> core::fmt::Result {
+                if let Some(c) = self.child.as_option() {
+                    enc.write_field_name("child")?;
+                    enc.write_message(c)?;
+                }
+                enc.write_extension_fields("test.ExtNode", &self.unknown)?;
+                Ok(())
+            }
+            fn merge_text(
+                &mut self,
+                _dec: &mut crate::text::TextDecoder<'_>,
+            ) -> Result<(), crate::text::ParseError> {
+                Ok(())
+            }
+        }
+
+        let _guard = crate::test_doubles::REGISTRY_TEST_LOCK.lock().unwrap();
+        let mut reg = crate::type_registry::TypeRegistry::new();
+        reg.register_json_ext(JsonExtEntry {
+            number: 100,
+            full_name: "test.ext_node",
+            extendee: "test.ExtNode",
+            to_json: message_to_json::<ExtNode>,
+            from_json: message_from_json::<ExtNode>,
+        });
+        #[cfg(feature = "text")]
+        reg.register_text_ext(crate::type_registry::TextExtEntry {
+            number: 100,
+            full_name: "test.ext_node",
+            extendee: "test.ExtNode",
+            text_encode: crate::type_registry::message_encode_text::<ExtNode>,
+            text_merge: crate::type_registry::message_merge_text::<ExtNode>,
+        });
+        crate::type_registry::set_type_registry(reg);
+
+        // Run all checks on a 2 MiB stack thread to prove no stack overflow.
+        let handle = std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(|| {
+                // 1) Pure nested extensions: 300 levels deep in UnknownFields.
+                let mut cur = ExtNode::default();
+                for _ in 0..300 {
+                    let wire = cur.encode_to_vec();
+                    let mut next = ExtNode::default();
+                    next.unknown.push(UnknownField {
+                        number: 100,
+                        data: UnknownFieldData::LengthDelimited(wire),
+                    });
+                    cur = next;
+                }
+                let err = serde_json::to_string(&cur)
+                    .expect_err("300-deep nested extension must fail, not stack-overflow");
+                assert!(err.to_string().contains("100 levels"), "{err}");
+
+                // 2) Alternating 30-deep regular submessages + extension hop × 10 hops (300 total).
+                let mut cur = ExtNode::default();
+                for _ in 0..10 {
+                    let wire = cur.encode_to_vec();
+                    let mut leaf = ExtNode::default();
+                    leaf.unknown.push(UnknownField {
+                        number: 100,
+                        data: UnknownFieldData::LengthDelimited(wire),
+                    });
+                    for _ in 0..30 {
+                        leaf = ExtNode {
+                            child: MessageField::some(leaf),
+                            unknown: UnknownFields::new(),
+                        };
+                    }
+                    cur = leaf;
+                }
+                let err = serde_json::to_string(&cur)
+                    .expect_err("total depth across submessages + extensions must be bounded");
+                assert!(err.to_string().contains("100 levels"), "{err}");
+
+                // 3) JSON deserialize of 150-deep nested extension Value.
+                let mut val = serde_json::json!({});
+                for _ in 0..150 {
+                    let mut map = serde_json::Map::new();
+                    map.insert(String::from("[test.ext_node]"), val);
+                    val = serde_json::Value::Object(map);
+                }
+                let err = serde_json::from_value::<ExtNode>(val)
+                    .expect_err("150-deep JSON extension deserialize must fail, not overflow");
+                assert!(err.to_string().contains("100 levels"), "{err}");
+            })
+            .expect("spawn 2 MiB test thread");
+        handle.join().expect("2 MiB thread must not overflow stack");
     }
 }

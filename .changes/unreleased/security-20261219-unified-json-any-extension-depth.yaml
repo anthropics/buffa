@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+    Enforce a unified cumulative nesting depth budget (`MAX_ANY_EXPANSION_DEPTH` / `RECURSION_LIMIT`) across JSON `Any` hops (serialize and deserialize), JSON message/group extensions (`extension_registry`), and reflective `DynamicMessage` JSON deserialization (`buffa-descriptor`), preventing stack overflows from alternating `Any`/extension hops and regular sub-messages (#872).
+time: 2026-12-19T14:15:00Z

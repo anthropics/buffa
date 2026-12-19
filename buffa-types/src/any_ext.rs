@@ -276,8 +276,9 @@ pub fn register_wkt_types(reg: &mut buffa::type_registry::TypeRegistry) {
                 reg.register_json_any(buffa::type_registry::JsonAnyEntry {
                     type_url: <$type>::TYPE_URL,
                     to_json: |bytes| {
-                        let msg = <$type as buffa::Message>::decode(&mut &*bytes)
-                            .map_err(|e| e.to_string())?;
+                        let (msg, _guard) =
+                            buffa::type_registry::decode_within_expansion_budget::<$type>(bytes)
+                                .map_err(|e| e.to_string())?;
                         serde_json::to_value(&msg).map_err(|e| e.to_string())
                     },
                     from_json: |value| {
@@ -470,7 +471,16 @@ impl serde::Serialize for Any {
                         buffa::type_registry::MAX_ANY_EXPANSION_DEPTH
                     )));
                 };
-                let json_val = to_json(&self.value).map_err(serde::ser::Error::custom)?;
+                let json_val = to_json(&self.value).map_err(|err| {
+                    if err.contains("recursion limit exceeded") {
+                        serde::ser::Error::custom(alloc::format!(
+                            "Any expansion nested deeper than {} levels",
+                            buffa::type_registry::MAX_ANY_EXPANSION_DEPTH
+                        ))
+                    } else {
+                        serde::ser::Error::custom(err)
+                    }
+                })?;
                 if is_wkt {
                     let mut map = s.serialize_map(Some(2))?;
                     map.serialize_entry("@type", &self.type_url)?;
@@ -561,9 +571,21 @@ impl<'de> serde::Deserialize<'de> for Any {
                         "Any with WKT type {type_url:?} has unexpected field {field:?}"
                     )));
                 }
+                let Some(_depth_guard) = buffa::type_registry::enter_any_expansion() else {
+                    return Err(serde::de::Error::custom(alloc::format!(
+                        "Any expansion nested deeper than {} levels",
+                        buffa::type_registry::MAX_ANY_EXPANSION_DEPTH
+                    )));
+                };
                 from_json(json_val).map_err(serde::de::Error::custom)?
             }
             Some((from_json, false)) => {
+                let Some(_depth_guard) = buffa::type_registry::enter_any_expansion() else {
+                    return Err(serde::de::Error::custom(alloc::format!(
+                        "Any expansion nested deeper than {} levels",
+                        buffa::type_registry::MAX_ANY_EXPANSION_DEPTH
+                    )));
+                };
                 let json_obj = serde_json::Value::Object(obj);
                 from_json(json_obj).map_err(serde::de::Error::custom)?
             }
@@ -2060,6 +2082,160 @@ mod tests {
                     "expansion should stop at exactly the cap"
                 );
             });
+        }
+        #[cfg(feature = "std")]
+        #[test]
+        fn alternating_any_and_nested_submessages_bound_total_depth() {
+            use buffa::encoding::{Tag, WireType};
+            use buffa::message::{DecodeContext, Message};
+            use buffa::{
+                DecodeError, DefaultInstance, EncodeSink, MessageField, MessageName, SizeCache,
+            };
+
+            #[derive(Clone, Default, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+            struct Chain {
+                #[serde(default, skip_serializing_if = "MessageField::is_unset")]
+                child: MessageField<Chain>,
+                #[serde(default, skip_serializing_if = "MessageField::is_unset")]
+                any: MessageField<Any>,
+            }
+
+            impl DefaultInstance for Chain {
+                fn default_instance() -> &'static Self {
+                    static INSTANCE: buffa::__private::OnceBox<Chain> =
+                        buffa::__private::OnceBox::new();
+                    INSTANCE.get_or_init(|| alloc::boxed::Box::new(Chain::default()))
+                }
+            }
+
+            impl MessageName for Chain {
+                const PACKAGE: &'static str = "test";
+                const NAME: &'static str = "Chain";
+                const FULL_NAME: &'static str = "test.Chain";
+                const TYPE_URL: &'static str = "type.googleapis.com/test.Chain";
+            }
+
+            impl Message for Chain {
+                fn compute_size(&self, cache: &mut SizeCache) -> u32 {
+                    let mut size = 0u64;
+                    if let Some(c) = self.child.as_option() {
+                        let slot = cache.reserve();
+                        let inner = c.compute_size(cache);
+                        cache.set(slot, inner);
+                        size +=
+                            1u64 + buffa::encoding::varint_len(inner as u64) as u64 + inner as u64;
+                    }
+                    if let Some(a) = self.any.as_option() {
+                        let slot = cache.reserve();
+                        let inner = a.compute_size(cache);
+                        cache.set(slot, inner);
+                        size +=
+                            1u64 + buffa::encoding::varint_len(inner as u64) as u64 + inner as u64;
+                    }
+                    buffa::message::saturate_size(size)
+                }
+
+                fn write_to(&self, cache: &mut SizeCache, buf: &mut impl EncodeSink) {
+                    if let Some(c) = self.child.as_option() {
+                        let inner = cache.consume_next();
+                        Tag::new(1, WireType::LengthDelimited).encode(buf);
+                        buffa::encoding::encode_varint(inner as u64, buf);
+                        c.write_to(cache, buf);
+                    }
+                    if let Some(a) = self.any.as_option() {
+                        let inner = cache.consume_next();
+                        Tag::new(2, WireType::LengthDelimited).encode(buf);
+                        buffa::encoding::encode_varint(inner as u64, buf);
+                        a.write_to(cache, buf);
+                    }
+                }
+
+                fn clear(&mut self) {
+                    self.child = MessageField::none();
+                    self.any = MessageField::none();
+                }
+
+                fn merge_field(
+                    &mut self,
+                    tag: Tag,
+                    buf: &mut impl bytes::Buf,
+                    ctx: DecodeContext<'_>,
+                ) -> Result<(), DecodeError> {
+                    match (tag.field_number(), tag.wire_type()) {
+                        (1, WireType::LengthDelimited) => {
+                            self.child
+                                .get_or_insert_default()
+                                .merge_length_delimited(buf, ctx)?;
+                        }
+                        (2, WireType::LengthDelimited) => {
+                            self.any
+                                .get_or_insert_default()
+                                .merge_length_delimited(buf, ctx)?;
+                        }
+                        _ => buffa::encoding::skip_field(tag, buf)?,
+                    }
+                    Ok(())
+                }
+            }
+
+            let _guard = REGISTRY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let mut reg = buffa::type_registry::TypeRegistry::new();
+            register_wkt_types(&mut reg);
+            reg.register_json_any(buffa::type_registry::JsonAnyEntry {
+                type_url: Chain::TYPE_URL,
+                to_json: buffa::type_registry::any_to_json::<Chain>,
+                from_json: buffa::type_registry::any_from_json::<Chain>,
+                is_wkt: false,
+            });
+            buffa::type_registry::set_type_registry(reg);
+
+            // Build 40 Any hops, each wrapping a 50-deep Chain (2,000 total levels).
+            let mut any = Any::default();
+            for _ in 0..40 {
+                let mut node = Chain {
+                    child: MessageField::none(),
+                    any: MessageField::some(any),
+                };
+                for _ in 0..50 {
+                    node = Chain {
+                        child: MessageField::some(node),
+                        any: MessageField::none(),
+                    };
+                }
+                any = Any::pack_message(&node);
+            }
+
+            let handle = std::thread::Builder::new()
+                .stack_size(2 * 1024 * 1024)
+                .spawn(move || {
+                    let err = serde_json::to_string(&any)
+                        .expect_err("total depth across Any + Chain hops must exceed cap");
+                    assert!(
+                        err.to_string()
+                            .contains(&alloc::format!("{MAX_ANY_EXPANSION_DEPTH} levels")),
+                        "{err}"
+                    );
+
+                    // JSON deserialize of 120 nested Any values must fail cleanly, not overflow.
+                    let mut val = serde_json::json!({});
+                    for _ in 0..120 {
+                        val = serde_json::json!({
+                            "@type": Any::TYPE_URL,
+                            "value": val,
+                        });
+                    }
+                    let err = serde_json::from_value::<Any>(val)
+                        .expect_err("120-deep Any JSON deserialize must hit depth cap");
+                    assert!(
+                        err.to_string()
+                            .contains(&alloc::format!("{MAX_ANY_EXPANSION_DEPTH} levels")),
+                        "{err}"
+                    );
+                })
+                .expect("spawn 2 MiB thread");
+            handle.join().expect("2 MiB thread must not overflow stack");
+
+            buffa::any_registry::clear_any_registry();
         }
     }
 }
