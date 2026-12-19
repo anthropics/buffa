@@ -294,6 +294,7 @@ impl<'de> Visitor<'de> for ValueVisitor {
     }
 
     fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        let _depth = crate::json::enter_recursion()?;
         BufferedValue::deserialize(d).map(|BufferedValue(v)| v)
     }
 
@@ -397,6 +398,7 @@ fn read_charging_object<'de, A: MapAccess<'de>>(
     mut map: A,
     budget: Budget<'_>,
 ) -> Result<Map<String, Value>, A::Error> {
+    let _depth = crate::json::enter_recursion()?;
     let mut out = Map::new();
     while let Some(key) = map.next_key::<String>()? {
         let value = map.next_value_seed(ChargingValue(budget))?;
@@ -470,10 +472,12 @@ impl<'de> Visitor<'de> for ChargingValueVisitor<'_> {
     // The values inside a container go through the charging seed, so the
     // whole subtree draws on the one budget.
     fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        let _depth = crate::json::enter_recursion()?;
         ChargingValue(self.0).deserialize(d)
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+        let _depth = crate::json::enter_recursion()?;
         let budget = self.0;
         let mut out = Vec::new();
         while let Some(element) = seq.next_element_seed(ChargingValue(budget))? {

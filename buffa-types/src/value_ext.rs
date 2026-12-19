@@ -618,6 +618,10 @@ impl<'de> serde::Deserialize<'de> for Value {
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
                 let _depth = buffa::__private::enter_json_recursion()?;
                 let mut local_used = 0usize;
+                buffa::__private::charge_json_element_memory(
+                    &mut local_used,
+                    core::mem::size_of::<Struct>(),
+                )?;
                 let entry_size = core::mem::size_of::<(String, Value)>();
                 let mut st = Struct::default();
                 while let Some((k, v)) = map.next_entry::<String, Value>()? {
@@ -629,9 +633,13 @@ impl<'de> serde::Deserialize<'de> for Value {
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
                 let _depth = buffa::__private::enter_json_recursion()?;
                 let mut local_used = 0usize;
+                buffa::__private::charge_json_element_memory(
+                    &mut local_used,
+                    core::mem::size_of::<ListValue>(),
+                )?;
                 let elem_size = core::mem::size_of::<Value>();
                 let mut values = Vec::with_capacity(
-                    buffa::__private::clamp_json_size_hint::<Value>(seq.size_hint(), 0),
+                    buffa::__private::clamp_json_size_hint::<Value>(seq.size_hint(), local_used),
                 );
                 while let Some(v) = seq.next_element::<Value>()? {
                     buffa::__private::charge_json_element_memory(&mut local_used, elem_size)?;

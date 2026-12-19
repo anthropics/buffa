@@ -310,13 +310,15 @@ pub mod proto_seq {
                 self,
                 mut seq: A,
             ) -> Result<Vec<T>, A::Error> {
+                let _depth = crate::json::enter_recursion()?;
                 let mut local_used = 0usize;
+                let elem_size = core::mem::size_of::<T>().max(1);
                 let mut out =
                     Vec::with_capacity(super::clamp_size_hint_for::<T>(seq.size_hint(), 0));
                 while let Some(elem) =
                     seq.next_element_seed(ProtoElemSeed::<T>(core::marker::PhantomData))?
                 {
-                    crate::json::charge_element_memory(&mut local_used, core::mem::size_of::<T>())?;
+                    crate::json::charge_element_memory(&mut local_used, elem_size)?;
                     out.push(elem);
                 }
                 Ok(out)
@@ -401,8 +403,9 @@ pub mod proto_map {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let _depth = crate::json::enter_recursion()?;
                 let mut local_used = 0usize;
-                let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
+                let entry_size = core::mem::size_of::<(C::Key, C::Value)>().max(1);
                 let mut out = C::default();
                 while let Some(key) = map.next_key::<String>()? {
                     let k = <C::Key as FromStr>::from_str(&key).map_err(|e| {
@@ -477,8 +480,9 @@ pub mod proto_str_key_map {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let _depth = crate::json::enter_recursion()?;
                 let mut local_used = 0usize;
-                let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
+                let entry_size = core::mem::size_of::<(C::Key, C::Value)>().max(1);
                 let mut out = C::default();
                 while let Some(k) = map.next_key::<C::Key>()? {
                     let v =
@@ -837,8 +841,9 @@ pub mod repeated_enum {
                 self,
                 mut seq: A,
             ) -> Result<Vec<crate::EnumValue<E>>, A::Error> {
+                let _depth = crate::json::enter_recursion()?;
                 let mut local_used = 0usize;
-                let elem_size = core::mem::size_of::<crate::EnumValue<E>>();
+                let elem_size = core::mem::size_of::<crate::EnumValue<E>>().max(1);
                 let mut out = Vec::with_capacity(
                     super::clamp_size_hint_for::<crate::EnumValue<E>>(seq.size_hint(), 0),
                 );
@@ -918,8 +923,9 @@ pub mod map_enum {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let _depth = crate::json::enter_recursion()?;
                 let mut local_used = 0usize;
-                let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
+                let entry_size = core::mem::size_of::<(C::Key, C::Value)>().max(1);
                 let mut out = C::default();
                 while let Some(key) = map.next_key::<C::Key>()? {
                     let super::BufferedValue(raw) = map.next_value()?;
@@ -998,7 +1004,7 @@ where
         ) -> Result<Self::Value, A::Error> {
             let _depth = crate::json::enter_recursion()?;
             let mut local_used = 0usize;
-            let elem_size = core::mem::size_of::<T>();
+            let elem_size = core::mem::size_of::<T>().max(1);
             let mut out =
                 alloc::vec::Vec::with_capacity(clamp_size_hint_for::<T>(seq.size_hint(), 0));
             while let Some(elem) = seq.next_element::<T>()? {
@@ -1008,26 +1014,24 @@ where
             Ok(out)
         }
     }
-    if d.is_human_readable() {
-        d.deserialize_any(V::<T>(core::marker::PhantomData))
-            .map(C::from)
-    } else {
-        struct SeqSeed<T>(core::marker::PhantomData<T>);
-        impl<'de, T: serde::Deserialize<'de>> serde::de::DeserializeSeed<'de> for SeqSeed<T> {
-            type Value = alloc::vec::Vec<T>;
-            fn deserialize<D2: serde::Deserializer<'de>>(
-                self,
-                d: D2,
-            ) -> Result<Self::Value, D2::Error> {
-                d.deserialize_seq(V::<T>(core::marker::PhantomData))
-            }
+    struct SeqSeed<T>(core::marker::PhantomData<T>);
+    impl<'de, T: serde::Deserialize<'de>> serde::de::DeserializeSeed<'de> for SeqSeed<T> {
+        type Value = alloc::vec::Vec<T>;
+        fn deserialize<D2: serde::Deserializer<'de>>(
+            self,
+            d: D2,
+        ) -> Result<Self::Value, D2::Error> {
+            d.deserialize_seq(V::<T>(core::marker::PhantomData))
         }
-        serde::de::DeserializeSeed::deserialize(
-            NullableDeserializeSeed(SeqSeed::<T>(core::marker::PhantomData)),
-            d,
-        )
-        .map(|opt| C::from(opt.unwrap_or_default()))
     }
+    // Always route through `NullableDeserializeSeed(SeqSeed)` (`deserialize_option`
+    // -> `deserialize_seq`) so JSON/YAML `null`, YAML tagged sequences (`!Tag [...]`),
+    // and non-self-describing binary formats (`postcard`/`bincode`) all work uniformly.
+    serde::de::DeserializeSeed::deserialize(
+        NullableDeserializeSeed(SeqSeed::<T>(core::marker::PhantomData)),
+        d,
+    )
+    .map(|opt| C::from(opt.unwrap_or_default()))
 }
 
 /// Deserialize a map field that uses native serde key/value decoding
@@ -1066,7 +1070,7 @@ where
         ) -> Result<Self::Value, A::Error> {
             let _depth = crate::json::enter_recursion()?;
             let mut local_used = 0usize;
-            let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
+            let entry_size = core::mem::size_of::<(C::Key, C::Value)>().max(1);
             let mut out = C::default();
             while let Some((k, v)) = map.next_entry::<C::Key, C::Value>()? {
                 crate::json::charge_element_memory(&mut local_used, entry_size)?;
@@ -1075,30 +1079,29 @@ where
             Ok(out)
         }
     }
-    if d.is_human_readable() {
-        d.deserialize_any(V::<C>(core::marker::PhantomData))
-    } else {
-        struct MapSeed<C>(core::marker::PhantomData<C>);
-        impl<'de, C> serde::de::DeserializeSeed<'de> for MapSeed<C>
-        where
-            C: crate::map_codec::MapStorage + Default,
-            C::Key: serde::Deserialize<'de>,
-            C::Value: serde::Deserialize<'de>,
-        {
-            type Value = C;
-            fn deserialize<D2: serde::Deserializer<'de>>(
-                self,
-                d: D2,
-            ) -> Result<Self::Value, D2::Error> {
-                d.deserialize_map(V::<C>(core::marker::PhantomData))
-            }
+    struct MapSeed<C>(core::marker::PhantomData<C>);
+    impl<'de, C> serde::de::DeserializeSeed<'de> for MapSeed<C>
+    where
+        C: crate::map_codec::MapStorage + Default,
+        C::Key: serde::Deserialize<'de>,
+        C::Value: serde::Deserialize<'de>,
+    {
+        type Value = C;
+        fn deserialize<D2: serde::Deserializer<'de>>(
+            self,
+            d: D2,
+        ) -> Result<Self::Value, D2::Error> {
+            d.deserialize_map(V::<C>(core::marker::PhantomData))
         }
-        serde::de::DeserializeSeed::deserialize(
-            NullableDeserializeSeed(MapSeed::<C>(core::marker::PhantomData)),
-            d,
-        )
-        .map(Option::unwrap_or_default)
     }
+    // Always route through `NullableDeserializeSeed(MapSeed)` (`deserialize_option`
+    // -> `deserialize_map`) so JSON/YAML `null`, YAML tagged maps (`!Tag {...}`),
+    // and non-self-describing binary formats (`postcard`/`bincode`) all work uniformly.
+    serde::de::DeserializeSeed::deserialize(
+        NullableDeserializeSeed(MapSeed::<C>(core::marker::PhantomData)),
+        d,
+    )
+    .map(Option::unwrap_or_default)
 }
 
 // ── shared helper: parse string as integer, accepting floats/exponentials ────
@@ -1795,8 +1798,9 @@ pub mod bytes_key_bytes_val_map {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let _depth = crate::json::enter_recursion()?;
                 let mut local_used = 0usize;
-                let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
+                let entry_size = core::mem::size_of::<(C::Key, C::Value)>().max(1);
                 let mut out = C::default();
                 while let Some((ks, vs)) =
                     map.next_entry::<alloc::string::String, alloc::string::String>()?
@@ -2351,8 +2355,9 @@ pub mod repeated_closed_enum {
                 self,
                 mut seq: A,
             ) -> Result<Vec<E>, A::Error> {
+                let _depth = crate::json::enter_recursion()?;
                 let mut local_used = 0usize;
-                let elem_size = core::mem::size_of::<E>();
+                let elem_size = core::mem::size_of::<E>().max(1);
                 let mut out =
                     Vec::with_capacity(super::clamp_size_hint_for::<E>(seq.size_hint(), 0));
                 while let Some(super::BufferedValue(raw)) = seq.next_element()? {
@@ -2429,8 +2434,9 @@ pub mod map_closed_enum {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let _depth = crate::json::enter_recursion()?;
                 let mut local_used = 0usize;
-                let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
+                let entry_size = core::mem::size_of::<(C::Key, C::Value)>().max(1);
                 let mut out = C::default();
                 while let Some(key) = map.next_key::<C::Key>()? {
                     let super::BufferedValue(raw) = map.next_value()?;

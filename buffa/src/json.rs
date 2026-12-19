@@ -267,6 +267,47 @@ pub(crate) const ELEMENT_MEMORY_LIMIT_EXCEEDED: &str = "element memory limit exc
 /// depth limit (matches [`DecodeError::RecursionLimitExceeded`](crate::DecodeError::RecursionLimitExceeded)).
 pub(crate) const RECURSION_LIMIT_EXCEEDED: &str = "recursion limit exceeded";
 
+/// Returns `true` if `err` was caused by exceeding
+/// [`JsonParseOptions::element_memory_limit`] during JSON deserialization.
+///
+/// Uses a prefix check (`starts_with`) so an attacker-controlled unknown field
+/// name or string cannot spoof a limit error.
+///
+/// Returns `true` for both generated-message JSON decoding and reflective
+/// `DynamicMessage::from_json` element-memory budget errors, and `false` for
+/// `DecodeOptions::decode_json_from_*`'s `max_message_size` rejection
+/// (`"message exceeds maximum size"`).
+#[must_use]
+pub fn is_element_memory_limit_error(err: &serde_json::Error) -> bool {
+    is_element_memory_limit_message(&alloc::string::ToString::to_string(err))
+}
+
+/// Returns `true` if `err` was caused by exceeding
+/// [`JsonParseOptions::recursion_limit`] during JSON deserialization.
+///
+/// Uses a prefix check (`starts_with`) so an attacker-controlled unknown field
+/// name or string cannot spoof a limit error.
+///
+/// Also returns `true` for `serde_json`'s built-in 128-level structural
+/// recursion limit (`"recursion limit exceeded at line ..."`). Returns `false`
+/// for `Any` expansion depth caps (`MAX_ANY_EXPANSION_DEPTH`), reflective
+/// `DynamicMessage::from_json` nesting errors (`"message nesting depth
+/// exceeds ..."`), and `max_message_size` rejections.
+#[must_use]
+pub fn is_recursion_limit_error(err: &serde_json::Error) -> bool {
+    is_recursion_limit_message(&alloc::string::ToString::to_string(err))
+}
+
+#[must_use]
+pub(crate) fn is_element_memory_limit_message(msg: &str) -> bool {
+    msg.starts_with(ELEMENT_MEMORY_LIMIT_EXCEEDED)
+}
+
+#[must_use]
+pub(crate) fn is_recursion_limit_message(msg: &str) -> bool {
+    msg.starts_with(RECURSION_LIMIT_EXCEEDED)
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // std: thread-local scoped options
 // ─────────────────────────────────────────────────────────────────────────────
@@ -282,6 +323,8 @@ mod std_impl {
         element_budget: Option<usize>,
         depth_remaining: Option<u32>,
         bare_depth: u32,
+        scope_id: u64,
+        next_scope_id: u64,
     }
 
     impl JsonThreadState {
@@ -290,6 +333,8 @@ mod std_impl {
             element_budget: None,
             depth_remaining: None,
             bare_depth: 0,
+            scope_id: 0,
+            next_scope_id: 1,
         };
     }
 
@@ -318,11 +363,14 @@ mod std_impl {
     pub fn with_json_parse_options<T>(opts: &JsonParseOptions, f: impl FnOnce() -> T) -> T {
         let prev = STATE.with(|c| {
             let prev = c.get();
+            let id = prev.next_scope_id;
             c.set(JsonThreadState {
                 options: *opts,
                 element_budget: Some(opts.element_memory_limit),
                 depth_remaining: Some(opts.recursion_limit),
                 bare_depth: prev.bare_depth,
+                scope_id: id,
+                next_scope_id: id.wrapping_add(1).max(1),
             });
             prev
         });
@@ -338,6 +386,8 @@ mod std_impl {
                         element_budget: self.prev.element_budget,
                         depth_remaining: self.prev.depth_remaining,
                         bare_depth: cur.bare_depth,
+                        scope_id: self.prev.scope_id,
+                        next_scope_id: cur.next_scope_id,
                     });
                 });
             }
@@ -357,6 +407,22 @@ mod std_impl {
         opts.element_memory_limit = element_memory_limit;
         opts.recursion_limit = recursion_limit;
         with_json_parse_options(&opts, f)
+    }
+
+    /// Run `f` inside a shared element-memory and recursion scope derived from
+    /// the current options if no scope is already active; if the caller has
+    /// already entered `with_json_parse_options`, run `f` directly inside that
+    /// scope so caller limits and budgets are preserved.
+    pub(crate) fn with_default_budget_if_unscoped<T>(f: impl FnOnce() -> T) -> T {
+        let (scoped, opts) = STATE.with(|c| {
+            let s = c.get();
+            (s.element_budget.is_some(), s.options)
+        });
+        if scoped {
+            f()
+        } else {
+            with_json_parse_options(&opts, f)
+        }
     }
 
     pub(crate) fn ignore_unknown_enum_values() -> bool {
@@ -440,21 +506,26 @@ mod std_impl {
 
     #[must_use]
     pub struct RecursionGuard {
-        scoped: bool,
+        scope_id: Option<u64>,
     }
 
     impl Drop for RecursionGuard {
         fn drop(&mut self) {
             STATE.with(|cell| {
                 let mut state = cell.get();
-                if self.scoped {
-                    if let Some(rem) = state.depth_remaining {
-                        state.depth_remaining = Some(rem.saturating_add(1));
+                match self.scope_id {
+                    Some(id) if state.scope_id == id => {
+                        if let Some(rem) = state.depth_remaining {
+                            state.depth_remaining =
+                                Some(rem.saturating_add(1).min(state.options.recursion_limit));
+                            cell.set(state);
+                        }
+                    }
+                    Some(_) => {}
+                    None => {
+                        state.bare_depth = state.bare_depth.saturating_sub(1);
                         cell.set(state);
                     }
-                } else {
-                    state.bare_depth = state.bare_depth.saturating_sub(1);
-                    cell.set(state);
                 }
             });
         }
@@ -469,7 +540,9 @@ mod std_impl {
                     .ok_or_else(|| E::custom(RECURSION_LIMIT_EXCEEDED))?;
                 state.depth_remaining = Some(next);
                 cell.set(state);
-                Ok(RecursionGuard { scoped: true })
+                Ok(RecursionGuard {
+                    scope_id: Some(state.scope_id),
+                })
             } else {
                 let limit = state.options.recursion_limit;
                 if state.bare_depth >= limit {
@@ -477,12 +550,14 @@ mod std_impl {
                 }
                 state.bare_depth += 1;
                 cell.set(state);
-                Ok(RecursionGuard { scoped: false })
+                Ok(RecursionGuard { scope_id: None })
             }
         })
     }
 }
 
+#[cfg(feature = "std")]
+pub(crate) use std_impl::with_default_budget_if_unscoped;
 #[cfg(feature = "std")]
 pub use std_impl::with_json_parse_options;
 

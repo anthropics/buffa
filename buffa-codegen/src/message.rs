@@ -1216,9 +1216,7 @@ fn generate_custom_deserialize(
         if has_extension_ranges && ctx.preserve_unknown_fields(proto_fqn) {
             let proto_fqn_lit = proto_fqn;
             let var = quote! {
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField>
-                    = ::buffa::alloc::vec::Vec::new();
-                let mut __ext_local_used: usize = 0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
             };
             // Both brackets, matching `deserialize_extension_key`'s own
             // `strip_prefix('[')?.strip_suffix(']')?`. A key like `"[oops"`
@@ -1234,19 +1232,18 @@ fn generate_custom_deserialize(
             // `buffa::json_helpers::buffered`.
             let arm = quote! {
                 __k if __k.starts_with('[') && __k.ends_with(']') => {
+                    let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                     let ::buffa::json_helpers::buffered::BufferedValue(__v) =
                         map.next_value()?;
-                    match ::buffa::extension_registry::deserialize_extension_key(
+                    let __ext_refund_buf =
+                        ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(__ext_before_buf);
+                    let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                         #proto_fqn_lit, __k, __v,
-                    ) {
+                    );
+                    ::core::mem::drop(__ext_refund_buf);
+                    match __ext_res {
                         ::core::option::Option::Some(::core::result::Result::Ok(__recs)) => {
-                            for __rec in __recs {
-                                ::buffa::__private::charge_json_element_memory(
-                                    &mut __ext_local_used,
-                                    ::core::mem::size_of::<::buffa::UnknownField>(),
-                                )?;
-                                __ext_records.push(__rec);
-                            }
+                            __ext_records.extend_charged::<__A::Error>(__recs)?;
                         }
                         ::core::option::Option::Some(::core::result::Result::Err(__e)) => {
                             return ::core::result::Result::Err(
@@ -1258,9 +1255,7 @@ fn generate_custom_deserialize(
                 }
             };
             let init = quote! {
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
             };
             (var, arm, init)
         } else {
@@ -1614,6 +1609,7 @@ pub(crate) struct FieldInfo {
     /// the wrong type.
     struct_field_type: TokenStream,
     is_repeated: bool,
+    is_custom_repeated: bool,
     is_map: bool,
     /// Whether the field's resolved presence is explicit: proto3 `optional`
     /// scalars and proto2 `optional` (non-required) scalars, which use
@@ -1895,10 +1891,13 @@ pub(crate) fn classify_field(
     let map_key_custom_string = map_key_type == Some(Type::TYPE_STRING) && map_string_is_custom;
     let map_value_custom_string = map_value_type == Some(Type::TYPE_STRING) && map_string_is_custom;
 
+    let is_custom_repeated = matches!(repeated_repr, crate::RepeatedRepr::Custom(_));
+
     Ok(FieldInfo {
         rust_type,
         struct_field_type,
         is_repeated,
+        is_custom_repeated,
         is_map,
         is_optional,
         is_required,
@@ -2632,7 +2631,15 @@ fn field_deser_modules(
                 Some("::buffa::json_helpers::map_null_as_default")
             }
         } else if info.is_repeated {
-            Some("::buffa::json_helpers::repeated_null_as_default")
+            if info.is_custom_repeated {
+                if field_type == Type::TYPE_MESSAGE || field_type == Type::TYPE_GROUP {
+                    Some("::buffa::json_helpers::null_as_default_nested")
+                } else {
+                    Some("::buffa::json_helpers::null_as_default")
+                }
+            } else {
+                Some("::buffa::json_helpers::repeated_null_as_default")
+            }
         } else {
             None
         }

@@ -421,6 +421,128 @@ pub mod __private {
         crate::json_helpers::clamp_size_hint_for::<T>(hint, local_used)
     }
 
+    /// Run `f` inside a shared JSON/YAML element-memory and recursion scope if
+    /// no scope is already active; preserves any caller-active scope.
+    #[cfg(all(feature = "json", feature = "std"))]
+    #[inline]
+    pub fn with_default_json_budget_if_unscoped<T>(f: impl FnOnce() -> T) -> T {
+        crate::json::with_default_budget_if_unscoped(f)
+    }
+
+    /// Prefix classifier for element-memory limit error messages.
+    #[cfg(feature = "json")]
+    #[inline]
+    #[must_use]
+    pub fn is_element_memory_limit_message(msg: &str) -> bool {
+        crate::json::is_element_memory_limit_message(msg)
+    }
+
+    /// Prefix classifier for recursion limit error messages.
+    #[cfg(feature = "json")]
+    #[inline]
+    #[must_use]
+    pub fn is_recursion_limit_message(msg: &str) -> bool {
+        crate::json::is_recursion_limit_message(msg)
+    }
+
+    /// RAII guard that refunds temporary buffered element-memory charges taken
+    /// between `before_snapshot` and the point `from_snapshot` is constructed.
+    #[cfg(feature = "json")]
+    pub struct JsonBudgetRefundGuard(usize);
+
+    #[cfg(feature = "json")]
+    impl JsonBudgetRefundGuard {
+        /// Compute the temporary delta spent since `before` and refund it on drop.
+        #[inline]
+        #[must_use]
+        pub fn from_snapshot(before: Option<usize>) -> Self {
+            let cost = before
+                .zip(crate::json::budget_snapshot())
+                .map_or(0, |(b, a)| b.saturating_sub(a));
+            Self(cost)
+        }
+    }
+
+    #[cfg(feature = "json")]
+    impl Drop for JsonBudgetRefundGuard {
+        fn drop(&mut self) {
+            crate::json::refund_element_memory(self.0);
+        }
+    }
+
+    /// Memory footprint charged for a single retained [`UnknownField`](crate::UnknownField)
+    /// decoded from JSON/YAML: its fixed slot size plus any heap bytes owned
+    /// by `LengthDelimited` payloads.
+    #[cfg(feature = "json")]
+    #[inline]
+    #[must_use]
+    pub fn unknown_field_footprint(field: &crate::UnknownField) -> usize {
+        let heap = match &field.data {
+            crate::UnknownFieldData::LengthDelimited(bytes) => bytes.len(),
+            _ => 0,
+        };
+        core::mem::size_of::<crate::UnknownField>().saturating_add(heap)
+    }
+
+    /// Accumulator for decoded JSON extension records that charges each
+    /// retained [`UnknownField`](crate::UnknownField) (including its
+    /// `LengthDelimited` payload bytes) against the active element-memory budget.
+    #[cfg(feature = "json")]
+    pub struct ExtRecordsAcc {
+        records: alloc::vec::Vec<crate::UnknownField>,
+        local_used: usize,
+    }
+
+    #[cfg(feature = "json")]
+    impl ExtRecordsAcc {
+        /// Create an empty accumulator.
+        #[inline]
+        #[must_use]
+        pub fn new() -> Self {
+            Self {
+                records: alloc::vec::Vec::new(),
+                local_used: 0,
+            }
+        }
+
+        /// Charge and append `records`.
+        pub fn extend_charged<E: serde::de::Error>(
+            &mut self,
+            records: alloc::vec::Vec<crate::UnknownField>,
+        ) -> Result<(), E> {
+            for rec in records {
+                let cost = unknown_field_footprint(&rec);
+                crate::json::charge_element_memory(&mut self.local_used, cost)?;
+                self.records.push(rec);
+            }
+            Ok(())
+        }
+
+        /// Move all accumulated records into `target`.
+        #[inline]
+        pub fn drain_into(self, target: &mut crate::UnknownFields) {
+            for rec in self.records {
+                target.push(rec);
+            }
+        }
+
+        /// Convert accumulated records into [`UnknownFields`](crate::UnknownFields).
+        #[inline]
+        #[must_use]
+        pub fn into_unknown_fields(self) -> crate::UnknownFields {
+            let mut out = crate::UnknownFields::new();
+            self.drain_into(&mut out);
+            out
+        }
+    }
+
+    #[cfg(feature = "json")]
+    impl Default for ExtRecordsAcc {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
     /// The memory one element of a repeated field occupies in the collection
     /// holding it, for charging against
     /// [`DecodeContext::register_element_memory`](crate::DecodeContext::register_element_memory).

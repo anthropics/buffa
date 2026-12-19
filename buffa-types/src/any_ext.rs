@@ -518,16 +518,7 @@ impl<'de> serde::Deserialize<'de> for Any {
         // see `buffa::json_helpers::buffered`.
         let buffa::json_helpers::buffered::BufferedObject(mut obj) =
             serde::Deserialize::deserialize(d)?;
-        let buffered_cost = before_buffer
-            .zip(buffa::__private::json_budget_snapshot())
-            .map_or(0, |(before, after)| before.saturating_sub(after));
-        struct RefundGuard(usize);
-        impl Drop for RefundGuard {
-            fn drop(&mut self) {
-                buffa::__private::refund_json_element_memory(self.0);
-            }
-        }
-        let _refund = RefundGuard(buffered_cost);
+        let _refund = buffa::__private::JsonBudgetRefundGuard::from_snapshot(before_buffer);
 
         let type_url = match obj.remove("@type") {
             Some(serde_json::Value::String(s)) => s,
