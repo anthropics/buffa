@@ -2877,23 +2877,27 @@ fn validate_generated_output_path(
 fn write_if_changed(path: &Path, content: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
 
-    match std::fs::symlink_metadata(path) {
+    let existing_meta = match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
                 format!("refusing to overwrite symlink: {}", path.display()),
             ));
         }
-        Ok(_) => {
+        Ok(meta) => {
             if let Ok(existing) = std::fs::read(path) {
                 if existing == content {
                     return Ok(());
                 }
             }
+            Some(meta)
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
-    }
+    };
+    #[cfg(not(unix))]
+    let _ = existing_meta;
+
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -2901,6 +2905,29 @@ fn write_if_changed(path: &Path, content: &[u8]) -> std::io::Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     tmp.write_all(content)?;
     tmp.flush()?;
+    // `NamedTempFile` creates mode 0600 on Unix. Apply permissions after
+    // writing and flushing (so overwriting a read-only `0o444` file still
+    // succeeds on FUSE/NFS mounts), mask special bits (`& 0o777`) when
+    // preserving an existing mode, default new files to readable `0o644`, and
+    // tolerate filesystems that disallow `fchmod`.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = existing_meta
+            .map(|m| m.permissions().mode() & 0o777)
+            .unwrap_or(0o644);
+        if let Err(e) = tmp
+            .as_file()
+            .set_permissions(std::fs::Permissions::from_mode(mode))
+        {
+            if !matches!(
+                e.kind(),
+                std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied
+            ) {
+                return Err(e);
+            }
+        }
+    }
     tmp.persist(path).map_err(|e| e.error)?;
     Ok(())
 }
@@ -4267,6 +4294,29 @@ mod tests {
 
         write_if_changed(&path, b"new").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_if_changed_uses_readable_permissions_and_preserves_existing_mode() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let new_path = dir.path().join("fresh.rs");
+        write_if_changed(&new_path, b"// generated\n").unwrap();
+        let mode = std::fs::metadata(&new_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o644, "expected 0644, got {mode:o}");
+
+        let custom_path = dir.path().join("custom.rs");
+        std::fs::write(&custom_path, b"v1").unwrap();
+        std::fs::set_permissions(&custom_path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        write_if_changed(&custom_path, b"v2").unwrap();
+        let preserved = std::fs::metadata(&custom_path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(preserved, 0o640, "expected 0640, got {preserved:o}");
     }
 
     #[test]

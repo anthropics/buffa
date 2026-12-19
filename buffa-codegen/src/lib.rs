@@ -4365,6 +4365,29 @@ fn validate_proto_file_name(name: &str) -> Result<(), CodeGenError> {
     Ok(())
 }
 
+/// Validate that `name` is a valid protobuf identifier (`[A-Za-z_][A-Za-z0-9_]*`).
+fn validate_proto_ident(kind: &str, name: &str) -> Result<(), CodeGenError> {
+    if !is_valid_proto_ident(name) {
+        return Err(CodeGenError::Other(format!(
+            "invalid protobuf {kind} name {name:?}: must be an ASCII identifier"
+        )));
+    }
+    Ok(())
+}
+
+/// Validate one enum descriptor and all of its value names.
+fn validate_enum(
+    enum_type: &crate::generated::descriptor::EnumDescriptorProto,
+) -> Result<&str, CodeGenError> {
+    let name = required_type_name(enum_type.name.as_deref(), "enum.name")?;
+    validate_proto_ident("enum", name)?;
+    for value in &enum_type.value {
+        let vname = value.name.as_deref().unwrap_or("");
+        validate_proto_ident("enum value", vname)?;
+    }
+    Ok(name)
+}
+
 /// Validate one input descriptor before generating code for it.
 ///
 /// Checks, in one walk of the message tree:
@@ -4404,12 +4427,24 @@ fn validate_file(file: &FileDescriptorProto, type_name_prefix: &str) -> Result<(
     // enums live inside their owner message's module and cannot collide
     // with the package-root sentinel, so only file-level is checked.
     for enum_type in &file.enum_type {
-        let name = required_type_name(enum_type.name.as_deref(), "enum.name")?;
+        let name = validate_enum(enum_type)?;
         if name == sentinel {
             return Err(CodeGenError::ReservedModuleName {
                 name: sentinel.to_string(),
                 location: format!("enum '{package}.{name}'"),
             });
+        }
+    }
+    for ext in &file.extension {
+        let name = ext.name.as_deref().unwrap_or("");
+        validate_proto_ident("extension", name)?;
+    }
+    for svc in &file.service {
+        let sname = svc.name.as_deref().unwrap_or("");
+        validate_proto_ident("service", sname)?;
+        for method in &svc.method {
+            let mname = method.name.as_deref().unwrap_or("");
+            validate_proto_ident("method", mname)?;
         }
     }
 
@@ -4424,6 +4459,7 @@ fn validate_file(file: &FileDescriptorProto, type_name_prefix: &str) -> Result<(
 
         for msg in messages {
             let name = required_type_name(msg.name.as_deref(), "message.name")?;
+            validate_proto_ident("message", name)?;
             let fqn = if scope.is_empty() {
                 name.to_string()
             } else {
@@ -4431,7 +4467,7 @@ fn validate_file(file: &FileDescriptorProto, type_name_prefix: &str) -> Result<(
             };
 
             for enum_type in &msg.enum_type {
-                required_type_name(enum_type.name.as_deref(), "enum.name")?;
+                validate_enum(enum_type)?;
             }
             check_type_names(
                 &fqn,
@@ -4443,14 +4479,22 @@ fn validate_file(file: &FileDescriptorProto, type_name_prefix: &str) -> Result<(
             )?;
 
             for field in &msg.field {
-                if let Some(fname) = &field.name {
-                    if fname.starts_with("__buffa_") {
-                        return Err(CodeGenError::ReservedFieldName {
-                            message_name: fqn,
-                            field_name: fname.clone(),
-                        });
-                    }
+                let fname = field.name.as_deref().unwrap_or("");
+                validate_proto_ident("field", fname)?;
+                if fname.starts_with("__buffa_") {
+                    return Err(CodeGenError::ReservedFieldName {
+                        message_name: fqn,
+                        field_name: fname.to_string(),
+                    });
                 }
+            }
+            for oneof in &msg.oneof_decl {
+                let oname = oneof.name.as_deref().unwrap_or("");
+                validate_proto_ident("oneof", oname)?;
+            }
+            for ext in &msg.extension {
+                let ename = ext.name.as_deref().unwrap_or("");
+                validate_proto_ident("extension", ename)?;
             }
 
             let module_name = crate::oneof::to_snake_case(name);

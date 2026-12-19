@@ -48,7 +48,9 @@ pub fn rust_path_to_tokens(path: &str) -> TokenStream {
     let segments: Vec<Ident> = rest
         .split("::")
         .map(|seg| {
-            if is_rust_keyword(seg) && can_be_raw_ident(seg) {
+            if seg == "_" {
+                Ident::new("__", Span::call_site())
+            } else if is_rust_keyword(seg) && can_be_raw_ident(seg) {
                 Ident::new_raw(seg, Span::call_site())
             } else {
                 Ident::new(seg, Span::call_site())
@@ -59,17 +61,26 @@ pub fn rust_path_to_tokens(path: &str) -> TokenStream {
     quote! { #prefix #(#segments)::* }
 }
 
-/// Create a field identifier, escaping Rust keywords.
+/// Create a field identifier, escaping Rust keywords and non-identifier
+/// proto spellings.
 ///
 /// Most keywords use raw identifiers (`r#type`). The keywords `self`, `super`,
 /// `Self`, `crate` cannot be raw identifiers and are suffixed with `_` instead
-/// (e.g. `self_`), matching prost's convention.
+/// (e.g. `self_`), matching prost's convention. Bare `"_"` (and an empty
+/// string defensively) becomes `"__"`, and a leading ASCII digit (which can
+/// arise after case conversion of names like `_1`) is prefixed with `_`.
 ///
 /// This is the escaping step alone. The member that buffa generates for a
 /// field or oneof can have another name: `idiomatic_field_names` converts the
-/// name first, and a keyword member next to a member named `self_` is
+/// name first, and a suffix-escaped member next to a member named `self_` is
 /// `self__`.
 pub fn make_field_ident(name: &str) -> Ident {
+    if name.is_empty() || name == "_" {
+        return format_ident!("__");
+    }
+    if name.starts_with(|c: char| c.is_ascii_digit()) {
+        return format_ident!("_{}", name);
+    }
     if is_rust_keyword(name) {
         if can_be_raw_ident(name) {
             Ident::new_raw(name, Span::call_site())
@@ -92,7 +103,7 @@ pub fn make_field_ident(name: &str) -> Ident {
 /// type's name, as `derive(Arbitrary)` does, panics on `r#type`. Any other
 /// name is returned unchanged.
 pub(crate) fn escape_type_name(name: &str) -> std::borrow::Cow<'_, str> {
-    if is_generated_primitive(name) || is_rust_keyword(name) {
+    if name == "_" || is_generated_primitive(name) || is_rust_keyword(name) {
         std::borrow::Cow::Owned(format!("{name}_"))
     } else {
         std::borrow::Cow::Borrowed(name)
@@ -207,7 +218,9 @@ pub fn to_shouty_snake_case(s: &str) -> String {
 /// This is a `String` (not `Ident`) because callers typically emit it into
 /// source text (e.g. `pub mod {name} { ... }` via `format!`), not via `quote!`.
 pub fn escape_mod_ident(name: &str) -> String {
-    if is_rust_keyword(name) {
+    if name == "_" {
+        "__".to_string()
+    } else if is_rust_keyword(name) {
         if can_be_raw_ident(name) {
             format!("r#{name}")
         } else {
@@ -293,10 +306,10 @@ fn can_be_raw_ident(name: &str) -> bool {
     !SUFFIX_ESCAPED_KEYWORDS.contains(&name)
 }
 
-/// Whether [`make_field_ident`] escapes `name` with a `_` suffix: a keyword
-/// that cannot be a raw identifier.
+/// Whether [`make_field_ident`] escapes `name` with a `_` suffix: bare `"_"`
+/// or a keyword that cannot be a raw identifier.
 pub(crate) fn is_suffix_escaped(name: &str) -> bool {
-    is_rust_keyword(name) && !can_be_raw_ident(name)
+    name == "_" || (is_rust_keyword(name) && !can_be_raw_ident(name))
 }
 
 #[cfg(test)]
