@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+    Bound nested extension expansion depth in `TextEncoder::write_extension_fields` at `MAX_ANY_EXPANSION_DEPTH`, charge `UnknownField` allocations against the text decoder's element-memory budget in `type_registry::message_merge_text` and `group_merge_text`, avoid panicking in `GroupCodec::try_encode` / `try_encode_one` when re-parsing large group payloads, and cap `extend_packed_*` vector reservations by `count_varints(payload)` (#869).
+time: 2026-12-19T11:05:00Z

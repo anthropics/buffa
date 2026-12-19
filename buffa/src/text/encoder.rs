@@ -57,6 +57,10 @@ pub struct TextEncoder<'a> {
     /// [`MAX_ANY_EXPANSION_DEPTH`]. Separate from `depth`, which counts
     /// textproto braces for indentation and is not a bound.
     any_depth: u32,
+    /// Nesting depth of extension encodings on the current path, bounded by
+    /// [`MAX_ANY_EXPANSION_DEPTH`] so self-referential extensions cannot
+    /// overflow the stack.
+    ext_depth: u32,
     pretty: bool,
     emit_unknown: bool,
     last: Last,
@@ -77,6 +81,7 @@ impl<'a> TextEncoder<'a> {
             w,
             depth: 0,
             any_depth: 0,
+            ext_depth: 0,
             pretty: false,
             emit_unknown: false,
             last: Last::Open,
@@ -91,6 +96,7 @@ impl<'a> TextEncoder<'a> {
             w,
             depth: 0,
             any_depth: 0,
+            ext_depth: 0,
             pretty: true,
             emit_unknown: false,
             last: Last::Open,
@@ -352,6 +358,12 @@ impl<'a> TextEncoder<'a> {
         if fields.is_empty() {
             return Ok(());
         }
+        // Self-referential extensions decoded opaquely into `UnknownFields`
+        // re-enter here through the registered encoder. Bound nesting so
+        // nested extension payloads cannot overflow the stack.
+        if self.ext_depth >= MAX_ANY_EXPANSION_DEPTH {
+            return Err(core::fmt::Error);
+        }
         // One `text_encode` call per field number: the entry reads every
         // record at that number. Mirrors JSON's `serialize_extensions` dedup
         // loop.
@@ -366,8 +378,11 @@ impl<'a> TextEncoder<'a> {
             };
             self.write_extension_name(entry.full_name)?;
             self.ext_name = Some(entry.full_name);
-            (entry.text_encode)(uf.number, fields, self)?;
+            self.ext_depth += 1;
+            let res = (entry.text_encode)(uf.number, fields, self);
+            self.ext_depth -= 1;
             self.ext_name = None;
+            res?;
         }
         Ok(())
     }
@@ -1072,5 +1087,21 @@ mod tests {
             s.contains(r#": ""#),
             "expected bytes fallback at floor: {s}"
         );
+    }
+
+    #[test]
+    fn write_extension_fields_enforces_ext_depth_cap() {
+        use crate::unknown_fields::UnknownField;
+        let mut fields = UnknownFields::new();
+        fields.push(UnknownField {
+            number: 100,
+            data: UnknownFieldData::Varint(1),
+        });
+        let mut s = String::new();
+        let mut enc = TextEncoder::new(&mut s);
+        enc.ext_depth = MAX_ANY_EXPANSION_DEPTH;
+        assert!(enc
+            .write_extension_fields("test.Extendee", &fields)
+            .is_err());
     }
 }

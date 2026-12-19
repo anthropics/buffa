@@ -863,6 +863,7 @@ pub fn message_merge_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
+    dec.charge_element::<crate::unknown_fields::UnknownField>()?;
     Ok(alloc::vec![message_record::<M>(dec, n)?])
 }
 
@@ -923,6 +924,7 @@ pub fn group_merge_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
+    dec.charge_element::<crate::unknown_fields::UnknownField>()?;
     Ok(alloc::vec![group_record::<M>(dec, n)?])
 }
 

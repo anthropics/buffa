@@ -87,7 +87,7 @@ impl<'a> TextDecoder<'a> {
     /// effect is that a textproto scalar list above roughly
     /// `DEFAULT_ELEMENT_MEMORY_LIMIT / size_of::<T>()` elements is refused
     /// where the equivalent binary payload is not.
-    fn charge_element<T>(&mut self) -> Result<(), ParseError> {
+    pub(crate) fn charge_element<T>(&mut self) -> Result<(), ParseError> {
         let cost = core::mem::size_of::<T>();
         if cost > self.elem_remaining {
             return Err(self

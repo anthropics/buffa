@@ -1047,10 +1047,8 @@ pub mod codecs {
             fields: &mut UnknownFields,
         ) -> Result<(), crate::EncodeError> {
             let bytes = value.try_encode_to_vec()?;
-            // We just encoded `value` — re-decoding its bytes cannot fail
-            // unless there's a bug in the Message encoder itself.
-            let inner = UnknownFields::decode_from_slice(&bytes)
-                .expect("BUG: re-decoding freshly-encoded message bytes failed");
+            let inner = UnknownFields::decode_from_slice_unbounded(&bytes)
+                .map_err(|_| crate::EncodeError::MessageTooLarge)?;
             fields.push(UnknownField {
                 number,
                 data: UnknownFieldData::Group(inner),
@@ -1088,9 +1086,8 @@ pub mod codecs {
         fn decode_packed(_bytes: &[u8], _out: &mut Vec<M>) {}
         fn try_encode_one(value: &M) -> Result<UnknownFieldData, crate::EncodeError> {
             let bytes = value.try_encode_to_vec()?;
-            // We just encoded `value` — re-decoding cannot fail.
-            let inner = UnknownFields::decode_from_slice(&bytes)
-                .expect("BUG: re-decoding freshly-encoded message bytes failed");
+            let inner = UnknownFields::decode_from_slice_unbounded(&bytes)
+                .map_err(|_| crate::EncodeError::MessageTooLarge)?;
             Ok(UnknownFieldData::Group(inner))
         }
     }

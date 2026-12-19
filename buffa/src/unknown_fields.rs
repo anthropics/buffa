@@ -101,6 +101,26 @@ impl UnknownFields {
         }
         Ok(out)
     }
+
+    /// Parse freshly-encoded wire bytes produced by an in-process `Message`
+    /// encoder into [`UnknownFields`] without imposing the wire-input
+    /// unknown-field count limit (still enforcing the recursion depth limit).
+    ///
+    /// Used by [`crate::extension::codecs::GroupCodec::try_encode`] so encoding
+    /// a legitimate message with more fields than `DEFAULT_UNKNOWN_FIELD_LIMIT`
+    /// succeeds instead of panicking.
+    pub(crate) fn decode_from_slice_unbounded(mut data: &[u8]) -> Result<Self, crate::DecodeError> {
+        use crate::encoding::{decode_unknown_field, Tag};
+        use crate::message::{DecodeContext, RECURSION_LIMIT};
+        let limit = core::cell::Cell::new(usize::MAX);
+        let ctx = DecodeContext::new(RECURSION_LIMIT, &limit);
+        let mut out = Self::new();
+        while !data.is_empty() {
+            let tag = Tag::decode(&mut data)?;
+            out.push(decode_unknown_field(tag, &mut data, ctx)?);
+        }
+        Ok(out)
+    }
 }
 
 impl<'a> IntoIterator for &'a UnknownFields {

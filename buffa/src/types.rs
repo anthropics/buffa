@@ -392,21 +392,24 @@ macro_rules! extend_packed_varint_fn {
         /// allocation policy it had with the per-element loop.
         #[inline]
         pub fn $name(payload: &[u8], out: &mut Vec<$ty>, reserve: usize) -> Result<(), DecodeError> {
-            out.reserve(reserve);
-            match payload.last() {
-                None => Ok(()),
-                Some(&last) if last < 0x80 => {
-                    crate::encoding::for_each_packed_varint(payload, |v| out.push($conv(v)))
+            let Some(&last) = payload.last() else {
+                return Ok(());
+            };
+            // Cap caller-supplied reservation hints by the actual varint count
+            // in `payload` so an oversized hint or crafted multi-byte varint
+            // payload cannot trigger excessive upfront allocation.
+            let capped = reserve.min(crate::encoding::count_varints(payload));
+            out.reserve(capped);
+            if last < 0x80 {
+                crate::encoding::for_each_packed_varint(payload, |v| out.push($conv(v)))
+            } else {
+                // Unterminated trailing element: per-element loop for
+                // exact error parity.
+                let mut cur = payload;
+                while !cur.is_empty() {
+                    out.push($decode_one(&mut cur)?);
                 }
-                Some(_) => {
-                    // Unterminated trailing element: per-element loop for
-                    // exact error parity.
-                    let mut cur = payload;
-                    while !cur.is_empty() {
-                        out.push($decode_one(&mut cur)?);
-                    }
-                    Ok(())
-                }
+                Ok(())
             }
         }
     };
@@ -612,6 +615,9 @@ macro_rules! extend_packed_fixed_fn {
         /// check per element.
         #[inline]
         pub fn $name(payload: &[u8], out: &mut Vec<$ty>) -> Result<(), DecodeError> {
+            if payload.is_empty() {
+                return Ok(());
+            }
             if payload.len() % $width != 0 {
                 return Err(DecodeError::UnexpectedEof);
             }
