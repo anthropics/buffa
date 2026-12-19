@@ -1276,7 +1276,7 @@ impl ::buffa::Message for FileDescriptorProto {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.options.get_or_insert_default(),
+                    self.options.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -1287,7 +1287,7 @@ impl ::buffa::Message for FileDescriptorProto {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.source_code_info.get_or_insert_default(),
+                    self.source_code_info.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -2081,7 +2081,7 @@ impl ::buffa::Message for DescriptorProto {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.options.get_or_insert_default(),
+                    self.options.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -2531,7 +2531,7 @@ pub mod descriptor_proto {
                         ::buffa::encoding::WireType::LengthDelimited,
                     )?;
                     ::buffa::Message::merge_length_delimited(
-                        self.options.get_or_insert_default(),
+                        self.options.get_or_insert_default_charged(ctx)?,
                         buf,
                         ctx,
                     )?;
@@ -3091,7 +3091,7 @@ impl ::buffa::Message for ExtensionRangeOptions {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.features.get_or_insert_default(),
+                    self.features.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -4477,7 +4477,7 @@ impl ::buffa::Message for FieldDescriptorProto {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.options.get_or_insert_default(),
+                    self.options.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -5264,7 +5264,7 @@ impl ::buffa::Message for OneofDescriptorProto {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.options.get_or_insert_default(),
+                    self.options.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -5615,7 +5615,7 @@ impl ::buffa::Message for EnumDescriptorProto {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.options.get_or_insert_default(),
+                    self.options.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -6211,7 +6211,7 @@ impl ::buffa::Message for EnumValueDescriptorProto {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.options.get_or_insert_default(),
+                    self.options.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -6484,7 +6484,7 @@ impl ::buffa::Message for ServiceDescriptorProto {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.options.get_or_insert_default(),
+                    self.options.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -6861,7 +6861,7 @@ impl ::buffa::Message for MethodDescriptorProto {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.options.get_or_insert_default(),
+                    self.options.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -7966,7 +7966,7 @@ impl ::buffa::Message for FileOptions {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.features.get_or_insert_default(),
+                    self.features.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -9222,7 +9222,7 @@ impl ::buffa::Message for MessageOptions {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.features.get_or_insert_default(),
+                    self.features.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -10272,7 +10272,7 @@ impl ::buffa::Message for FieldOptions {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.features.get_or_insert_default(),
+                    self.features.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -10283,7 +10283,7 @@ impl ::buffa::Message for FieldOptions {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.feature_support.get_or_insert_default(),
+                    self.feature_support.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -12355,7 +12355,7 @@ impl ::buffa::Message for OneofOptions {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.features.get_or_insert_default(),
+                    self.features.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -12882,7 +12882,7 @@ impl ::buffa::Message for EnumOptions {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.features.get_or_insert_default(),
+                    self.features.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -13448,7 +13448,7 @@ impl ::buffa::Message for EnumValueOptions {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.features.get_or_insert_default(),
+                    self.features.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -13468,7 +13468,7 @@ impl ::buffa::Message for EnumValueOptions {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.feature_support.get_or_insert_default(),
+                    self.feature_support.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -13982,7 +13982,7 @@ impl ::buffa::Message for ServiceOptions {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.features.get_or_insert_default(),
+                    self.features.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -14496,7 +14496,7 @@ impl ::buffa::Message for MethodOptions {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.features.get_or_insert_default(),
+                    self.features.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -18587,7 +18587,7 @@ pub mod feature_set_defaults {
                         ::buffa::encoding::WireType::LengthDelimited,
                     )?;
                     ::buffa::Message::merge_length_delimited(
-                        self.overridable_features.get_or_insert_default(),
+                        self.overridable_features.get_or_insert_default_charged(ctx)?,
                         buf,
                         ctx,
                     )?;
@@ -18598,7 +18598,7 @@ pub mod feature_set_defaults {
                         ::buffa::encoding::WireType::LengthDelimited,
                     )?;
                     ::buffa::Message::merge_length_delimited(
-                        self.fixed_features.get_or_insert_default(),
+                        self.fixed_features.get_or_insert_default_charged(ctx)?,
                         buf,
                         ctx,
                     )?;

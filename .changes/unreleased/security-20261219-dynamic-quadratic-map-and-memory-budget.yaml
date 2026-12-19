@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+    Defer `DynamicMessage::normalize_maps` to the top-level merge to eliminate quadratic CPU time when merging repeated singular sub-messages containing maps, and charge singular/oneof sub-messages and nested `DynamicMessage` `BTreeMap` leaves (~748 bytes on 64-bit targets) against `element_memory_limit` consistently across wire decoding, reflective JSON (including `ListValue`, `Struct`, `Value`, `FieldMask`, and `Any` WKTs), generated owned/view decoders, and table decoders (#874). Note: because each non-empty nested `DynamicMessage` allocates a `BTreeMap` leaf, the default 32 MiB reflective budget now admits ~41,000 non-empty nested messages instead of ~524,000; callers decoding larger trusted reflective payloads can raise the limit via `DecodeOptions::with_element_memory_limit` or `DynamicMessageSeed::with_element_memory_limit`.
+time: 2026-12-19T14:30:00Z

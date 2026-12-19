@@ -280,7 +280,7 @@ const _: () = {
                 .with_element_memory_limit(
                     bytes
                         .len()
-                        .saturating_mul(128)
+                        .saturating_mul(512)
                         .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                 )
                 .with_unknown_field_limit(
@@ -602,7 +602,7 @@ const _: () = {
                 .with_element_memory_limit(
                     bytes
                         .len()
-                        .saturating_mul(128)
+                        .saturating_mul(512)
                         .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                 )
                 .with_unknown_field_limit(
@@ -924,7 +924,7 @@ const _: () = {
                 .with_element_memory_limit(
                     bytes
                         .len()
-                        .saturating_mul(128)
+                        .saturating_mul(512)
                         .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                 )
                 .with_unknown_field_limit(
@@ -1246,7 +1246,7 @@ const _: () = {
                 .with_element_memory_limit(
                     bytes
                         .len()
-                        .saturating_mul(128)
+                        .saturating_mul(512)
                         .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                 )
                 .with_unknown_field_limit(
@@ -1568,7 +1568,7 @@ const _: () = {
                 .with_element_memory_limit(
                     bytes
                         .len()
-                        .saturating_mul(128)
+                        .saturating_mul(512)
                         .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                 )
                 .with_unknown_field_limit(
@@ -1890,7 +1890,7 @@ const _: () = {
                 .with_element_memory_limit(
                     bytes
                         .len()
-                        .saturating_mul(128)
+                        .saturating_mul(512)
                         .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                 )
                 .with_unknown_field_limit(
@@ -2212,7 +2212,7 @@ const _: () = {
                 .with_element_memory_limit(
                     bytes
                         .len()
-                        .saturating_mul(128)
+                        .saturating_mul(512)
                         .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                 )
                 .with_unknown_field_limit(
@@ -2534,7 +2534,7 @@ const _: () = {
                 .with_element_memory_limit(
                     bytes
                         .len()
-                        .saturating_mul(128)
+                        .saturating_mul(512)
                         .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                 )
                 .with_unknown_field_limit(
@@ -2856,7 +2856,7 @@ const _: () = {
                 .with_element_memory_limit(
                     bytes
                         .len()
-                        .saturating_mul(128)
+                        .saturating_mul(512)
                         .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                 )
                 .with_unknown_field_limit(

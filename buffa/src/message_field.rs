@@ -167,6 +167,14 @@ macro_rules! impl_default_instance {
     )
 )]
 pub trait ProtoBox<T>: Deref<Target = T> + DerefMut {
+    /// Heap allocation footprint (in bytes) incurred when materializing a new
+    /// `Self` for the decode element-memory budget.
+    ///
+    /// Defaults to `size_of::<T>()` (accurate for `Box<T>` and custom
+    /// heap-backed pointers). [`Inline<T>`] overrides this to `0` because its
+    /// storage is already part of the parent struct.
+    const HEAP_FOOTPRINT: usize = core::mem::size_of::<T>();
+
     /// Box a freshly-decoded or constructed message value.
     fn new(value: T) -> Self;
 
@@ -220,6 +228,8 @@ impl<T> DerefMut for Inline<T> {
 }
 
 impl<T> ProtoBox<T> for Inline<T> {
+    const HEAP_FOOTPRINT: usize = 0;
+
     #[inline]
     fn new(value: T) -> Self {
         Inline(value)
@@ -399,6 +409,21 @@ impl<T: Default, P: ProtoBox<T>> MessageField<T, P> {
     #[inline]
     pub fn take(&mut self) -> Option<T> {
         self.inner.take().map(<P as ProtoBox<T>>::into_inner)
+    }
+
+    /// Get a mutable reference to the value, initializing to the default if
+    /// unset and charging `P::HEAP_FOOTPRINT` to `ctx`'s element-memory budget
+    /// when a new heap-backed pointer is allocated.
+    #[doc(hidden)]
+    #[inline]
+    pub fn get_or_insert_default_charged(
+        &mut self,
+        ctx: crate::DecodeContext<'_>,
+    ) -> Result<&mut T, crate::DecodeError> {
+        if self.inner.is_none() && <P as ProtoBox<T>>::HEAP_FOOTPRINT > 0 {
+            ctx.register_element_memory(<P as ProtoBox<T>>::HEAP_FOOTPRINT)?;
+        }
+        Ok(self.get_or_insert_default())
     }
 
     /// Get a mutable reference to the value, initializing to the default if unset.

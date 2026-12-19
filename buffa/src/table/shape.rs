@@ -17,6 +17,8 @@ use crate::{EnumValue, Enumeration, Message, MessageField, ProtoBox};
 pub trait MsgSlot {
     /// The message type the field holds.
     type Msg;
+    /// Heap allocation footprint (in bytes) when materializing an unset slot.
+    const HEAP_FOOTPRINT: usize = core::mem::size_of::<Self::Msg>();
     /// The message, creating the default if the field is unset.
     fn place(&mut self) -> &mut Self::Msg;
     /// The message, or `None` if the field is unset.
@@ -25,6 +27,7 @@ pub trait MsgSlot {
 
 impl<T: Default, P: ProtoBox<T>> MsgSlot for MessageField<T, P> {
     type Msg = T;
+    const HEAP_FOOTPRINT: usize = <P as ProtoBox<T>>::HEAP_FOOTPRINT;
 
     #[inline]
     fn place(&mut self) -> &mut T {
@@ -57,6 +60,9 @@ pub struct MsgVt {
     /// the message itself ([`direct`](Self::direct)), which is what a oneof
     /// member needs, and not through a field's storage.
     pub(super) direct: bool,
+    /// Heap allocation footprint (in bytes) charged to the element-memory
+    /// budget when materializing an unset singular message field.
+    pub(super) alloc_size: usize,
 }
 
 /// # Safety
@@ -105,6 +111,7 @@ impl MsgVt {
             place: place_impl::<F>,
             get: get_impl::<F>,
             direct: false,
+            alloc_size: F::HEAP_FOOTPRINT,
         }
     }
 
@@ -124,6 +131,7 @@ impl MsgVt {
             place: place_impl::<F>,
             get: get_impl::<F>,
             direct: false,
+            alloc_size: F::HEAP_FOOTPRINT,
         }
     }
 
@@ -176,6 +184,7 @@ impl MsgVt {
             place: direct_place,
             get: direct_get,
             direct: true,
+            alloc_size: core::mem::size_of::<M>(),
         }
     }
 
@@ -189,6 +198,7 @@ impl MsgVt {
             place: direct_place,
             get: direct_get,
             direct: true,
+            alloc_size: core::mem::size_of::<M>(),
         }
     }
 }

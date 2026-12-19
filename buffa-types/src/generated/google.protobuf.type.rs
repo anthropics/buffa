@@ -413,7 +413,7 @@ impl ::buffa::Message for Type {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.source_context.get_or_insert_default(),
+                    self.source_context.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -1716,7 +1716,7 @@ impl ::buffa::Message for Enum {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.source_context.get_or_insert_default(),
+                    self.source_context.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -2389,7 +2389,7 @@ impl ::buffa::Message for Option {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.value.get_or_insert_default(),
+                    self.value.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;

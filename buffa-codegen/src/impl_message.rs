@@ -2072,9 +2072,10 @@ fn scalar_merge_arm(
             return Ok(quote! {
                 #field_number => {
                     #wire_check
-                    // Merge into the existing sub-message value (proto merge semantics).
+                    // Merge into the existing sub-message value (proto merge semantics),
+                    // charging the element-memory budget when allocating a heap-backed pointer.
                     ::buffa::Message::merge_length_delimited(
-                        self.#ident.get_or_insert_default(),
+                        self.#ident.get_or_insert_default_charged(ctx)?,
                         buf,
                         ctx,
                     )?;
@@ -2087,7 +2088,7 @@ fn scalar_merge_arm(
                     #wire_check
                     // Merge group: read fields until EndGroup tag.
                     ::buffa::Message::merge_group(
-                        self.#ident.get_or_insert_default(),
+                        self.#ident.get_or_insert_default_charged(ctx)?,
                         buf,
                         ctx,
                         #field_number,
@@ -2847,40 +2848,56 @@ fn oneof_merge_arm(
                 }
             }
         }
-        Type::TYPE_MESSAGE => quote! {
-            #field_number => {
-                #wire_check
-                // Proto3 merge semantics: if this oneof variant is already
-                // set, merge into the existing value rather than replacing it.
-                if let ::core::option::Option::Some(
-                    #enum_ident::#variant_ident(ref mut existing)
-                ) = self.#field_ident {
-                    ::buffa::Message::merge_length_delimited(#existing_ref, buf, ctx)?;
-                } else {
-                    let mut val #val_ascription = ::core::default::Default::default();
-                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
-                    self.#field_ident = ::core::option::Option::Some(
-                        #enum_ident::#variant_ident(#wrapped_val)
-                    );
+        Type::TYPE_MESSAGE => {
+            let charge_box = if custom_box.is_some() || boxed {
+                quote! { ctx.register_element_memory(::core::mem::size_of_val(&val))?; }
+            } else {
+                quote! {}
+            };
+            quote! {
+                #field_number => {
+                    #wire_check
+                    // Proto3 merge semantics: if this oneof variant is already
+                    // set, merge into the existing value rather than replacing it.
+                    if let ::core::option::Option::Some(
+                        #enum_ident::#variant_ident(ref mut existing)
+                    ) = self.#field_ident {
+                        ::buffa::Message::merge_length_delimited(#existing_ref, buf, ctx)?;
+                    } else {
+                        let mut val #val_ascription = ::core::default::Default::default();
+                        #charge_box
+                        ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                        self.#field_ident = ::core::option::Option::Some(
+                            #enum_ident::#variant_ident(#wrapped_val)
+                        );
+                    }
                 }
             }
-        },
-        Type::TYPE_GROUP => quote! {
-            #field_number => {
-                #wire_check
-                if let ::core::option::Option::Some(
-                    #enum_ident::#variant_ident(ref mut existing)
-                ) = self.#field_ident {
-                    ::buffa::Message::merge_group(#existing_ref, buf, ctx, #field_number)?;
-                } else {
-                    let mut val #val_ascription = ::core::default::Default::default();
-                    ::buffa::Message::merge_group(&mut val, buf, ctx, #field_number)?;
-                    self.#field_ident = ::core::option::Option::Some(
-                        #enum_ident::#variant_ident(#wrapped_val)
-                    );
+        }
+        Type::TYPE_GROUP => {
+            let charge_box = if custom_box.is_some() || boxed {
+                quote! { ctx.register_element_memory(::core::mem::size_of_val(&val))?; }
+            } else {
+                quote! {}
+            };
+            quote! {
+                #field_number => {
+                    #wire_check
+                    if let ::core::option::Option::Some(
+                        #enum_ident::#variant_ident(ref mut existing)
+                    ) = self.#field_ident {
+                        ::buffa::Message::merge_group(#existing_ref, buf, ctx, #field_number)?;
+                    } else {
+                        let mut val #val_ascription = ::core::default::Default::default();
+                        #charge_box
+                        ::buffa::Message::merge_group(&mut val, buf, ctx, #field_number)?;
+                        self.#field_ident = ::core::option::Option::Some(
+                            #enum_ident::#variant_ident(#wrapped_val)
+                        );
+                    }
                 }
             }
-        },
+        }
         _ => {
             let decode_fn = decode_fn_token(ty);
             quote! {

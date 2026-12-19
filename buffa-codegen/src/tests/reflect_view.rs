@@ -140,7 +140,7 @@ fn to_dynamic_scales_its_memory_bounds_and_floors_them_at_the_defaults() {
         .collect();
 
     assert!(
-        flat.contains(".saturating_mul(128)"),
+        flat.contains(".saturating_mul(512)"),
         "the element bound must scale with the encoded length"
     );
     assert!(

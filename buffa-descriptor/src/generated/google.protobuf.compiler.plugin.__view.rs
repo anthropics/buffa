@@ -430,6 +430,11 @@ impl<'a> ::buffa::MessageView<'a> for CodeGeneratorRequestView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::VersionView,
+                            >(),
+                        )?;
                         view.compiler_version = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::VersionView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -1455,6 +1460,11 @@ pub mod code_generator_response {
                             )?
                         }
                         None => {
+                            ctx.register_element_memory(
+                                ::core::mem::size_of::<
+                                    super::super::super::super::__buffa::view::GeneratedCodeInfoView,
+                                >(),
+                            )?;
                             view.generated_code_info = ::buffa::MessageFieldView::set(
                                 <super::super::super::super::__buffa::view::GeneratedCodeInfoView as ::buffa::MessageView>::decode_view_ctx(
                                     sub,

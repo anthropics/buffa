@@ -473,6 +473,9 @@ unsafe fn merge_oneof_msg(
     // field is. Any other member is replaced only by a message that decoded,
     // so a failure leaves the oneof as it was.
     unsafe {
+        if vt.alloc_size > 0 && (oneof.group.get)(oneof.slot).0 != payload_entry.number() {
+            ctx.register_element_memory(vt.alloc_size)?;
+        }
         oneof.place_with(payload_entry.number(), &mut |child| {
             vt.child.merge_sub(child, buf, ctx)
         })
@@ -615,6 +618,9 @@ unsafe fn merge_msg<const C: u8>(
             decoded
         } else {
             let vt = table.msg_vt(e);
+            if vt.alloc_size > 0 && (vt.get)(slot).is_null() {
+                ctx.register_element_memory(vt.alloc_size)?;
+            }
             let child = (vt.place)(slot);
             vt.child.merge_sub(child, buf, ctx)
         }

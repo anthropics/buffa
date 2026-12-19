@@ -350,6 +350,13 @@ fn deserialize_json_value<'de, D: Deserializer<'de>>(
             Ok(m)
         }
         fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+            // Charge both `Value.list_value`'s singular sub-message slot and
+            // `ListValue`'s `BTreeMap` leaf (materialized even when empty) to
+            // match the binary reflective decoder exactly.
+            charge(
+                self.budget,
+                core::mem::size_of::<Value>() + super::dynamic::DYNAMIC_BTREE_LEAF_BYTES,
+            )?;
             let lv_idx = self
                 .pool
                 .message_index("google.protobuf.ListValue")
@@ -365,6 +372,13 @@ fn deserialize_json_value<'de, D: Deserializer<'de>>(
             Ok(m)
         }
         fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+            // Charge both `Value.struct_value`'s singular sub-message slot and
+            // `Struct`'s `BTreeMap` leaf (materialized even when empty) to
+            // match the binary reflective decoder exactly.
+            charge(
+                self.budget,
+                core::mem::size_of::<Value>() + super::dynamic::DYNAMIC_BTREE_LEAF_BYTES,
+            )?;
             let s_idx = self
                 .pool
                 .message_index("google.protobuf.Struct")
@@ -411,6 +425,7 @@ impl<'de> Visitor<'de> for StructVisitor<'_> {
                 msg_idx: value_idx,
                 flags: ParseFlags::default(),
                 budget: self.budget,
+                is_nested: true,
             })?;
             // `Struct.fields` is `map<string, Value>`.
             charge(
@@ -458,6 +473,7 @@ impl<'de> Visitor<'de> for ListValueVisitor<'_> {
             msg_idx: value_idx,
             flags: ParseFlags::default(),
             budget: self.budget,
+            is_nested: true,
         })? {
             // `ListValue.values` is `repeated Value`.
             charge(self.budget, core::mem::size_of::<Value>())?;
@@ -625,6 +641,7 @@ fn deserialize_any<'de, D: Deserializer<'de>>(
         msg_idx: inner_idx,
         flags,
         budget,
+        is_nested: true,
     }
     .deserialize(inner_json)
     .map_err(|e| {

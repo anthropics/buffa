@@ -562,7 +562,7 @@ impl ::buffa::Message for CodeGeneratorRequest {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.compiler_version.get_or_insert_default(),
+                    self.compiler_version.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;
@@ -1558,7 +1558,7 @@ pub mod code_generator_response {
                         ::buffa::encoding::WireType::LengthDelimited,
                     )?;
                     ::buffa::Message::merge_length_delimited(
-                        self.generated_code_info.get_or_insert_default(),
+                        self.generated_code_info.get_or_insert_default_charged(ctx)?,
                         buf,
                         ctx,
                     )?;

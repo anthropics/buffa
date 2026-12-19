@@ -429,6 +429,11 @@ impl<'a> ::buffa::MessageView<'a> for FileDescriptorProtoView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::FileOptionsView,
+                            >(),
+                        )?;
                         view.options = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::FileOptionsView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -450,6 +455,11 @@ impl<'a> ::buffa::MessageView<'a> for FileDescriptorProtoView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::SourceCodeInfoView,
+                            >(),
+                        )?;
                         view.source_code_info = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::SourceCodeInfoView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -1306,6 +1316,11 @@ impl<'a> ::buffa::MessageView<'a> for DescriptorProtoView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::MessageOptionsView,
+                            >(),
+                        )?;
                         view.options = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::MessageOptionsView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -2086,6 +2101,11 @@ pub mod descriptor_proto {
                             )?
                         }
                         None => {
+                            ctx.register_element_memory(
+                                ::core::mem::size_of::<
+                                    super::super::super::__buffa::view::ExtensionRangeOptionsView,
+                                >(),
+                            )?;
                             view.options = ::buffa::MessageFieldView::set(
                                 <super::super::super::__buffa::view::ExtensionRangeOptionsView as ::buffa::MessageView>::decode_view_ctx(
                                     sub,
@@ -2742,6 +2762,11 @@ impl<'a> ::buffa::MessageView<'a> for ExtensionRangeOptionsView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::FeatureSetView,
+                            >(),
+                        )?;
                         view.features = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::FeatureSetView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -3740,6 +3765,11 @@ impl<'a> ::buffa::MessageView<'a> for FieldDescriptorProtoView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::FieldOptionsView,
+                            >(),
+                        )?;
                         view.options = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::FieldOptionsView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -4256,6 +4286,11 @@ impl<'a> ::buffa::MessageView<'a> for OneofDescriptorProtoView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::OneofOptionsView,
+                            >(),
+                        )?;
                         view.options = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::OneofOptionsView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -4600,6 +4635,11 @@ impl<'a> ::buffa::MessageView<'a> for EnumDescriptorProtoView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::EnumOptionsView,
+                            >(),
+                        )?;
                         view.options = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::EnumOptionsView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -5413,6 +5453,11 @@ impl<'a> ::buffa::MessageView<'a> for EnumValueDescriptorProtoView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::EnumValueOptionsView,
+                            >(),
+                        )?;
                         view.options = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::EnumValueOptionsView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -5756,6 +5801,11 @@ impl<'a> ::buffa::MessageView<'a> for ServiceDescriptorProtoView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::ServiceOptionsView,
+                            >(),
+                        )?;
                         view.options = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::ServiceOptionsView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -6162,6 +6212,11 @@ impl<'a> ::buffa::MessageView<'a> for MethodDescriptorProtoView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::MethodOptionsView,
+                            >(),
+                        )?;
                         view.options = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::MethodOptionsView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -6869,6 +6924,11 @@ impl<'a> ::buffa::MessageView<'a> for FileOptionsView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::FeatureSetView,
+                            >(),
+                        )?;
                         view.features = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::FeatureSetView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -7725,6 +7785,11 @@ impl<'a> ::buffa::MessageView<'a> for MessageOptionsView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::FeatureSetView,
+                            >(),
+                        )?;
                         view.features = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::FeatureSetView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -8427,6 +8492,11 @@ impl<'a> ::buffa::MessageView<'a> for FieldOptionsView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::FeatureSetView,
+                            >(),
+                        )?;
                         view.features = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::FeatureSetView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -8448,6 +8518,11 @@ impl<'a> ::buffa::MessageView<'a> for FieldOptionsView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::field_options::FeatureSupportView,
+                            >(),
+                        )?;
                         view.feature_support = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::field_options::FeatureSupportView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -9886,6 +9961,11 @@ impl<'a> ::buffa::MessageView<'a> for OneofOptionsView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::FeatureSetView,
+                            >(),
+                        )?;
                         view.features = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::FeatureSetView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -10291,6 +10371,11 @@ impl<'a> ::buffa::MessageView<'a> for EnumOptionsView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::FeatureSetView,
+                            >(),
+                        )?;
                         view.features = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::FeatureSetView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -10745,6 +10830,11 @@ impl<'a> ::buffa::MessageView<'a> for EnumValueOptionsView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::FeatureSetView,
+                            >(),
+                        )?;
                         view.features = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::FeatureSetView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -10773,6 +10863,11 @@ impl<'a> ::buffa::MessageView<'a> for EnumValueOptionsView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::field_options::FeatureSupportView,
+                            >(),
+                        )?;
                         view.feature_support = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::field_options::FeatureSupportView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -11226,6 +11321,11 @@ impl<'a> ::buffa::MessageView<'a> for ServiceOptionsView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::FeatureSetView,
+                            >(),
+                        )?;
                         view.features = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::FeatureSetView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -11658,6 +11758,11 @@ impl<'a> ::buffa::MessageView<'a> for MethodOptionsView<'a> {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
                     None => {
+                        ctx.register_element_memory(
+                            ::core::mem::size_of::<
+                                super::super::__buffa::view::FeatureSetView,
+                            >(),
+                        )?;
                         view.features = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::FeatureSetView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -14039,6 +14144,11 @@ pub mod feature_set_defaults {
                             )?
                         }
                         None => {
+                            ctx.register_element_memory(
+                                ::core::mem::size_of::<
+                                    super::super::super::__buffa::view::FeatureSetView,
+                                >(),
+                            )?;
                             view.overridable_features = ::buffa::MessageFieldView::set(
                                 <super::super::super::__buffa::view::FeatureSetView as ::buffa::MessageView>::decode_view_ctx(
                                     sub,
@@ -14064,6 +14174,11 @@ pub mod feature_set_defaults {
                             )?
                         }
                         None => {
+                            ctx.register_element_memory(
+                                ::core::mem::size_of::<
+                                    super::super::super::__buffa::view::FeatureSetView,
+                                >(),
+                            )?;
                             view.fixed_features = ::buffa::MessageFieldView::set(
                                 <super::super::super::__buffa::view::FeatureSetView as ::buffa::MessageView>::decode_view_ctx(
                                     sub,

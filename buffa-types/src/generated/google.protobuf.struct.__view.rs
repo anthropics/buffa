@@ -366,7 +366,7 @@ const _: () = {
                 .with_element_memory_limit(
                     bytes
                         .len()
-                        .saturating_mul(128)
+                        .saturating_mul(512)
                         .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                 )
                 .with_unknown_field_limit(
@@ -515,6 +515,9 @@ impl<'a> ::buffa::MessageView<'a> for ValueView<'a> {
                         __sub_ctx,
                     )?;
                 } else {
+                    ctx.register_element_memory(
+                        ::core::mem::size_of::<super::super::__buffa::view::StructView>(),
+                    )?;
                     view.kind = Some(
                         super::super::__buffa::view::oneof::value::Kind::StructValue(
                             ::buffa::alloc::boxed::Box::new(
@@ -546,6 +549,11 @@ impl<'a> ::buffa::MessageView<'a> for ValueView<'a> {
                         __sub_ctx,
                     )?;
                 } else {
+                    ctx.register_element_memory(
+                        ::core::mem::size_of::<
+                            super::super::__buffa::view::ListValueView,
+                        >(),
+                    )?;
                     view.kind = Some(
                         super::super::__buffa::view::oneof::value::Kind::ListValue(
                             ::buffa::alloc::boxed::Box::new(
@@ -1004,7 +1012,7 @@ const _: () = {
                 .with_element_memory_limit(
                     bytes
                         .len()
-                        .saturating_mul(128)
+                        .saturating_mul(512)
                         .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                 )
                 .with_unknown_field_limit(
@@ -1353,7 +1361,7 @@ const _: () = {
                 .with_element_memory_limit(
                     bytes
                         .len()
-                        .saturating_mul(128)
+                        .saturating_mul(512)
                         .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                 )
                 .with_unknown_field_limit(

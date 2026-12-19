@@ -400,7 +400,7 @@ impl ::buffa::Message for Api {
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
                 ::buffa::Message::merge_length_delimited(
-                    self.source_context.get_or_insert_default(),
+                    self.source_context.get_or_insert_default_charged(ctx)?,
                     buf,
                     ctx,
                 )?;

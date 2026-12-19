@@ -2580,3 +2580,183 @@ fn take_field_panics_on_a_foreign_descriptor() {
     let mut msg = DynamicMessage::new(Arc::clone(&p), owner_idx);
     let _ = msg.take_field(foreign);
 }
+
+/// Repeating a singular message field that contains a map must not re-normalize
+/// the map on every merge (`O(n^2)`). Normalizing once at the end of the
+/// top-level decode keeps 15,000 repeated singular merges fast and accurate.
+#[test]
+fn repeated_singular_submessage_with_map_is_not_quadratic() {
+    use buffa::encoding::{encode_varint, Tag, WireType};
+    use buffa_descriptor::generated::descriptor::{
+        field_descriptor_proto::{Label, Type},
+        DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet,
+        MessageOptions,
+    };
+
+    let map_entry = DescriptorProto {
+        name: Some("TagsEntry".into()),
+        field: vec![
+            FieldDescriptorProto {
+                name: Some("key".into()),
+                number: Some(1),
+                label: Some(Label::LABEL_OPTIONAL),
+                r#type: Some(Type::TYPE_INT32),
+                ..Default::default()
+            },
+            FieldDescriptorProto {
+                name: Some("value".into()),
+                number: Some(2),
+                label: Some(Label::LABEL_OPTIONAL),
+                r#type: Some(Type::TYPE_INT32),
+                ..Default::default()
+            },
+        ],
+        options: buffa::MessageField::some(MessageOptions {
+            map_entry: Some(true),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let inner = DescriptorProto {
+        name: Some("Inner".into()),
+        field: vec![FieldDescriptorProto {
+            name: Some("tags".into()),
+            number: Some(1),
+            label: Some(Label::LABEL_REPEATED),
+            r#type: Some(Type::TYPE_MESSAGE),
+            type_name: Some(".quad.Inner.TagsEntry".into()),
+            ..Default::default()
+        }],
+        nested_type: vec![map_entry],
+        ..Default::default()
+    };
+    let outer = DescriptorProto {
+        name: Some("Outer".into()),
+        field: vec![FieldDescriptorProto {
+            name: Some("inner".into()),
+            number: Some(1),
+            label: Some(Label::LABEL_OPTIONAL),
+            r#type: Some(Type::TYPE_MESSAGE),
+            type_name: Some(".quad.Inner".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let fds = FileDescriptorSet {
+        file: vec![FileDescriptorProto {
+            name: Some("quad.proto".into()),
+            package: Some("quad".into()),
+            syntax: Some("proto3".into()),
+            message_type: vec![inner, outer],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let pool = Arc::new(DescriptorPool::new(fds).unwrap());
+    let outer_idx = pool.message_index("quad.Outer").unwrap();
+
+    // 15,000 occurrences of `Outer.inner`, each contributing one descending key
+    // to `Inner.tags`. Previously `O(n^2)` (~112M comparisons / several seconds).
+    const N: i32 = 15_000;
+    let mut wire = Vec::with_capacity(N as usize * 16);
+    for k in (0..N).rev() {
+        let mut entry = Vec::new();
+        Tag::new(1, WireType::Varint).encode(&mut entry);
+        encode_varint(k as u64, &mut entry);
+        Tag::new(2, WireType::Varint).encode(&mut entry);
+        encode_varint((k * 2) as u64, &mut entry);
+
+        let mut inner_bytes = Vec::new();
+        Tag::new(1, WireType::LengthDelimited).encode(&mut inner_bytes);
+        encode_varint(entry.len() as u64, &mut inner_bytes);
+        inner_bytes.extend_from_slice(&entry);
+
+        Tag::new(1, WireType::LengthDelimited).encode(&mut wire);
+        encode_varint(inner_bytes.len() as u64, &mut wire);
+        wire.extend_from_slice(&inner_bytes);
+    }
+
+    let msg = DynamicMessage::decode(Arc::clone(&pool), outer_idx, &wire).unwrap();
+    let Some(Value::Message(inner_msg)) = msg.field_by_number(1) else {
+        panic!("expected inner message");
+    };
+    let Some(Value::Map(tags)) = inner_msg.field_by_number(1) else {
+        panic!("expected tags map");
+    };
+    assert_eq!(tags.len(), N as usize);
+    assert_eq!(
+        tags.get(&buffa_descriptor::reflect::MapKey::I32(0)),
+        Some(&Value::I32(0))
+    );
+    assert_eq!(
+        tags.get(&buffa_descriptor::reflect::MapKey::I32(N - 1)),
+        Some(&Value::I32((N - 1) * 2))
+    );
+}
+
+/// Singular sub-message trees must be charged against the element-memory budget
+/// so a small wire payload cannot expand by hundreds of megabytes in `DynamicMessage`.
+#[test]
+fn singular_submessage_tree_is_bounded_by_element_memory_limit() {
+    use buffa::encoding::{encode_varint, Tag, WireType};
+    use buffa_descriptor::generated::descriptor::{
+        field_descriptor_proto::{Label, Type},
+        DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet,
+    };
+
+    let node = DescriptorProto {
+        name: Some("Tree".into()),
+        field: vec![
+            FieldDescriptorProto {
+                name: Some("left".into()),
+                number: Some(1),
+                label: Some(Label::LABEL_OPTIONAL),
+                r#type: Some(Type::TYPE_MESSAGE),
+                type_name: Some(".tree.Tree".into()),
+                ..Default::default()
+            },
+            FieldDescriptorProto {
+                name: Some("right".into()),
+                number: Some(2),
+                label: Some(Label::LABEL_OPTIONAL),
+                r#type: Some(Type::TYPE_MESSAGE),
+                type_name: Some(".tree.Tree".into()),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let fds = FileDescriptorSet {
+        file: vec![FileDescriptorProto {
+            name: Some("tree.proto".into()),
+            package: Some("tree".into()),
+            syntax: Some("proto3".into()),
+            message_type: vec![node],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let pool = Arc::new(DescriptorPool::new(fds).unwrap());
+    let tree_idx = pool.message_index("tree.Tree").unwrap();
+
+    // Depth-17 full binary tree: 131,071 internal nodes + 131,072 leaves (< 1 MB wire).
+    let mut subtree: Vec<u8> = Vec::new();
+    for _ in 0..17 {
+        let mut next = Vec::with_capacity(2 * (subtree.len() + 4));
+        for field_num in [1u32, 2u32] {
+            Tag::new(field_num, WireType::LengthDelimited).encode(&mut next);
+            encode_varint(subtree.len() as u64, &mut next);
+            next.extend_from_slice(&subtree);
+        }
+        subtree = next;
+    }
+    assert!(
+        subtree.len() < 1024 * 1024,
+        "wire was {} bytes",
+        subtree.len()
+    );
+
+    let err = DynamicMessage::decode(Arc::clone(&pool), tree_idx, &subtree)
+        .expect_err("sub-1MB binary tree of singular sub-messages must hit default 32 MiB budget");
+    assert_eq!(err, DecodeError::ElementMemoryLimitExceeded);
+}

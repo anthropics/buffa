@@ -383,10 +383,9 @@ pub(crate) fn reflect_view_impls(
                 //
                 // Scaled, not lifted: `usize::MAX` would leave the whole
                 // decode_view -> to_dynamic chain with no ceiling anywhere.
-                // 128 bytes of element memory per encoded byte cannot reject
-                // these bytes — the widest ratio the reflective decoder can
-                // reach is a packed scalar, one wire byte becoming one
-                // `size_of::<Value>()` slot, and `Value` is 64 bytes — while
+                // 512 bytes of element memory per encoded byte cannot reject
+                // these bytes — covering both `size_of::<Value>()` and a
+                // nested `DynamicMessage`'s `BTreeMap` leaf allocation — while
                 // still bounding the conversion at a constant factor of what
                 // the caller already holds. Floored at the default so a small
                 // message is never held to a *tighter* bound than a plain
@@ -396,7 +395,7 @@ pub(crate) fn reflect_view_impls(
                     .with_element_memory_limit(
                         bytes
                             .len()
-                            .saturating_mul(128)
+                            .saturating_mul(512)
                             .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
                     )
                     // One unknown field costs at least two wire bytes, so the

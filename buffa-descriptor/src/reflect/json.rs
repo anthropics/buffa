@@ -368,8 +368,11 @@ impl DynamicMessage {
     /// parsing (a transcoding gateway accepting input from a newer schema
     /// revision), use [`Self::from_json_ignoring_unknown`].
     ///
-    /// The repeated elements and map entries the parse builds are bounded by
-    /// [`buffa::DEFAULT_ELEMENT_MEMORY_LIMIT`] (32 MiB). To parse with
+    /// The repeated elements, map entries, singular sub-messages, and nested
+    /// field-map leaves the parse builds are bounded by
+    /// [`buffa::DEFAULT_ELEMENT_MEMORY_LIMIT`] (32 MiB — roughly 524,000
+    /// repeated scalars / empty messages, or ~41,000 non-empty nested
+    /// [`DynamicMessage`] rows on a 64-bit target). To parse with
     /// another limit, call [`Self::from_json_with_element_memory_limit`]. For
     /// both a limit and lenient unknown fields, use a [`DynamicMessageSeed`].
     /// The limit also covers the buffer that a `google.protobuf.Any` payload
@@ -406,17 +409,20 @@ impl DynamicMessage {
     /// limit, in bytes.
     ///
     /// `element_memory_limit` is the memory the parse may spend on repeated
-    /// elements and map entries. Each repeated element is charged
-    /// `size_of::<Value>()` bytes, and each map entry the size of a
-    /// [`MapKey`] plus a [`Value`]. It is a memory budget, so it differs
-    /// from an element count and from a bound on the input length.
+    /// elements, map entries, singular sub-messages, and nested field-map
+    /// leaves. Each repeated element or singular sub-message is charged
+    /// `size_of::<Value>()` bytes, each map entry the size of a [`MapKey`]
+    /// plus a [`Value`], and each non-empty nested [`DynamicMessage`] the
+    /// estimated leaf allocation of its `BTreeMap`. It is a memory budget, so
+    /// it differs from an element count and from a bound on the input length.
     /// [`DynamicMessageSeed::with_element_memory_limit`] lists every charge.
     ///
     /// [`Self::from_json`] applies [`buffa::DEFAULT_ELEMENT_MEMORY_LIMIT`]
     /// (32 MiB). Lower it for a tighter bound on untrusted input, or raise
-    /// it for trusted input with very many elements. With `0`, the parse
-    /// fails at the first repeated element or map entry, and input that
-    /// holds only singular fields still parses. `usize::MAX` means no limit.
+    /// it for trusted input with very many elements or nested messages. With
+    /// `0`, the parse fails at the first repeated element, map entry, or
+    /// singular sub-message, and input that holds only singular scalar or enum
+    /// fields still parses. `usize::MAX` means no limit.
     ///
     /// Unknown fields are an error, as in `from_json`. To ignore them under
     /// a limit, call
@@ -613,15 +619,24 @@ impl DynamicMessageSeed {
     /// Set the element-memory limit for this parse (default:
     /// [`buffa::DEFAULT_ELEMENT_MEMORY_LIMIT`], 32 MiB).
     ///
-    /// The limit bounds the repeated elements and map entries the parse
-    /// builds, not how much JSON it reads. Each repeated element (scalars
-    /// included), `ListValue` element and `FieldMask` path is charged the
-    /// size of a [`Value`], and each map entry and `Struct` member the size
-    /// of a [`MapKey`] plus a [`Value`]. These are the charges the reflective
-    /// binary decoder applies. With the default, that is about half a
-    /// million repeated elements on a 64-bit target. One budget covers the
-    /// whole parse: nested messages and `Any` payloads draw on it. Exceeding
-    /// it is an error, which
+    /// The limit bounds the repeated elements, map entries, singular
+    /// sub-messages, and nested field-map allocations the parse builds, not how
+    /// much JSON it reads. Each repeated element (scalars included), singular
+    /// sub-message, `ListValue` element and `FieldMask` path is charged the
+    /// size of a [`Value`], each map entry and `Struct` member the size of a
+    /// [`MapKey`] plus a [`Value`], and the first field inserted into any
+    /// nested [`DynamicMessage`] is charged the estimated leaf allocation of
+    /// its field map (`11 * (size_of::<u32>() + size_of::<Value>())`). These
+    /// match the charges the reflective binary decoder applies. With the
+    /// default 32 MiB limit on a 64-bit target, that admits roughly 524,000
+    /// empty repeated sub-messages or repeated scalars, or roughly 41,000
+    /// non-empty nested [`DynamicMessage`] rows (including `ListValue`
+    /// elements, each of which allocates a `BTreeMap` leaf for its `Value`).
+    /// Callers decoding larger reflective payloads from trusted sources should
+    /// raise the budget with this method or
+    /// [`DynamicMessage::from_json_with_element_memory_limit`]. One budget
+    /// covers the whole parse: nested messages and
+    /// `Any` payloads draw on it. Exceeding it is an error, which
     /// [`is_element_memory_limit_error`](Self::is_element_memory_limit_error)
     /// identifies. Pass `usize::MAX` for no limit.
     ///
@@ -650,9 +665,9 @@ impl DynamicMessageSeed {
     /// A message costs more inside an `Any` than as a field of its own type.
     /// Where a [`Value`] is 64 bytes and a [`MapKey`] 24, as on a 64-bit
     /// target with a current compiler, the default lets a payload of
-    /// singular fields buffer 381,300 members. A payload that is one
-    /// repeated field of scalars can have about 262,000 elements, because
-    /// each is charged in the buffer and again in the message.
+    /// singular fields buffer ~381,000 members. A payload that is one
+    /// repeated field of scalars can have ~262,000 elements, because each is
+    /// charged in the buffer and again in the message.
     #[must_use]
     pub fn with_element_memory_limit(mut self, bytes: usize) -> Self {
         self.element_memory_limit = bytes;
@@ -731,6 +746,7 @@ impl<'de> DeserializeSeed<'de> for DynamicMessageSeed {
             msg_idx: self.msg_idx,
             flags: self.flags,
             budget: &budget,
+            is_nested: false,
         }
         .deserialize(d)
     }
@@ -757,6 +773,7 @@ struct NestedSeed<'a> {
     msg_idx: MessageIndex,
     flags: ParseFlags,
     budget: &'a Cell<usize>,
+    is_nested: bool,
 }
 
 impl<'de> DeserializeSeed<'de> for NestedSeed<'_> {
@@ -765,13 +782,19 @@ impl<'de> DeserializeSeed<'de> for NestedSeed<'_> {
     fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
         let md = self.pool.message(self.msg_idx);
         if let Some(wkt) = WktKind::from_full_name(&md.full_name) {
-            return wkt.deserialize_message(self.pool, self.msg_idx, d, self.flags, self.budget);
+            let msg =
+                wkt.deserialize_message(self.pool, self.msg_idx, d, self.flags, self.budget)?;
+            if self.is_nested && !msg.has_no_fields() {
+                charge(self.budget, super::dynamic::DYNAMIC_BTREE_LEAF_BYTES)?;
+            }
+            return Ok(msg);
         }
         d.deserialize_map(MessageVisitor {
             pool: self.pool,
             msg_idx: self.msg_idx,
             flags: self.flags,
             budget: self.budget,
+            is_nested: self.is_nested,
         })
     }
 }
@@ -781,6 +804,7 @@ struct MessageVisitor<'a> {
     msg_idx: MessageIndex,
     flags: ParseFlags,
     budget: &'a Cell<usize>,
+    is_nested: bool,
 }
 
 impl<'de> Visitor<'de> for MessageVisitor<'_> {
@@ -919,6 +943,9 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
                 if self.pool.message(self.msg_idx).field(number).is_some()
                     || self.pool.extension_for(self.msg_idx, number).is_some()
                 {
+                    if self.is_nested && msg.has_no_fields() {
+                        charge(self.budget, super::dynamic::DYNAMIC_BTREE_LEAF_BYTES)?;
+                    }
                     msg.insert_value(number, v);
                 }
             }
@@ -949,6 +976,7 @@ impl<'de> DeserializeSeed<'de> for FieldSeed<'_> {
                 enum_type: self.enum_type,
                 flags: self.flags,
                 budget: self.budget,
+                charge_singular_message: true,
             }
             .deserialize(d),
             FieldKind::List(sk) => d.deserialize_any(ListVisitor {
@@ -976,6 +1004,9 @@ struct SingularSeed<'a> {
     enum_type: Option<EnumType>,
     flags: ParseFlags,
     budget: &'a Cell<usize>,
+    /// True for singular message fields (false inside repeated/map containers,
+    /// which charge `size_of::<Value>()` per element/entry themselves).
+    charge_singular_message: bool,
 }
 
 impl<'de> DeserializeSeed<'de> for SingularSeed<'_> {
@@ -990,11 +1021,15 @@ impl<'de> DeserializeSeed<'de> for SingularSeed<'_> {
                 // `null_value` member, not "unset" — dispatch straight to the
                 // WKT seed so its visitor sees the unit token.
                 if self.pool.message(midx).full_name == "google.protobuf.Value" {
+                    if self.charge_singular_message {
+                        charge(self.budget, core::mem::size_of::<Value>())?;
+                    }
                     return NestedSeed {
                         pool: Arc::clone(self.pool),
                         msg_idx: midx,
                         flags: self.flags,
                         budget: self.budget,
+                        is_nested: true,
                     }
                     .deserialize(d)
                     .map(|m| Some(Value::Message(m)));
@@ -1005,6 +1040,7 @@ impl<'de> DeserializeSeed<'de> for SingularSeed<'_> {
                     midx,
                     flags: self.flags,
                     budget: self.budget,
+                    charge_singular_message: self.charge_singular_message,
                 })
             }
         }
@@ -1040,6 +1076,7 @@ struct NestedMessageVisitor<'a> {
     midx: MessageIndex,
     flags: ParseFlags,
     budget: &'a Cell<usize>,
+    charge_singular_message: bool,
 }
 
 impl<'de> Visitor<'de> for NestedMessageVisitor<'_> {
@@ -1058,11 +1095,15 @@ impl<'de> Visitor<'de> for NestedMessageVisitor<'_> {
     }
 
     fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+        if self.charge_singular_message {
+            charge(self.budget, core::mem::size_of::<Value>())?;
+        }
         NestedSeed {
             pool: Arc::clone(self.pool),
             msg_idx: self.midx,
             flags: self.flags,
             budget: self.budget,
+            is_nested: true,
         }
         .deserialize(d)
         .map(|m| Some(Value::Message(m)))
@@ -1291,6 +1332,7 @@ impl<'de> Visitor<'de> for ListVisitor<'_> {
             enum_type: self.enum_type,
             flags: self.flags,
             budget: self.budget,
+            charge_singular_message: false,
         })? {
             // Per the spec, repeated fields cannot contain null elements.
             let v = v.ok_or_else(|| de::Error::custom("null element in repeated field"))?;
@@ -1333,6 +1375,7 @@ impl<'de> Visitor<'de> for MapFieldVisitor<'_> {
                 enum_type: self.enum_type,
                 flags: self.flags,
                 budget: self.budget,
+                charge_singular_message: false,
             })?;
             let v = v.ok_or_else(|| de::Error::custom("null value in map field"))?;
             charge(
