@@ -770,7 +770,9 @@ impl<'a> CodeGenContext<'a> {
     /// option off gets the same scoped allows, keeping consumer crates
     /// warning-free either way.
     pub(crate) fn message_non_snake_attr(&self, msg: &DescriptorProto) -> proc_macro2::TokenStream {
-        let non_snake = |s: &str| s.contains(|c: char| c.is_ascii_uppercase());
+        let non_snake = |s: &str| {
+            s.contains(|c: char| c.is_ascii_uppercase()) || s.starts_with('_') || s.contains("__")
+        };
         let mut real_oneofs: HashSet<i32> = HashSet::new();
         let mut found = false;
         for field in &msg.field {

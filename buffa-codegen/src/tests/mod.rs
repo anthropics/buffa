@@ -92,3 +92,166 @@ pub(super) fn open_enum_overrides(paths: &[&str]) -> Vec<(String, FeatureOverrid
         })
         .collect()
 }
+
+#[test]
+fn invalid_descriptor_identifiers_return_error_and_underscore_names_succeed() {
+    use crate::generated::descriptor::{
+        EnumDescriptorProto, EnumValueDescriptorProto, MethodDescriptorProto, OneofDescriptorProto,
+        ServiceDescriptorProto,
+    };
+
+    let config = CodeGenConfig::default();
+
+    let mut bad_msg = proto3_file("bad_msg.proto");
+    bad_msg.message_type.push(DescriptorProto {
+        name: Some("a-b".to_string()),
+        ..Default::default()
+    });
+    assert!(generate(&[bad_msg], &["bad_msg.proto".to_string()], &config).is_err());
+
+    let mut bad_field = proto3_file("bad_field.proto");
+    bad_field.message_type.push(DescriptorProto {
+        name: Some("Good".to_string()),
+        field: vec![make_field(
+            "a-b",
+            1,
+            Label::LABEL_OPTIONAL,
+            Type::TYPE_INT32,
+        )],
+        ..Default::default()
+    });
+    assert!(generate(&[bad_field], &["bad_field.proto".to_string()], &config).is_err());
+
+    let mut empty_field = proto3_file("empty_field.proto");
+    empty_field.message_type.push(DescriptorProto {
+        name: Some("Good".to_string()),
+        field: vec![make_field("", 1, Label::LABEL_OPTIONAL, Type::TYPE_INT32)],
+        ..Default::default()
+    });
+    assert!(generate(&[empty_field], &["empty_field.proto".to_string()], &config).is_err());
+
+    let mut bad_enum = proto3_file("bad_enum.proto");
+    bad_enum.enum_type.push(EnumDescriptorProto {
+        name: Some("123Bad".to_string()),
+        value: vec![EnumValueDescriptorProto {
+            name: Some("OK".to_string()),
+            number: Some(0),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    assert!(generate(&[bad_enum], &["bad_enum.proto".to_string()], &config).is_err());
+
+    let mut bad_eval = proto3_file("bad_eval.proto");
+    bad_eval.enum_type.push(EnumDescriptorProto {
+        name: Some("GoodEnum".to_string()),
+        value: vec![EnumValueDescriptorProto {
+            name: Some("BAD-VAL".to_string()),
+            number: Some(0),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    assert!(generate(&[bad_eval], &["bad_eval.proto".to_string()], &config).is_err());
+
+    let mut empty_oneof = proto3_file("empty_oneof.proto");
+    empty_oneof.message_type.push(DescriptorProto {
+        name: Some("Good".to_string()),
+        oneof_decl: vec![OneofDescriptorProto {
+            name: Some(String::new()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    assert!(generate(&[empty_oneof], &["empty_oneof.proto".to_string()], &config).is_err());
+
+    let mut bad_ext = proto3_file("bad_ext.proto");
+    let mut ext = make_field("bad-ext", 100, Label::LABEL_OPTIONAL, Type::TYPE_INT32);
+    ext.extendee = Some(".test.Good".to_string());
+    bad_ext.extension.push(ext);
+    assert!(generate(&[bad_ext], &["bad_ext.proto".to_string()], &config).is_err());
+
+    let mut bad_svc = proto3_file("bad_svc.proto");
+    bad_svc.service.push(ServiceDescriptorProto {
+        name: Some("GoodSvc".to_string()),
+        method: vec![MethodDescriptorProto {
+            name: Some("bad-method".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    assert!(generate(&[bad_svc], &["bad_svc.proto".to_string()], &config).is_err());
+
+    // Protoc-valid `_1`/`_2`/`_3` and bare `_` identifiers generate cleanly.
+    let mut under_digits = proto3_file("underscore_digits.proto");
+    let mut oneof_member = make_field("_2", 1, Label::LABEL_OPTIONAL, Type::TYPE_INT32);
+    oneof_member.oneof_index = Some(0);
+    under_digits.message_type.push(DescriptorProto {
+        name: Some("UnderDigits".to_string()),
+        field: vec![
+            oneof_member,
+            make_field("_3", 2, Label::LABEL_OPTIONAL, Type::TYPE_STRING),
+        ],
+        oneof_decl: vec![OneofDescriptorProto {
+            name: Some("_1".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let files = generate(
+        &[under_digits],
+        &["underscore_digits.proto".to_string()],
+        &config,
+    )
+    .expect("_1/_2/_3 identifiers must generate cleanly");
+    assert!(files
+        .iter()
+        .find(|f| f.name == "underscore_digits.rs")
+        .unwrap()
+        .content
+        .contains("#[allow(non_snake_case)]"));
+    for f in &files {
+        syn::parse_file(&f.content).expect("valid Rust");
+    }
+
+    let mut bare_under_msg = proto3_file("bare_under_msg.proto");
+    bare_under_msg.package = Some("_".to_string());
+    bare_under_msg.message_type.push(DescriptorProto {
+        name: Some("_".to_string()),
+        field: vec![
+            make_field("_", 1, Label::LABEL_OPTIONAL, Type::TYPE_INT32),
+            make_field("__", 2, Label::LABEL_OPTIONAL, Type::TYPE_INT32),
+        ],
+        ..Default::default()
+    });
+    let files = generate(
+        &[bare_under_msg],
+        &["bare_under_msg.proto".to_string()],
+        &config,
+    )
+    .expect("bare `_` message must generate cleanly");
+    for f in &files {
+        syn::parse_file(&f.content).expect("valid Rust");
+    }
+
+    let mut bare_under_enum = proto3_file("bare_under_enum.proto");
+    bare_under_enum.package = Some("_".to_string());
+    bare_under_enum.enum_type.push(EnumDescriptorProto {
+        name: Some("_".to_string()),
+        value: vec![EnumValueDescriptorProto {
+            name: Some("_".to_string()),
+            number: Some(0),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let files = generate(
+        &[bare_under_enum],
+        &["bare_under_enum.proto".to_string()],
+        &config,
+    )
+    .expect("bare `_` enum must generate cleanly");
+    for f in &files {
+        syn::parse_file(&f.content).expect("valid Rust");
+    }
+}

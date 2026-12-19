@@ -3796,6 +3796,12 @@ impl OutputNames {
 /// `emit_inner_allow` adds a `#![allow(...)]` inner attribute at the top —
 /// valid when the output is used directly as a module file (`mod.rs`),
 /// invalid when consumed via `include!`.
+///
+/// # Panics
+///
+/// Panics if any non-empty `package` segment is not a valid ASCII protobuf
+/// identifier (`[A-Za-z_][A-Za-z0-9_]*`). Call [`validate_package_name`] first
+/// when processing untrusted descriptors.
 pub fn generate_module_tree<F: AsRef<str>, P: AsRef<str>>(
     entries: &[(F, P)],
     include_mode: IncludeMode<'_>,
@@ -3857,6 +3863,10 @@ pub fn generate_module_tree<F: AsRef<str>, P: AsRef<str>>(
         }
 
         for (name, child) in &node.children {
+            assert!(
+                is_valid_proto_ident(name),
+                "invalid protobuf package segment in generate_module_tree: {name:?}"
+            );
             let escaped = escape_mod_ident(name);
             let _ = writeln!(out, "{indent}#[allow({lints})]");
             let _ = writeln!(out, "{indent}pub mod {escaped} {{");
@@ -4291,6 +4301,93 @@ fn check_field_numbers(
     Ok(())
 }
 
+fn is_valid_proto_ident(segment: &str) -> bool {
+    let mut chars = segment.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Validate that a protobuf package name is empty or consists solely of
+/// dot-separated ASCII identifiers (`[A-Za-z_][A-Za-z0-9_]*`).
+///
+/// Prevents path traversal in generated filenames (`<package>.mod.rs`,
+/// `<package>.rs`) and Rust code injection in [`generate_module_tree`].
+///
+/// # Errors
+///
+/// Returns [`CodeGenError::Other`] if `package` is non-empty and any
+/// `.`-separated segment is empty or not a valid ASCII identifier.
+pub fn validate_package_name(package: &str) -> Result<(), CodeGenError> {
+    if package.is_empty() {
+        return Ok(());
+    }
+    for segment in package.split('.') {
+        if !is_valid_proto_ident(segment) {
+            return Err(CodeGenError::Other(format!(
+                "invalid protobuf package name {package:?}: segment {segment:?} is not a valid identifier"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Validate that a `FileDescriptorProto.name` is a safe relative proto path
+/// without traversal components, backslashes, drive prefixes, or control
+/// characters.
+fn validate_proto_file_name(name: &str) -> Result<(), CodeGenError> {
+    if name.is_empty() {
+        return Err(CodeGenError::MissingField("file.name"));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(CodeGenError::Other(format!(
+            "invalid descriptor file name {name:?}: contains control characters"
+        )));
+    }
+    if name.starts_with('/') || name.contains('\\') {
+        return Err(CodeGenError::Other(format!(
+            "invalid descriptor file name {name:?}: must be a relative forward-slash path"
+        )));
+    }
+    let bytes = name.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(CodeGenError::Other(format!(
+            "invalid descriptor file name {name:?}: drive prefix is not allowed"
+        )));
+    }
+    if name.split('/').any(|seg| seg == "..") {
+        return Err(CodeGenError::Other(format!(
+            "invalid descriptor file name {name:?}: parent directory traversal is not allowed"
+        )));
+    }
+    Ok(())
+}
+
+/// Validate that `name` is a valid protobuf identifier (`[A-Za-z_][A-Za-z0-9_]*`).
+fn validate_proto_ident(kind: &str, name: &str) -> Result<(), CodeGenError> {
+    if !is_valid_proto_ident(name) {
+        return Err(CodeGenError::Other(format!(
+            "invalid protobuf {kind} name {name:?}: must be an ASCII identifier"
+        )));
+    }
+    Ok(())
+}
+
+/// Validate one enum descriptor and all of its value names.
+fn validate_enum(
+    enum_type: &crate::generated::descriptor::EnumDescriptorProto,
+) -> Result<&str, CodeGenError> {
+    let name = required_type_name(enum_type.name.as_deref(), "enum.name")?;
+    validate_proto_ident("enum", name)?;
+    for value in &enum_type.value {
+        let vname = value.name.as_deref().unwrap_or("");
+        validate_proto_ident("enum value", vname)?;
+    }
+    Ok(name)
+}
+
 /// Validate one input descriptor before generating code for it.
 ///
 /// Checks, in one walk of the message tree:
@@ -4312,8 +4409,12 @@ fn check_field_numbers(
 fn validate_file(file: &FileDescriptorProto, type_name_prefix: &str) -> Result<(), CodeGenError> {
     use std::collections::HashMap;
 
+    let file_name = file.name.as_deref().unwrap_or("");
+    validate_proto_file_name(file_name)?;
+
     let sentinel = context::SENTINEL_MOD;
     let package = file.package.as_deref().unwrap_or("");
+    validate_package_name(package)?;
     if package.split('.').any(|seg| seg == sentinel) {
         return Err(CodeGenError::ReservedModuleName {
             name: sentinel.to_string(),
@@ -4326,12 +4427,24 @@ fn validate_file(file: &FileDescriptorProto, type_name_prefix: &str) -> Result<(
     // enums live inside their owner message's module and cannot collide
     // with the package-root sentinel, so only file-level is checked.
     for enum_type in &file.enum_type {
-        let name = required_type_name(enum_type.name.as_deref(), "enum.name")?;
+        let name = validate_enum(enum_type)?;
         if name == sentinel {
             return Err(CodeGenError::ReservedModuleName {
                 name: sentinel.to_string(),
                 location: format!("enum '{package}.{name}'"),
             });
+        }
+    }
+    for ext in &file.extension {
+        let name = ext.name.as_deref().unwrap_or("");
+        validate_proto_ident("extension", name)?;
+    }
+    for svc in &file.service {
+        let sname = svc.name.as_deref().unwrap_or("");
+        validate_proto_ident("service", sname)?;
+        for method in &svc.method {
+            let mname = method.name.as_deref().unwrap_or("");
+            validate_proto_ident("method", mname)?;
         }
     }
 
@@ -4346,6 +4459,7 @@ fn validate_file(file: &FileDescriptorProto, type_name_prefix: &str) -> Result<(
 
         for msg in messages {
             let name = required_type_name(msg.name.as_deref(), "message.name")?;
+            validate_proto_ident("message", name)?;
             let fqn = if scope.is_empty() {
                 name.to_string()
             } else {
@@ -4353,7 +4467,7 @@ fn validate_file(file: &FileDescriptorProto, type_name_prefix: &str) -> Result<(
             };
 
             for enum_type in &msg.enum_type {
-                required_type_name(enum_type.name.as_deref(), "enum.name")?;
+                validate_enum(enum_type)?;
             }
             check_type_names(
                 &fqn,
@@ -4365,14 +4479,22 @@ fn validate_file(file: &FileDescriptorProto, type_name_prefix: &str) -> Result<(
             )?;
 
             for field in &msg.field {
-                if let Some(fname) = &field.name {
-                    if fname.starts_with("__buffa_") {
-                        return Err(CodeGenError::ReservedFieldName {
-                            message_name: fqn,
-                            field_name: fname.clone(),
-                        });
-                    }
+                let fname = field.name.as_deref().unwrap_or("");
+                validate_proto_ident("field", fname)?;
+                if fname.starts_with("__buffa_") {
+                    return Err(CodeGenError::ReservedFieldName {
+                        message_name: fqn,
+                        field_name: fname.to_string(),
+                    });
                 }
+            }
+            for oneof in &msg.oneof_decl {
+                let oname = oneof.name.as_deref().unwrap_or("");
+                validate_proto_ident("oneof", oname)?;
+            }
+            for ext in &msg.extension {
+                let ename = ext.name.as_deref().unwrap_or("");
+                validate_proto_ident("extension", ename)?;
             }
 
             let module_name = crate::oneof::to_snake_case(name);
@@ -5166,6 +5288,11 @@ fn generate_package_mod(
 /// Format a token stream into a generated-file string with the standard
 /// header comment.
 fn format_tokens(tokens: TokenStream, source: &str) -> Result<String, CodeGenError> {
+    if source.chars().any(char::is_control) {
+        return Err(CodeGenError::Other(format!(
+            "invalid descriptor file name {source:?}: contains control characters"
+        )));
+    }
     let syntax_tree =
         syn::parse2::<syn::File>(tokens).map_err(|e| CodeGenError::InvalidSyntax(e.to_string()))?;
     let formatted = prettyplease::unparse(&syntax_tree);
@@ -5447,7 +5574,7 @@ pub fn package_to_filename(package: &str) -> String {
 /// kinds with non-empty content.
 pub fn proto_path_to_stem(proto_path: &str) -> String {
     let without_ext = proto_path.strip_suffix(".proto").unwrap_or(proto_path);
-    without_ext.replace('/', ".")
+    without_ext.replace(['/', '\\'], ".")
 }
 
 /// Merge downstream [`Companion`](GeneratedFileKind::Companion) files into
