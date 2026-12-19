@@ -721,3 +721,64 @@ fn map_entries_omit_defaults_compares_view_enum_values_with_their_default() {
     assert_eq!(view.matches(closed).count(), 3, "{view}");
     assert_eq!(view.matches("v.to_i32()!=0").count(), 3, "{view}");
 }
+
+#[test]
+fn test_view_and_oneof_json_qualify_option_and_result_constructors() {
+    let mut file = FileDescriptorProto {
+        name: Some("hygiene.proto".into()),
+        package: Some("hygiene".into()),
+        syntax: Some("proto2".into()),
+        ..Default::default()
+    };
+    let mut child_field = make_field("child", 1, Label::LABEL_OPTIONAL, Type::TYPE_MESSAGE);
+    child_field.type_name = Some(".hygiene.Child".into());
+    let opt_str = make_field("opt_str", 2, Label::LABEL_OPTIONAL, Type::TYPE_STRING);
+    let rep_i32 = make_field("nums", 3, Label::LABEL_REPEATED, Type::TYPE_INT32);
+    let mut oneof_a = make_field("a", 4, Label::LABEL_OPTIONAL, Type::TYPE_INT32);
+    oneof_a.oneof_index = Some(0);
+    file.message_type = vec![
+        DescriptorProto {
+            name: Some("Child".into()),
+            field: vec![make_field("v", 1, Label::LABEL_OPTIONAL, Type::TYPE_INT32)],
+            ..Default::default()
+        },
+        DescriptorProto {
+            name: Some("Outer".into()),
+            field: vec![child_field, opt_str, rep_i32, oneof_a],
+            oneof_decl: vec![OneofDescriptorProto {
+                name: Some("pick".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+    ];
+    let config = CodeGenConfig {
+        generate_views: true,
+        generate_json: true,
+        ..Default::default()
+    };
+    let files = generate(&[file], &["hygiene.proto".into()], &config).expect("should generate");
+    let content = joined(&files);
+    let compact: String = content.split_whitespace().collect();
+    assert!(
+        compact.contains("self.to_owned_from_source(::core::option::Option::None)"),
+        "{content}"
+    );
+    assert!(
+        compact.contains("::core::option::Option::Some(existing)"),
+        "{content}"
+    );
+    assert!(
+        compact
+            .contains("return::core::result::Result::Err(::buffa::encoding::wire_type_mismatch("),
+        "{content}"
+    );
+    assert!(
+        compact.contains("return::core::result::Result::Err(::serde::de::Error::custom("),
+        "{content}"
+    );
+    assert!(
+        compact.contains("iflet::core::option::Option::Some(v)=v"),
+        "{content}"
+    );
+}

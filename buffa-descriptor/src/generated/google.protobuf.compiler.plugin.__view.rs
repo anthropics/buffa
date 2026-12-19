@@ -52,28 +52,36 @@ impl<'a> ::buffa::MessageView<'a> for VersionView<'a> {
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                view.major = Some(::buffa::types::decode_int32(&mut cur)?);
+                view.major = ::core::option::Option::Some(
+                    ::buffa::types::decode_int32(&mut cur)?,
+                );
             }
             2u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                view.minor = Some(::buffa::types::decode_int32(&mut cur)?);
+                view.minor = ::core::option::Option::Some(
+                    ::buffa::types::decode_int32(&mut cur)?,
+                );
             }
             3u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                view.patch = Some(::buffa::types::decode_int32(&mut cur)?);
+                view.patch = ::core::option::Option::Some(
+                    ::buffa::types::decode_int32(&mut cur)?,
+                );
             }
             4u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
-                view.suffix = Some(::buffa::types::borrow_str(&mut cur)?);
+                view.suffix = ::core::option::Option::Some(
+                    ::buffa::types::borrow_str(&mut cur)?,
+                );
             }
             _ => {
                 ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
@@ -86,7 +94,7 @@ impl<'a> ::buffa::MessageView<'a> for VersionView<'a> {
     fn to_owned_message(
         &self,
     ) -> ::core::result::Result<super::super::Version, ::buffa::DecodeError> {
-        self.to_owned_from_source(None)
+        self.to_owned_from_source(::core::option::Option::None)
     }
     #[allow(clippy::useless_conversion, clippy::needless_update)]
     fn to_owned_from_source(
@@ -416,7 +424,9 @@ impl<'a> ::buffa::MessageView<'a> for CodeGeneratorRequestView<'a> {
                     tag,
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
-                view.parameter = Some(::buffa::types::borrow_str(&mut cur)?);
+                view.parameter = ::core::option::Option::Some(
+                    ::buffa::types::borrow_str(&mut cur)?,
+                );
             }
             3u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -426,10 +436,10 @@ impl<'a> ::buffa::MessageView<'a> for CodeGeneratorRequestView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 match view.compiler_version.as_mut() {
-                    Some(existing) => {
+                    ::core::option::Option::Some(existing) => {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
-                    None => {
+                    ::core::option::Option::None => {
                         view.compiler_version = ::buffa::MessageFieldView::set(
                             <super::super::__buffa::view::VersionView as ::buffa::MessageView>::decode_view_ctx(
                                 sub,
@@ -504,7 +514,7 @@ impl<'a> ::buffa::MessageView<'a> for CodeGeneratorRequestView<'a> {
         super::super::CodeGeneratorRequest,
         ::buffa::DecodeError,
     > {
-        self.to_owned_from_source(None)
+        self.to_owned_from_source(::core::option::Option::None)
     }
     #[allow(clippy::useless_conversion, clippy::needless_update)]
     fn to_owned_from_source(
@@ -535,13 +545,13 @@ impl<'a> ::buffa::MessageView<'a> for CodeGeneratorRequestView<'a> {
                 .map(|v| v.to_owned_from_source(__buffa_src))
                 .collect::<::core::result::Result<_, ::buffa::DecodeError>>()?,
             compiler_version: match self.compiler_version.as_option() {
-                Some(v) => {
+                ::core::option::Option::Some(v) => {
                     ::buffa::MessageField::<
                         super::super::Version,
                         ::buffa::Inline<super::super::Version>,
                     >::some(v.to_owned_from_source(__buffa_src)?)
                 }
-                None => ::buffa::MessageField::none(),
+                ::core::option::Option::None => ::buffa::MessageField::none(),
             },
             __buffa_unknown_fields: self.__buffa_unknown_fields.to_owned()?.into(),
             ..::core::default::Default::default()
@@ -941,28 +951,36 @@ impl<'a> ::buffa::MessageView<'a> for CodeGeneratorResponseView<'a> {
                     tag,
                     ::buffa::encoding::WireType::LengthDelimited,
                 )?;
-                view.error = Some(::buffa::types::borrow_str(&mut cur)?);
+                view.error = ::core::option::Option::Some(
+                    ::buffa::types::borrow_str(&mut cur)?,
+                );
             }
             2u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                view.supported_features = Some(::buffa::types::decode_uint64(&mut cur)?);
+                view.supported_features = ::core::option::Option::Some(
+                    ::buffa::types::decode_uint64(&mut cur)?,
+                );
             }
             3u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                view.minimum_edition = Some(::buffa::types::decode_int32(&mut cur)?);
+                view.minimum_edition = ::core::option::Option::Some(
+                    ::buffa::types::decode_int32(&mut cur)?,
+                );
             }
             4u32 => {
                 ::buffa::encoding::check_wire_type(
                     tag,
                     ::buffa::encoding::WireType::Varint,
                 )?;
-                view.maximum_edition = Some(::buffa::types::decode_int32(&mut cur)?);
+                view.maximum_edition = ::core::option::Option::Some(
+                    ::buffa::types::decode_int32(&mut cur)?,
+                );
             }
             15u32 => {
                 ::buffa::encoding::check_wire_type(
@@ -998,7 +1016,7 @@ impl<'a> ::buffa::MessageView<'a> for CodeGeneratorResponseView<'a> {
         super::super::CodeGeneratorResponse,
         ::buffa::DecodeError,
     > {
-        self.to_owned_from_source(None)
+        self.to_owned_from_source(::core::option::Option::None)
     }
     #[allow(clippy::useless_conversion, clippy::needless_update)]
     fn to_owned_from_source(
@@ -1423,21 +1441,27 @@ pub mod code_generator_response {
                         tag,
                         ::buffa::encoding::WireType::LengthDelimited,
                     )?;
-                    view.name = Some(::buffa::types::borrow_str(&mut cur)?);
+                    view.name = ::core::option::Option::Some(
+                        ::buffa::types::borrow_str(&mut cur)?,
+                    );
                 }
                 2u32 => {
                     ::buffa::encoding::check_wire_type(
                         tag,
                         ::buffa::encoding::WireType::LengthDelimited,
                     )?;
-                    view.insertion_point = Some(::buffa::types::borrow_str(&mut cur)?);
+                    view.insertion_point = ::core::option::Option::Some(
+                        ::buffa::types::borrow_str(&mut cur)?,
+                    );
                 }
                 15u32 => {
                     ::buffa::encoding::check_wire_type(
                         tag,
                         ::buffa::encoding::WireType::LengthDelimited,
                     )?;
-                    view.content = Some(::buffa::types::borrow_str(&mut cur)?);
+                    view.content = ::core::option::Option::Some(
+                        ::buffa::types::borrow_str(&mut cur)?,
+                    );
                 }
                 16u32 => {
                     ::buffa::encoding::check_wire_type(
@@ -1447,14 +1471,14 @@ pub mod code_generator_response {
                     let __sub_ctx = ctx.descend()?;
                     let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                     match view.generated_code_info.as_mut() {
-                        Some(existing) => {
+                        ::core::option::Option::Some(existing) => {
                             ::buffa::MessageView::merge_into_view(
                                 existing,
                                 sub,
                                 __sub_ctx,
                             )?
                         }
-                        None => {
+                        ::core::option::Option::None => {
                             view.generated_code_info = ::buffa::MessageFieldView::set(
                                 <super::super::super::super::__buffa::view::GeneratedCodeInfoView as ::buffa::MessageView>::decode_view_ctx(
                                     sub,
@@ -1478,7 +1502,7 @@ pub mod code_generator_response {
             super::super::super::code_generator_response::File,
             ::buffa::DecodeError,
         > {
-            self.to_owned_from_source(None)
+            self.to_owned_from_source(::core::option::Option::None)
         }
         #[allow(clippy::useless_conversion, clippy::needless_update)]
         fn to_owned_from_source(
@@ -1496,7 +1520,7 @@ pub mod code_generator_response {
                 insertion_point: self.insertion_point.map(|s| s.to_string()),
                 content: self.content.map(|s| s.to_string()),
                 generated_code_info: match self.generated_code_info.as_option() {
-                    Some(v) => {
+                    ::core::option::Option::Some(v) => {
                         ::buffa::MessageField::<
                             super::super::super::super::GeneratedCodeInfo,
                             ::buffa::Inline<
@@ -1504,7 +1528,7 @@ pub mod code_generator_response {
                             >,
                         >::some(v.to_owned_from_source(__buffa_src)?)
                     }
-                    None => ::buffa::MessageField::none(),
+                    ::core::option::Option::None => ::buffa::MessageField::none(),
                 },
                 __buffa_unknown_fields: self.__buffa_unknown_fields.to_owned()?.into(),
                 ..::core::default::Default::default()

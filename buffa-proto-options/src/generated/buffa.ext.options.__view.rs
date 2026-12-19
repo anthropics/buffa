@@ -47,7 +47,7 @@ impl<'a> ::buffa::MessageView<'a> for FileOptionsView<'a> {
     fn to_owned_message(
         &self,
     ) -> ::core::result::Result<super::super::FileOptions, ::buffa::DecodeError> {
-        self.to_owned_from_source(None)
+        self.to_owned_from_source(::core::option::Option::None)
     }
     #[allow(clippy::useless_conversion, clippy::needless_update)]
     fn to_owned_from_source(
@@ -371,7 +371,7 @@ impl<'a> ::buffa::MessageView<'a> for MessageOptionsView<'a> {
     fn to_owned_message(
         &self,
     ) -> ::core::result::Result<super::super::MessageOptions, ::buffa::DecodeError> {
-        self.to_owned_from_source(None)
+        self.to_owned_from_source(::core::option::Option::None)
     }
     #[allow(clippy::useless_conversion, clippy::needless_update)]
     fn to_owned_from_source(
@@ -697,7 +697,7 @@ impl<'a> ::buffa::MessageView<'a> for FieldOptionsView<'a> {
     fn to_owned_message(
         &self,
     ) -> ::core::result::Result<super::super::FieldOptions, ::buffa::DecodeError> {
-        self.to_owned_from_source(None)
+        self.to_owned_from_source(::core::option::Option::None)
     }
     #[allow(clippy::useless_conversion, clippy::needless_update)]
     fn to_owned_from_source(
@@ -1021,7 +1021,7 @@ impl<'a> ::buffa::MessageView<'a> for OneofOptionsView<'a> {
     fn to_owned_message(
         &self,
     ) -> ::core::result::Result<super::super::OneofOptions, ::buffa::DecodeError> {
-        self.to_owned_from_source(None)
+        self.to_owned_from_source(::core::option::Option::None)
     }
     #[allow(clippy::useless_conversion, clippy::needless_update)]
     fn to_owned_from_source(
@@ -1345,7 +1345,7 @@ impl<'a> ::buffa::MessageView<'a> for EnumOptionsView<'a> {
     fn to_owned_message(
         &self,
     ) -> ::core::result::Result<super::super::EnumOptions, ::buffa::DecodeError> {
-        self.to_owned_from_source(None)
+        self.to_owned_from_source(::core::option::Option::None)
     }
     #[allow(clippy::useless_conversion, clippy::needless_update)]
     fn to_owned_from_source(
@@ -1669,7 +1669,7 @@ impl<'a> ::buffa::MessageView<'a> for EnumValueOptionsView<'a> {
     fn to_owned_message(
         &self,
     ) -> ::core::result::Result<super::super::EnumValueOptions, ::buffa::DecodeError> {
-        self.to_owned_from_source(None)
+        self.to_owned_from_source(::core::option::Option::None)
     }
     #[allow(clippy::useless_conversion, clippy::needless_update)]
     fn to_owned_from_source(

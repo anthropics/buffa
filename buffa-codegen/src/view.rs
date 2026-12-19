@@ -480,7 +480,7 @@ pub(crate) fn generate_view_with_nesting(
             fn to_owned_message(
                 &self,
             ) -> ::core::result::Result<#owned_path, ::buffa::DecodeError> {
-                self.to_owned_from_source(None)
+                self.to_owned_from_source(::core::option::Option::None)
             }
 
             // useless_conversion: __buffa_unknown_fields uses `.into()` to
@@ -1486,28 +1486,28 @@ pub(crate) fn scalar_decode_arm(
     if is_explicit_presence_scalar(field, ty, features) {
         let assign = match ty {
             Type::TYPE_STRING => {
-                quote! { view.#ident = Some(::buffa::types::borrow_str(&mut cur)?); }
+                quote! { view.#ident = ::core::option::Option::Some(::buffa::types::borrow_str(&mut cur)?); }
             }
             Type::TYPE_BYTES => {
-                quote! { view.#ident = Some(::buffa::types::borrow_bytes(&mut cur)?); }
+                quote! { view.#ident = ::core::option::Option::Some(::buffa::types::borrow_bytes(&mut cur)?); }
             }
             Type::TYPE_ENUM => {
                 if is_closed_enum(features) {
                     let unknown_route = closed_enum_view_unknown_route(preserve_unknown_fields);
                     closed_enum_decode_with_unknown(
                         &quote! { &mut cur },
-                        quote! { view.#ident = Some(__v); },
+                        quote! { view.#ident = ::core::option::Option::Some(__v); },
                         unknown_route,
                     )
                 } else {
                     quote! {
-                        view.#ident = Some(::buffa::EnumValue::from(::buffa::types::decode_int32(&mut cur)?));
+                        view.#ident = ::core::option::Option::Some(::buffa::EnumValue::from(::buffa::types::decode_int32(&mut cur)?));
                     }
                 }
             }
             _ => {
                 let dfn = decode_fn_token(ty);
-                quote! { view.#ident = Some(#dfn(&mut cur)?); }
+                quote! { view.#ident = ::core::option::Option::Some(#dfn(&mut cur)?); }
             }
         };
         return Ok(quote! { #field_number => { #wire_check #assign } });
@@ -1541,10 +1541,10 @@ pub(crate) fn scalar_decode_arm(
                 // Proto merge semantics: if this field appeared before,
                 // merge the new bytes into the existing view.
                 match view.#ident.as_mut() {
-                    Some(existing) => {
+                    ::core::option::Option::Some(existing) => {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
-                    None => view.#ident = ::buffa::MessageFieldView::set(
+                    ::core::option::Option::None => view.#ident = ::buffa::MessageFieldView::set(
                         <#vt as ::buffa::MessageView>::decode_view_ctx(sub, __sub_ctx)?
                     ),
                 }
@@ -1556,10 +1556,10 @@ pub(crate) fn scalar_decode_arm(
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_group(&mut cur, #field_number, __sub_ctx.depth())?;
                 match view.#ident.as_mut() {
-                    Some(existing) => {
+                    ::core::option::Option::Some(existing) => {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
-                    None => view.#ident = ::buffa::MessageFieldView::set(
+                    ::core::option::Option::None => view.#ident = ::buffa::MessageFieldView::set(
                         <#vt as ::buffa::MessageView>::decode_view_ctx(sub, __sub_ctx)?
                     ),
                 }
@@ -1757,7 +1757,7 @@ pub(crate) fn repeated_decode_arm(
             } else {
                 // Accepts LengthDelimited (packed) or the element wire type
                 // (unpacked); report the packed wire type as expected.
-                return Err(::buffa::encoding::wire_type_mismatch(
+                return ::core::result::Result::Err(::buffa::encoding::wire_type_mismatch(
                     tag,
                     ::buffa::encoding::WireType::LengthDelimited,
                 ));
@@ -2215,10 +2215,10 @@ pub(crate) fn singular_to_owned(
                 .some_path(&owned_ty)?;
             quote! {
                 match self.#ident.as_option() {
-                    Some(v) => #some_path::some(
+                    ::core::option::Option::Some(v) => #some_path::some(
                         v.to_owned_from_source(__buffa_src)?,
                     ),
-                    None => ::buffa::MessageField::none(),
+                    ::core::option::Option::None => ::buffa::MessageField::none(),
                 }
             }
         }

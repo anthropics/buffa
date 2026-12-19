@@ -1440,17 +1440,17 @@ fn custom_deser_regular_field(
     // lists the same two names.
     let (arm, accepted_keys) = if json_name != field_name {
         (
-            quote! { #json_name | #field_name => { #var_ident = Some(#deser_expr); } },
+            quote! { #json_name | #field_name => { #var_ident = ::core::option::Option::Some(#deser_expr); } },
             vec![json_name.to_string(), field_name.to_string()],
         )
     } else {
         (
-            quote! { #json_name => { #var_ident = Some(#deser_expr); } },
+            quote! { #json_name => { #var_ident = ::core::option::Option::Some(#deser_expr); } },
             vec![json_name.to_string()],
         )
     };
 
-    let var_decl = quote! { let mut #var_ident: ::core::option::Option<#rust_type> = None; };
+    let var_decl = quote! { let mut #var_ident: ::core::option::Option<#rust_type> = ::core::option::Option::None; };
     // Overwrite only if present — missing fields keep the struct's Default
     // (which honours proto2 [default = X], unlike <T>::default()).
     let field_init = quote! {
@@ -1495,8 +1495,7 @@ fn custom_deser_oneof_group(
     let var_ident = format_ident!("__oneof_{}", ctx.oneof_rust_name(oneof_name));
     let field_ident = ctx.oneof_ident(oneof_name);
 
-    let var_decl =
-        quote! { let mut #var_ident: ::core::option::Option<#oneof_prefix #enum_ident> = None; };
+    let var_decl = quote! { let mut #var_ident: ::core::option::Option<#oneof_prefix #enum_ident> = ::core::option::Option::None; };
     let mut arms = Vec::new();
     let mut accepted_keys = Vec::new();
 
