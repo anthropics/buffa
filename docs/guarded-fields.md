@@ -83,6 +83,10 @@ fn decode_length_delimited(payload: &mut FieldPayload<impl Buf>) -> Result<Self,
         .map_err(|_| DecodeError::MessageTooLarge)?;
     while payload.has_remaining() {
         let chunk = payload.chunk();
+        assert!(
+            !chunk.is_empty(),
+            "Buf::chunk() returned an empty slice while remaining() > 0"
+        );
         bytes.extend_from_slice(chunk);
         let read = chunk.len();
         payload.advance(read);
