@@ -2972,11 +2972,34 @@ where
     where
         V: ViewLifetimeParametric,
     {
+        Self::try_from_owned(msg, &crate::DecodeOptions::new())
+    }
+
+    /// Encode an owned message and decode it into an `OwnedView` under custom
+    /// [`DecodeOptions`](crate::DecodeOptions).
+    ///
+    /// Mirrors `buffa::sensitive::GuardedOwnedView::from_owned` (available with
+    /// the `zeroize` feature) for callers that need explicit decode limits
+    /// (such as a raised `max_message_size` or `recursion_limit`) when
+    /// constructing an `OwnedView` from an owned message.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecodeError::MessageTooLarge`] if the message's encoded
+    /// size exceeds the 2 GiB protobuf limit or `options`'s message-size
+    /// limit, or another [`DecodeError`] if decoding under `options` fails.
+    pub fn try_from_owned(
+        msg: &V::Owned,
+        options: &crate::DecodeOptions,
+    ) -> Result<Self, DecodeError>
+    where
+        V: ViewLifetimeParametric,
+    {
         let bytes = Bytes::from(
             msg.try_encode_to_vec()
                 .map_err(|_| DecodeError::MessageTooLarge)?,
         );
-        Self::decode(bytes)
+        Self::decode_with_options(bytes, options)
     }
 
     /// Create an `OwnedView` from a buffer and a pre-decoded view.
@@ -3048,20 +3071,30 @@ where
     /// into the retained buffer (zero-copy); other borrowed fields are
     /// allocated and copied.
     ///
-    /// Infallible: every `OwnedView` constructor wire-decodes its view
+    /// Infallible for built-in representations and infallible custom
+    /// [`ProtoBytes`](crate::ProtoBytes) / [`ProtoString`](crate::ProtoString)
+    /// implementations: every `OwnedView` constructor wire-decodes its view
     /// ([`decode`](Self::decode), [`decode_with_options`](Self::decode_with_options),
-    /// [`from_owned`](Self::from_owned)) or requires wire-decode provenance
-    /// as part of its safety contract ([`from_parts`](Self::from_parts)),
-    /// and a view produced by wire decoding always converts (see
+    /// [`from_owned`](Self::from_owned), [`try_from_owned`](Self::try_from_owned))
+    /// or requires wire-decode provenance as part of its safety contract
+    /// ([`from_parts`](Self::from_parts)), and a wire-decoded view with
+    /// infallible field conversions always converts (see
     /// [`MessageView::to_owned_message`]).
     ///
     /// # Panics
     ///
-    /// Panics if `V`'s [`MessageView`] implementation violates the
-    /// wire-decode ⇒ convert contract. Generated view types cannot trigger
-    /// this; only a buggy hand-written impl (or a
-    /// [`from_parts`](Self::from_parts) view that breaches its safety
-    /// contract) can.
+    /// Panics if `V`'s [`MessageView`] conversion returns `Err` — for example,
+    /// a buggy hand-written impl, a [`from_parts`](Self::from_parts) view that
+    /// breaches its safety contract, or a view whose owned conversion invokes
+    /// a fallible custom
+    /// [`ProtoBytes::from_wire`](crate::ProtoBytes::from_wire) /
+    /// [`ProtoString::from_wire`](crate::ProtoString::from_wire) that rejects
+    /// wire bytes. For guarded views or views with fallible custom conversions,
+    /// use `buffa::sensitive::GuardedOwnedView::to_owned_message` or call
+    /// `buffa::MessageView::to_owned_from_source(owned.reborrow(), Some(owned.bytes()))`
+    /// (which requires [`MessageView`] in scope and preserves zero-copy
+    /// [`Bytes::slice_ref`] slicing on `bytes::Bytes` fields) to handle errors
+    /// fallibly.
     #[must_use]
     pub fn to_owned_message(&self) -> V::Owned {
         V::reborrow(&self.view)
