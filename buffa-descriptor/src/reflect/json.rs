@@ -33,7 +33,7 @@ use alloc::vec::Vec;
 
 use serde::de::{self, DeserializeSeed, IntoDeserializer, MapAccess, SeqAccess, Visitor};
 use serde::ser::{SerializeMap, SerializeSeq};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserializer, Serialize, Serializer};
 
 use super::dynamic::default_scalar_value;
 use super::{DynamicMessage, MapKey, MapValue, ReflectMessage, ReflectMessageMut, Value};
@@ -42,7 +42,7 @@ use crate::{
     ScalarType, SingularKind,
 };
 use buffa::editions::EnumType;
-use buffa::json_helpers;
+use buffa::json_helpers::{self, EnumJsonErrorReason, JsonValueError};
 use buffa::RECURSION_LIMIT;
 
 // ── Serialize ───────────────────────────────────────────────────────────────
@@ -767,12 +767,23 @@ impl<'de> DeserializeSeed<'de> for NestedSeed<'_> {
         if let Some(wkt) = WktKind::from_full_name(&md.full_name) {
             return wkt.deserialize_message(self.pool, self.msg_idx, d, self.flags, self.budget);
         }
-        d.deserialize_map(MessageVisitor {
+        // `deserialize_any` so a non-object reaches the visitor, whose
+        // rejections name the JSON kind but not the value.
+        let typed_map = !d.is_human_readable()
+            || md
+                .field_by_name(buffa::json_helpers::SERDE_JSON_NUMBER_KEY)
+                .is_some();
+        let visitor = MessageVisitor {
             pool: self.pool,
             msg_idx: self.msg_idx,
             flags: self.flags,
             budget: self.budget,
-        })
+        };
+        if typed_map {
+            d.deserialize_map(visitor)
+        } else {
+            d.deserialize_any(visitor)
+        }
     }
 }
 
@@ -794,6 +805,16 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
         )
     }
 
+    buffa::json_helpers::reject_other_json_kinds!(bool, i64, u64, i128, u128, f64, str, bytes);
+
+    // Absent documents are distinct from JSON null. Preserve the previous
+    // typed entry point's empty-container behavior without accepting null.
+    fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
+        Ok(DynamicMessage::new(self.pool, self.msg_idx))
+    }
+    fn visit_enum<A: serde::de::EnumAccess<'de>>(self, tagged: A) -> Result<Self::Value, A::Error> {
+        buffa::json_helpers::deserialize_tagged(self, tagged)
+    }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         let mut msg = DynamicMessage::new(Arc::clone(&self.pool), self.msg_idx);
         // Per the proto3 JSON spec, supplying more than one member of the
@@ -808,7 +829,7 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
         // proto-name/json-name casing variants (`foo_bar` then `fooBar`),
         // which resolve to the same descriptor.
         let mut seen_fields: Vec<u32> = Vec::new();
-        while let Some(key) = map.next_key::<String>()? {
+        while let Some(key) = map.next_key_seed(buffa::json_helpers::StringKeySeed)? {
             // The proto3 JSON spec says parsers must accept both the camelCase
             // json_name and the original proto field name. `field_by_name`
             // indexes both. A `"[pkg.ext]"` key names an extension of this
@@ -834,6 +855,12 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
                 md.field_by_name(&key)
             };
             let Some(fd) = fd else {
+                if key == buffa::json_helpers::SERDE_JSON_NUMBER_KEY {
+                    return Err(de::Error::invalid_type(
+                        de::Unexpected::Other("number"),
+                        &self,
+                    ));
+                }
                 // Unknown field — error per the spec, unless the caller
                 // opted into lenient parsing. Note that this `continue`
                 // bypasses the duplicate-key check below: a payload with
@@ -951,21 +978,35 @@ impl<'de> DeserializeSeed<'de> for FieldSeed<'_> {
                 budget: self.budget,
             }
             .deserialize(d),
-            FieldKind::List(sk) => d.deserialize_any(ListVisitor {
-                pool: self.pool,
-                kind: sk,
-                enum_type: self.enum_type,
-                flags: self.flags,
-                budget: self.budget,
-            }),
-            FieldKind::Map { key, value } => d.deserialize_any(MapFieldVisitor {
-                pool: self.pool,
-                key,
-                value,
-                enum_type: self.enum_type,
-                flags: self.flags,
-                budget: self.budget,
-            }),
+            FieldKind::List(sk) => {
+                let visitor = ListVisitor {
+                    pool: self.pool,
+                    kind: sk,
+                    enum_type: self.enum_type,
+                    flags: self.flags,
+                    budget: self.budget,
+                };
+                if d.is_human_readable() {
+                    d.deserialize_any(visitor)
+                } else {
+                    d.deserialize_seq(visitor)
+                }
+            }
+            FieldKind::Map { key, value } => {
+                let visitor = MapFieldVisitor {
+                    pool: self.pool,
+                    key,
+                    value,
+                    enum_type: self.enum_type,
+                    flags: self.flags,
+                    budget: self.budget,
+                };
+                if d.is_human_readable() {
+                    d.deserialize_any(visitor)
+                } else {
+                    d.deserialize_map(visitor)
+                }
+            }
         }
     }
 }
@@ -1031,6 +1072,7 @@ fn deserialize_optional_scalar<'de, D: Deserializer<'de>>(
         fn visit_some<D2: Deserializer<'de>>(self, d: D2) -> Result<Self::Value, D2::Error> {
             deserialize_scalar(self.0, d).map(Some)
         }
+        buffa::json_helpers::reject_other_json_kinds!(bool, i64, u64, i128, u128, f64, str, bytes);
     }
     d.deserialize_option(Opt(sc))
 }
@@ -1067,6 +1109,8 @@ impl<'de> Visitor<'de> for NestedMessageVisitor<'_> {
         .deserialize(d)
         .map(|m| Some(Value::Message(m)))
     }
+
+    buffa::json_helpers::reject_other_json_kinds!(bool, i64, u64, i128, u128, f64, str, bytes);
 }
 
 fn deserialize_scalar<'de, D: Deserializer<'de>>(sc: ScalarType, d: D) -> Result<Value, D::Error> {
@@ -1081,7 +1125,7 @@ fn deserialize_scalar<'de, D: Deserializer<'de>>(sc: ScalarType, d: D) -> Result
         fn visit_bool<E: de::Error>(self, v: bool) -> Result<Self::Value, E> {
             match self.0 {
                 ScalarType::Bool => Ok(Value::Bool(v)),
-                _ => Err(de::Error::invalid_type(de::Unexpected::Bool(v), &self)),
+                _ => Err(E::invalid_type(de::Unexpected::Other("boolean"), &self)),
             }
         }
 
@@ -1105,6 +1149,15 @@ fn deserialize_scalar<'de, D: Deserializer<'de>>(sc: ScalarType, d: D) -> Result
             // `null` for a scalar means "unset" — handled at the caller.
             Err(de::Error::invalid_type(de::Unexpected::Unit, &self))
         }
+
+        fn visit_enum<A: serde::de::EnumAccess<'de>>(
+            self,
+            tagged: A,
+        ) -> Result<Self::Value, A::Error> {
+            buffa::json_helpers::deserialize_tagged(self, tagged)
+        }
+
+        buffa::json_helpers::reject_other_json_kinds!(i128, u128, bytes);
     }
     d.deserialize_any(ScalarVisitor(sc))
 }
@@ -1171,8 +1224,8 @@ fn scalar_from_f64<E: de::Error>(sc: ScalarType, v: f64) -> Result<Value, E> {
         }
         ScalarType::Bool | ScalarType::String | ScalarType::Bytes => {
             return Err(E::invalid_type(
-                de::Unexpected::Float(v),
-                &"a JSON value for this field",
+                de::Unexpected::Other("floating-point number"),
+                &"a JSON value for this protobuf field",
             ));
         }
     })
@@ -1216,6 +1269,7 @@ fn deserialize_enum<'de, D: Deserializer<'de>>(
         pool: &'a Arc<DescriptorPool>,
         eidx: EnumIndex,
         enum_type: Option<EnumType>,
+        reject_null: bool,
     }
     impl<'de> Visitor<'de> for EnumVisitor<'_> {
         type Value = Option<Value>;
@@ -1226,28 +1280,49 @@ fn deserialize_enum<'de, D: Deserializer<'de>>(
             let ed = self.pool.enumeration(self.eidx);
             ed.value_by_name(v)
                 .map(|ev| Some(Value::EnumNumber(ev.number)))
-                .ok_or_else(|| {
-                    de::Error::invalid_value(de::Unexpected::Str(v), &"a known enum variant name")
-                })
+                .ok_or_else(|| E::custom(EnumJsonErrorReason::UnknownName))
         }
         fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
-            let n = i32::try_from(v).map_err(de::Error::custom)?;
+            let n = i32::try_from(v).map_err(|_| E::custom(EnumJsonErrorReason::OutOfRange))?;
             // Closed enums reject unknown values; open enums accept any i32.
             let ed = self.pool.enumeration(self.eidx);
             if self.enum_type.unwrap_or(ed.enum_type) == EnumType::Closed && ed.value(n).is_none() {
-                return Err(de::Error::custom("unknown closed enum value"));
+                return Err(E::custom(EnumJsonErrorReason::UnknownNumber));
             }
             Ok(Some(Value::EnumNumber(n)))
         }
         fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
-            self.visit_i64(i64::try_from(v).map_err(de::Error::custom)?)
+            self.visit_i64(
+                i64::try_from(v).map_err(|_| E::custom(EnumJsonErrorReason::OutOfRange))?,
+            )
+        }
+        // Formats that deliver 128-bit integers (YAML, for one) take the
+        // 64-bit path; serde's defaults would echo the number.
+        fn visit_i128<E: de::Error>(self, v: i128) -> Result<Self::Value, E> {
+            self.visit_i64(
+                i64::try_from(v).map_err(|_| E::custom(EnumJsonErrorReason::OutOfRange))?,
+            )
+        }
+        fn visit_u128<E: de::Error>(self, v: u128) -> Result<Self::Value, E> {
+            self.visit_u64(
+                u64::try_from(v).map_err(|_| E::custom(EnumJsonErrorReason::OutOfRange))?,
+            )
+        }
+        fn visit_f64<E: de::Error>(self, _: f64) -> Result<Self::Value, E> {
+            Err(E::custom(EnumJsonErrorReason::InvalidType))
+        }
+        fn visit_bool<E: de::Error>(self, _: bool) -> Result<Self::Value, E> {
+            Err(E::custom(EnumJsonErrorReason::InvalidType))
         }
         fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
-            // null for an enum: NullValue gets `None` from a unit; other
-            // enums treat null as unset.
+            // null for an enum: NullValue gets `Some(0)` from a unit; other
+            // enums treat untagged null as unset, while tagged `!Tag null`
+            // is rejected.
             let ed = self.pool.enumeration(self.eidx);
             if ed.full_name == "google.protobuf.NullValue" {
                 Ok(Some(Value::EnumNumber(0)))
+            } else if self.reject_null {
+                Err(E::invalid_type(de::Unexpected::Unit, &self))
             } else {
                 Ok(None)
             }
@@ -1258,13 +1333,67 @@ fn deserialize_enum<'de, D: Deserializer<'de>>(
         fn visit_some<D2: Deserializer<'de>>(self, d: D2) -> Result<Self::Value, D2::Error> {
             d.deserialize_any(self)
         }
+        fn visit_enum<A: serde::de::EnumAccess<'de>>(
+            self,
+            tagged: A,
+        ) -> Result<Self::Value, A::Error> {
+            buffa::json_helpers::deserialize_tagged(
+                EnumVisitor {
+                    reject_null: true,
+                    ..self
+                },
+                tagged,
+            )
+        }
     }
     // deserialize_option lets us distinguish null from absent.
     d.deserialize_option(EnumVisitor {
         pool,
         eidx,
         enum_type,
+        reject_null: false,
     })
+}
+
+// Wrong-shaped scalar values must not bypass redaction at a collection boundary.
+macro_rules! reject_container_scalar_values {
+    ($reason:ident) => {
+        fn visit_str<Err: serde::de::Error>(self, _: &str) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                buffa::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+        fn visit_i64<Err: serde::de::Error>(self, _: i64) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                buffa::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+        fn visit_u64<Err: serde::de::Error>(self, _: u64) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                buffa::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+        fn visit_i128<Err: serde::de::Error>(self, _: i128) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                buffa::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+        fn visit_u128<Err: serde::de::Error>(self, _: u128) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                buffa::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+        fn visit_f64<Err: serde::de::Error>(self, _: f64) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                buffa::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+        fn visit_bool<Err: serde::de::Error>(self, _: bool) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                buffa::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+    };
 }
 
 struct ListVisitor<'a> {
@@ -1280,9 +1409,17 @@ impl<'de> Visitor<'de> for ListVisitor<'_> {
     fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         write!(f, "a JSON array or null")
     }
+    fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
+        Ok(Some(Value::List(Vec::new())))
+    }
+    fn visit_enum<A: serde::de::EnumAccess<'de>>(self, tagged: A) -> Result<Self::Value, A::Error> {
+        buffa::json_helpers::deserialize_tagged(self, tagged)
+    }
     fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
         Ok(None)
     }
+    reject_container_scalar_values!(InvalidListType);
+    buffa::json_helpers::reject_other_json_kinds!(bytes);
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
         let mut out = Vec::new();
         while let Some(v) = seq.next_element_seed(SingularSeed {
@@ -1318,14 +1455,22 @@ impl<'de> Visitor<'de> for MapFieldVisitor<'_> {
     fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         write!(f, "a JSON object or null")
     }
+    fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
+        Ok(Some(Value::Map(MapValue::from_entries(Vec::new()))))
+    }
+    fn visit_enum<A: serde::de::EnumAccess<'de>>(self, tagged: A) -> Result<Self::Value, A::Error> {
+        buffa::json_helpers::deserialize_tagged(self, tagged)
+    }
     fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
         Ok(None)
     }
+    reject_container_scalar_values!(InvalidMapType);
+    buffa::json_helpers::reject_other_json_kinds!(bytes);
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         // Collect into a Vec then sort+dedup once at the end, rather than
         // sorted-insert per entry (which is `O(n)` per insert into a `Vec`).
         let mut out: Vec<(MapKey, Value)> = Vec::new();
-        while let Some(key) = map.next_key::<String>()? {
+        while let Some(key) = map.next_key_seed(buffa::json_helpers::StringKeySeed)? {
             let k = parse_map_key(self.key, &key).map_err(de::Error::custom)?;
             let v = map.next_value_seed(SingularSeed {
                 pool: self.pool,

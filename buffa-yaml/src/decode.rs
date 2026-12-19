@@ -19,7 +19,7 @@ pub fn from_str<M>(s: &str) -> Result<M, Error>
 where
     M: Message + serde::de::DeserializeOwned,
 {
-    serde_norway::from_str(s).map_err(Error::from_carrier)
+    serde_norway::from_str(s).map_err(Error::from_decode_carrier)
 }
 
 /// Deserialize a protobuf message from a UTF-8 YAML byte slice.
@@ -32,7 +32,7 @@ pub fn from_slice<M>(b: &[u8]) -> Result<M, Error>
 where
     M: Message + serde::de::DeserializeOwned,
 {
-    serde_norway::from_slice(b).map_err(Error::from_carrier)
+    serde_norway::from_slice(b).map_err(Error::from_decode_carrier)
 }
 
 /// Deserialize a protobuf message from a YAML byte stream.
@@ -50,5 +50,5 @@ where
 {
     let capture = IoErrorCapture::default();
     serde_norway::from_reader(CapturedIo::new(r, capture.clone()))
-        .map_err(|inner| Error::from_carrier_with_io_error_kind(inner, capture.error_kind()))
+        .map_err(|inner| Error::from_decode_carrier_with_io_error_kind(inner, capture.error_kind()))
 }

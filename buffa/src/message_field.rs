@@ -674,7 +674,13 @@ impl<'de, T: Default + serde::Deserialize<'de>, P: ProtoBox<T>> serde::Deseriali
     for MessageField<T, P>
 {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Option::<T>::deserialize(d).map(|opt| match opt {
+        serde::de::DeserializeSeed::deserialize(
+            crate::json_helpers::NullableDeserializeSeed(
+                crate::json_helpers::DefaultDeserializeSeed::<T>::new(),
+            ),
+            d,
+        )
+        .map(|opt| match opt {
             Some(v) => Self::some(v),
             None => Self::none(),
         })
