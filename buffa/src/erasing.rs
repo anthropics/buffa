@@ -77,17 +77,33 @@ mod guarded {
     }
     impl<T> Drop for Erasing<T> {
         fn drop(&mut self) {
-            if self.initialized {
-                // SAFETY: initialized means the value was not transferred. Cleanup
-                // runs before its destructor, including on a parse error.
-                unsafe {
-                    (self.erase)(self.value.assume_init_mut());
-                    self.value.assume_init_drop();
+            struct WipeOnDrop<'a, T>(&'a mut MaybeUninit<T>);
+            impl<T> Drop for WipeOnDrop<'_, T> {
+                fn drop(&mut self) {
+                    // Erase vacated inline scalar bytes as well as any inactive
+                    // payload. MaybeUninit permits zero bytes even for types
+                    // with invalid zero values.
+                    zeroize::Zeroize::zeroize(self.0);
                 }
             }
-            // Erase vacated inline scalar bytes as well as any inactive payload.
-            // MaybeUninit permits zero bytes even for types with invalid zero values.
-            zeroize::Zeroize::zeroize(&mut self.value);
+            struct DropInit<'a, T>(&'a mut MaybeUninit<T>);
+            impl<T> Drop for DropInit<'_, T> {
+                fn drop(&mut self) {
+                    // SAFETY: constructed only when `self.initialized` was true.
+                    unsafe { self.0.assume_init_drop() };
+                }
+            }
+            let wipe = WipeOnDrop(&mut self.value);
+            if self.initialized {
+                self.initialized = false;
+                let drop_init = DropInit(wipe.0);
+                // SAFETY: `initialized` means the value was not transferred.
+                // `DropInit` guarantees `assume_init_drop` runs even if
+                // `self.erase` panics, and `WipeOnDrop` guarantees the slot is
+                // zeroized even if either `erase` or `Drop` panics.
+                unsafe { (self.erase)(drop_init.0.assume_init_mut()) };
+                drop(drop_init);
+            }
         }
     }
 }
