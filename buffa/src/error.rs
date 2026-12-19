@@ -145,4 +145,10 @@ pub enum EncodeError {
         /// The caller-supplied budget that was exceeded.
         max_bytes: u32,
     },
+
+    /// A group-encoded extension payload could not be converted into valid
+    /// group wire records (for example, it exceeded the protobuf recursion
+    /// depth limit).
+    #[error("invalid group extension payload: {0}")]
+    InvalidGroup(#[source] DecodeError),
 }

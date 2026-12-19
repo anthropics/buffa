@@ -285,11 +285,22 @@ pub trait ExtensionCodec {
     ///
     /// # Panics
     ///
-    /// Panics if `try_encode` fails — i.e. a message-typed value's encoded
-    /// size exceeds the 2 GiB protobuf limit.
+    /// Panics if `try_encode` fails — e.g. a message-typed value's encoded
+    /// size exceeds the 2 GiB protobuf limit or a group extension payload
+    /// fails group re-encoding (such as exceeding `RECURSION_LIMIT`).
+    #[track_caller]
     fn encode(number: u32, value: Self::Value, fields: &mut UnknownFields) {
-        Self::try_encode(number, value, fields)
-            .unwrap_or_else(|_| crate::message::encode_size_overflow())
+        Self::try_encode(number, value, fields).unwrap_or_else(|e| panic_on_encode_error(e))
+    }
+}
+
+#[track_caller]
+#[cold]
+#[inline(never)]
+fn panic_on_encode_error(err: EncodeError) -> ! {
+    match err {
+        EncodeError::MessageTooLarge => crate::message::encode_size_overflow(),
+        other => panic!("{other}"),
     }
 }
 
@@ -383,7 +394,7 @@ pub trait ExtensionSet {
     #[track_caller]
     fn set_extension<C: ExtensionCodec>(&mut self, ext: &Extension<C>, value: C::Value) {
         self.try_set_extension(ext, value)
-            .unwrap_or_else(|_| crate::message::encode_size_overflow())
+            .unwrap_or_else(|e| panic_on_encode_error(e))
     }
 
     /// Write an extension value, replacing any prior occurrences —
@@ -944,6 +955,28 @@ pub mod codecs {
     /// the merge and returns `None`.
     pub struct MessageCodec<M>(PhantomData<fn() -> M>);
 
+    impl<M: Message + Default> MessageCodec<M> {
+        #[cfg(feature = "text")]
+        pub(crate) fn decode_with_recursion_limit(
+            number: u32,
+            fields: &UnknownFields,
+            recursion_limit: u32,
+        ) -> Option<M> {
+            let mut msg: Option<M> = None;
+            let (limit, elem) = extension_decode_cells();
+            let ctx = crate::DecodeContext::new(recursion_limit, &limit).with_element_memory(&elem);
+            for f in fields.iter().filter(|f| f.number == number) {
+                if let UnknownFieldData::LengthDelimited(bytes) = &f.data {
+                    let m = msg.get_or_insert_with(M::default);
+                    if m.merge(&mut &bytes[..], ctx).is_err() {
+                        return None;
+                    }
+                }
+            }
+            msg
+        }
+    }
+
     impl<M: Message + Default> ExtensionCodec for MessageCodec<M> {
         type Value = M;
         type Output = Option<M>;
@@ -1021,6 +1054,30 @@ pub mod codecs {
     /// `None`.
     pub struct GroupCodec<M>(PhantomData<fn() -> M>);
 
+    impl<M: Message + Default> GroupCodec<M> {
+        #[cfg(feature = "text")]
+        pub(crate) fn decode_with_recursion_limit(
+            number: u32,
+            fields: &UnknownFields,
+            recursion_limit: u32,
+        ) -> Option<M> {
+            let mut msg: Option<M> = None;
+            let (limit, elem) = extension_decode_cells();
+            let ctx = crate::DecodeContext::new(recursion_limit, &limit).with_element_memory(&elem);
+            for f in fields.iter().filter(|f| f.number == number) {
+                if let UnknownFieldData::Group(inner) = &f.data {
+                    let m = msg.get_or_insert_with(M::default);
+                    let mut buf = Vec::with_capacity(inner.encoded_len());
+                    inner.write_to(&mut buf);
+                    if m.merge(&mut &buf[..], ctx).is_err() {
+                        return None;
+                    }
+                }
+            }
+            msg
+        }
+    }
+
     impl<M: Message + Default> ExtensionCodec for GroupCodec<M> {
         type Value = M;
         type Output = Option<M>;
@@ -1047,10 +1104,8 @@ pub mod codecs {
             fields: &mut UnknownFields,
         ) -> Result<(), crate::EncodeError> {
             let bytes = value.try_encode_to_vec()?;
-            // We just encoded `value` — re-decoding its bytes cannot fail
-            // unless there's a bug in the Message encoder itself.
-            let inner = UnknownFields::decode_from_slice(&bytes)
-                .expect("BUG: re-decoding freshly-encoded message bytes failed");
+            let inner = UnknownFields::decode_from_slice_unbounded(&bytes)
+                .map_err(crate::EncodeError::InvalidGroup)?;
             fields.push(UnknownField {
                 number,
                 data: UnknownFieldData::Group(inner),
@@ -1088,9 +1143,8 @@ pub mod codecs {
         fn decode_packed(_bytes: &[u8], _out: &mut Vec<M>) {}
         fn try_encode_one(value: &M) -> Result<UnknownFieldData, crate::EncodeError> {
             let bytes = value.try_encode_to_vec()?;
-            // We just encoded `value` — re-decoding cannot fail.
-            let inner = UnknownFields::decode_from_slice(&bytes)
-                .expect("BUG: re-decoding freshly-encoded message bytes failed");
+            let inner = UnknownFields::decode_from_slice_unbounded(&bytes)
+                .map_err(crate::EncodeError::InvalidGroup)?;
             Ok(UnknownFieldData::Group(inner))
         }
     }
@@ -1235,6 +1289,17 @@ pub mod codecs {
     /// [`MessageCodec`] and [`GroupCodec`] spend the whole budget when an
     /// element exceeds it, so a smaller element after it cannot be returned
     /// in its place.
+    #[cfg(feature = "text")]
+    pub(crate) fn decode_repeated_with_recursion_limit<C: SingularCodec>(
+        number: u32,
+        fields: &UnknownFields,
+        recursion_limit: u32,
+    ) -> Vec<C::Value> {
+        let (limit, elem) = extension_decode_cells();
+        let ctx = crate::DecodeContext::new(recursion_limit, &limit).with_element_memory(&elem);
+        decode_repeated_with_context::<C>(number, fields, ctx)
+    }
+
     pub(super) fn decode_repeated_with_context<C: SingularCodec>(
         number: u32,
         fields: &UnknownFields,
@@ -2785,5 +2850,86 @@ mod tests {
         let mut c = Carrier::default();
         c.unknown.push(fixed32(1, 0)); // wrong wire type
         assert_eq!(c.extension(&E), None);
+    }
+
+    #[test]
+    fn group_codec_rejects_excessive_nesting_with_invalid_group() {
+        const E: Extension<GroupCodec<TestMsg>> = Extension::new(1, CARRIER);
+        let build_nested = |levels: u32| {
+            let mut inner = UnknownFields::new();
+            for _ in 0..levels {
+                let mut next = UnknownFields::new();
+                next.push(UnknownField {
+                    number: 99,
+                    data: UnknownFieldData::Group(inner),
+                });
+                inner = next;
+            }
+            TestMsg {
+                a: 0,
+                b: 0,
+                unknown: inner,
+            }
+        };
+
+        // `RECURSION_LIMIT - 1` inner group levels (total `RECURSION_LIMIT`
+        // including the enclosing extension group) must succeed and decode back.
+        let mut max_ok = build_nested(crate::RECURSION_LIMIT - 1);
+        max_ok.a = 7;
+        let mut ok_carrier = Carrier::default();
+        ok_carrier
+            .try_set_extension(&E, max_ok)
+            .expect("RECURSION_LIMIT - 1 inner group levels must succeed");
+        let mut wire = Vec::new();
+        ok_carrier.unknown.write_to(&mut wire);
+        let mut decoded_carrier = Carrier::default();
+        let mut slice: &[u8] = &wire;
+        let limit = core::cell::Cell::new(crate::DEFAULT_UNKNOWN_FIELD_LIMIT);
+        let ctx = crate::DecodeContext::new(crate::RECURSION_LIMIT, &limit);
+        while !slice.is_empty() {
+            let tag = crate::encoding::Tag::decode(&mut slice).unwrap();
+            let field = crate::encoding::decode_unknown_field(tag, &mut slice, ctx)
+                .expect("encoded max-depth group extension must decode back");
+            decoded_carrier.unknown.push(field);
+        }
+        assert_eq!(decoded_carrier.unknown, ok_carrier.unknown);
+        assert_eq!(decoded_carrier.extension(&E).map(|m| m.a), Some(7));
+
+        // Exactly `RECURSION_LIMIT` inner group levels must be rejected.
+        let deep_msg = build_nested(crate::RECURSION_LIMIT);
+        let mut carrier = Carrier::default();
+        let err = carrier
+            .try_set_extension(&E, deep_msg.clone())
+            .expect_err("RECURSION_LIMIT inner group levels must be rejected");
+        assert_eq!(
+            err,
+            crate::EncodeError::InvalidGroup(crate::DecodeError::RecursionLimitExceeded)
+        );
+        assert!(carrier.unknown.is_empty());
+
+        const REP: Extension<Repeated<GroupCodec<TestMsg>>> = Extension::new(2, CARRIER);
+        let rep_err = carrier
+            .try_set_extension(&REP, vec![deep_msg.clone()])
+            .expect_err("repeated over-deep group must be rejected");
+        assert_eq!(
+            rep_err,
+            crate::EncodeError::InvalidGroup(crate::DecodeError::RecursionLimitExceeded)
+        );
+
+        #[cfg(feature = "std")]
+        {
+            let panic_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                let mut c = Carrier::default();
+                c.set_extension(&E, deep_msg);
+            }));
+            let payload = panic_res.expect_err("set_extension must panic on over-deep group");
+            let msg = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| payload.downcast_ref::<&str>().copied())
+                .unwrap_or("");
+            assert!(msg.contains("invalid group extension payload"), "{msg}");
+            assert!(!msg.contains("2 GiB"), "{msg}");
+        }
     }
 }

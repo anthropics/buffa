@@ -662,16 +662,20 @@ pub fn any_encode_text<M>(bytes: &[u8], enc: &mut crate::text::TextEncoder<'_>) 
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
-    // If the stored bytes don't decode (corrupt Any), emit an empty `{}` —
-    // best effort in the fmt::Result error model. Round-trip won't be perfect
-    // but the output is still syntactically valid textproto.
-    //
-    // Deliberately not a `debug_assert!`. `Any.value` is a raw `bytes` field
-    // that decode never validates, so undecodable content is an ordinary
-    // property of untrusted input, not an invariant this library maintains;
-    // asserting on it makes a single malformed byte a panic wherever debug
-    // assertions are on.
-    let m = M::decode_from_slice(bytes).unwrap_or_default();
+    // If the payload exceeds the remaining text-encoder nesting budget, signal
+    // `TextEncoder::try_write_any_expanded` to skip emitting `[type_url]` so
+    // `Any::encode_text` falls back losslessly to `type_url`/`value`.
+    let m = match crate::DecodeOptions::new()
+        .with_recursion_limit(enc.remaining_decode_depth())
+        .decode_from_slice::<M>(bytes)
+    {
+        Ok(m) => m,
+        Err(crate::DecodeError::RecursionLimitExceeded) => {
+            enc.mark_any_expansion_aborted();
+            return Ok(());
+        }
+        Err(_) => M::default(),
+    };
     enc.write_map_entry(|enc| m.encode_text(enc))
 }
 
@@ -750,9 +754,12 @@ pub fn repeated_message_encode_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
-    use crate::extension::codecs::{MessageCodec, Repeated};
-    use crate::extension::ExtensionCodec;
-    enc.write_repeated_extension(&Repeated::<MessageCodec<M>>::decode(n, f))
+    use crate::extension::codecs::{decode_repeated_with_recursion_limit, MessageCodec};
+    enc.write_repeated_extension(&decode_repeated_with_recursion_limit::<MessageCodec<M>>(
+        n,
+        f,
+        enc.remaining_decode_depth(),
+    ))
 }
 
 /// Textproto encode for a repeated group extension. Writes the same text as
@@ -778,9 +785,12 @@ pub fn repeated_group_encode_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
-    use crate::extension::codecs::{GroupCodec, Repeated};
-    use crate::extension::ExtensionCodec;
-    enc.write_repeated_extension(&Repeated::<GroupCodec<M>>::decode(n, f))
+    use crate::extension::codecs::{decode_repeated_with_recursion_limit, GroupCodec};
+    enc.write_repeated_extension(&decode_repeated_with_recursion_limit::<GroupCodec<M>>(
+        n,
+        f,
+        enc.remaining_decode_depth(),
+    ))
 }
 
 /// Textproto merge for a repeated message extension. Accepts a message list
@@ -848,8 +858,8 @@ where
     M: crate::Message + crate::text::TextFormat + Default,
 {
     use crate::extension::codecs::MessageCodec;
-    use crate::extension::ExtensionCodec;
-    let m = MessageCodec::<M>::decode(n, f).unwrap_or_default();
+    let m = MessageCodec::<M>::decode_with_recursion_limit(n, f, enc.remaining_decode_depth())
+        .unwrap_or_default();
     enc.write_map_entry(|enc| m.encode_text(enc))
 }
 
@@ -863,6 +873,7 @@ pub fn message_merge_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
+    dec.charge_element::<crate::unknown_fields::UnknownField>()?;
     Ok(alloc::vec![message_record::<M>(dec, n)?])
 }
 
@@ -901,8 +912,8 @@ where
     M: crate::Message + crate::text::TextFormat + Default,
 {
     use crate::extension::codecs::GroupCodec;
-    use crate::extension::ExtensionCodec;
-    let m = GroupCodec::<M>::decode(n, f).unwrap_or_default();
+    let m = GroupCodec::<M>::decode_with_recursion_limit(n, f, enc.remaining_decode_depth())
+        .unwrap_or_default();
     enc.write_map_entry(|enc| m.encode_text(enc))
 }
 
@@ -923,6 +934,7 @@ pub fn group_merge_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
+    dec.charge_element::<crate::unknown_fields::UnknownField>()?;
     Ok(alloc::vec![group_record::<M>(dec, n)?])
 }
 
