@@ -120,13 +120,15 @@ impl Error {
         inner: serde_norway::Error,
         io_error_kind: Option<std::io::ErrorKind>,
     ) -> Self {
-        // Drop the raw `serde_norway::Error` eagerly on non-I/O decode failures
-        // so untrusted map keys or scalar values are not retained on the heap.
-        let carrier = if io_error_kind.is_none() {
-            let location = inner.location().map(|loc| Location {
-                line: loc.line(),
-                column: loc.column(),
-            });
+        // Drop the raw `serde_norway::Error` eagerly on decode failures that
+        // have no I/O error OR carry a YAML source location (meaning the YAML
+        // parser/deserializer formatted a YAML error that may echo untrusted
+        // scalar or key text even if a reader error occurred concurrently).
+        let location = inner.location().map(|loc| Location {
+            line: loc.line(),
+            column: loc.column(),
+        });
+        let carrier = if io_error_kind.is_none() || location.is_some() {
             drop(inner);
             Carrier::Redacted(location)
         } else {

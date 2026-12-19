@@ -297,11 +297,9 @@ impl<'de> serde::de::DeserializeSeed<'de> for StringKeySeed {
                 bool, i64, u64, i128, u128, f64, bytes, unit, seq, map
             );
         }
-        if d.is_human_readable() {
-            d.deserialize_any(V)
-        } else {
-            d.deserialize_string(V)
-        }
+        map_key::deserialize_with_redacted_key_error(d, |kd| {
+            serde::Deserializer::deserialize_string(kd, V)
+        })
     }
 }
 
@@ -378,11 +376,9 @@ impl<'de, K: core::str::FromStr> serde::de::DeserializeSeed<'de> for FromStrKeyS
                 bool, i64, u64, i128, u128, f64, bytes, unit, seq, map
             );
         }
-        if d.is_human_readable() {
-            d.deserialize_any(V::<K>(core::marker::PhantomData))
-        } else {
-            d.deserialize_str(V::<K>(core::marker::PhantomData))
-        }
+        map_key::deserialize_with_redacted_key_error(d, |kd| {
+            serde::Deserializer::deserialize_str(kd, V::<K>(core::marker::PhantomData))
+        })
     }
 }
 

@@ -12,7 +12,7 @@ use serde::de::{
 /// Errors raised by a key representation differ from errors raised while
 /// reading its source. Never format consumer-provided conversion context.
 #[derive(Debug, thiserror::Error)]
-enum KeyErrorReason<E> {
+pub(super) enum KeyErrorReason<E> {
     #[error(transparent)]
     Source(E),
     #[error("{0}")]
@@ -41,16 +41,28 @@ impl<K> KeySeed<K> {
 impl<'de, K: Deserialize<'de>> DeserializeSeed<'de> for KeySeed<K> {
     type Value = K;
     fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<K, D::Error> {
-        let expected_error = Cell::new(false);
-        K::deserialize(KeyDeserializer {
-            inner: d,
-            expected_error: &expected_error,
-        })
-        .map_err(KeyErrorReason::into_source)
+        deserialize_with_redacted_key_error(d, |kd| K::deserialize(kd))
     }
 }
 
-struct KeyDeserializer<'a, D> {
+/// Drive a key deserializer callback while replacing wrong-type / conversion
+/// errors (including direct `invalid_type` rejections from non-forwarding
+/// deserializers) with [`JsonValueError::MapKey`], while preserving source I/O
+/// and syntax errors.
+pub(super) fn deserialize_with_redacted_key_error<'de, D, T, F>(d: D, f: F) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    F: FnOnce(KeyDeserializer<'_, D>) -> Result<T, KeyErrorReason<D::Error>>,
+{
+    let expected_error = Cell::new(false);
+    f(KeyDeserializer {
+        inner: d,
+        expected_error: &expected_error,
+    })
+    .map_err(KeyErrorReason::into_source)
+}
+
+pub(super) struct KeyDeserializer<'a, D> {
     inner: D,
     expected_error: &'a Cell<bool>,
 }
@@ -243,7 +255,13 @@ impl<'de, 'a, A: EnumAccess<'de>> EnumAccess<'de> for KeyEnumAccess<'a, A> {
                     },
                 )
             })
-            .map_err(KeyErrorReason::Source)
+            .map_err(|error| {
+                if self.expected_error.get() {
+                    KeyErrorReason::Invalid(super::JsonValueError::MapKey)
+                } else {
+                    KeyErrorReason::Source(error)
+                }
+            })
     }
 }
 impl<'de, A: VariantAccess<'de>> VariantAccess<'de> for KeyVariantAccess<'_, A> {
@@ -262,7 +280,7 @@ impl<'de, A: VariantAccess<'de>> VariantAccess<'de> for KeyVariantAccess<'_, A> 
                 inner: seed,
                 expected_error: self.expected_error,
             })
-            .map_err(KeyErrorReason::Source)
+            .map_err(|_| KeyErrorReason::Invalid(super::JsonValueError::MapKey))
     }
     fn tuple_variant<V: Visitor<'de>>(
         self,
@@ -277,7 +295,7 @@ impl<'de, A: VariantAccess<'de>> VariantAccess<'de> for KeyVariantAccess<'_, A> 
                     expected_error: self.expected_error,
                 },
             )
-            .map_err(KeyErrorReason::Source)
+            .map_err(|_| KeyErrorReason::Invalid(super::JsonValueError::MapKey))
     }
     fn struct_variant<V: Visitor<'de>>(
         self,
@@ -292,7 +310,7 @@ impl<'de, A: VariantAccess<'de>> VariantAccess<'de> for KeyVariantAccess<'_, A> 
                     expected_error: self.expected_error,
                 },
             )
-            .map_err(KeyErrorReason::Source)
+            .map_err(|_| KeyErrorReason::Invalid(super::JsonValueError::MapKey))
     }
 }
 

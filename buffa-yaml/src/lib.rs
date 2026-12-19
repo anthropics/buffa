@@ -373,6 +373,73 @@ mod tests {
         let view_yaml = to_string_view(&view).expect("to_string_view");
         let decoded_from_view: WithMaps = from_str(&view_yaml).expect("from_str view");
         assert_eq!(decoded_from_view, msg);
+
+        // Unquoted YAML integer and boolean map keys must be accepted.
+        let unquoted_yaml = "\
+byId:
+  1: one
+  -42: neg
+byI64:
+  -9223372036854775808: min
+byU64:
+  0: zero
+  18446744073709551615: max
+byBool:
+  true: yes_val
+  false: no_val
+";
+        let decoded_unquoted: WithMaps =
+            from_str(unquoted_yaml).expect("unquoted YAML int/bool map keys must decode");
+        assert_eq!(
+            decoded_unquoted.by_id.get(&1).map(String::as_str),
+            Some("one")
+        );
+        assert_eq!(
+            decoded_unquoted.by_id.get(&-42).map(String::as_str),
+            Some("neg")
+        );
+        assert_eq!(
+            decoded_unquoted.by_i64.get(&i64::MIN).map(String::as_str),
+            Some("min")
+        );
+        assert_eq!(
+            decoded_unquoted.by_u64.get(&u64::MAX).map(String::as_str),
+            Some("max")
+        );
+        assert_eq!(
+            decoded_unquoted.by_bool.get(&true).map(String::as_str),
+            Some("yes_val")
+        );
+        assert_eq!(
+            decoded_unquoted.by_bool.get(&false).map(String::as_str),
+            Some("no_val")
+        );
+
+        // Unquoted integer/boolean keys in Struct and unknown keys in WithOneof.
+        let st: buffa_types::google::protobuf::Struct =
+            from_str("{1: a, true: b}").expect("unquoted scalar keys in Struct must decode");
+        assert_eq!(st.fields.len(), 2);
+        assert!(st.fields.contains_key("1"));
+        assert!(st.fields.contains_key("true"));
+
+        use buffa_test::json_types::{__buffa::oneof::with_oneof::Value as OneofValue, WithOneof};
+        let oneof_msg: WithOneof = from_str("text: hello\n404: ignored\ntrue: also_ignored\n")
+            .expect("unknown unquoted YAML scalar keys in message with oneof must decode");
+        assert_eq!(oneof_msg.value, Some(OneofValue::Text("hello".into())));
+
+        // Invalid unquoted keys and non-forwarding DOM keys still redact values.
+        let bad_yaml = "byId:\n  9876543210000: secret_val\n";
+        let err = from_str::<WithMaps>(bad_yaml).expect_err("overflow int32 key must fail");
+        assert!(!err.to_string().contains("9876543210000"), "{err}");
+        assert!(std::error::Error::source(&err).is_none());
+
+        use serde::de::DeserializeSeed as _;
+        let secret_key = serde_norway::Value::Number(serde_norway::Number::from(987_654_321_u64));
+        let err_dom = buffa::json_helpers::StringKeySeed
+            .deserialize(secret_key)
+            .expect_err("Value::Number must be rejected by StringKeySeed")
+            .to_string();
+        assert!(!err_dom.contains("987654321"), "{err_dom}");
     }
 
     // ── from_slice / to_writer ────────────────────────────────────────────────
