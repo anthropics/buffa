@@ -1150,6 +1150,13 @@ fn deserialize_scalar<'de, D: Deserializer<'de>>(sc: ScalarType, d: D) -> Result
             Err(de::Error::invalid_type(de::Unexpected::Unit, &self))
         }
 
+        fn visit_enum<A: serde::de::EnumAccess<'de>>(
+            self,
+            tagged: A,
+        ) -> Result<Self::Value, A::Error> {
+            buffa::json_helpers::deserialize_tagged(self, tagged)
+        }
+
         buffa::json_helpers::reject_other_json_kinds!(i128, u128, bytes);
     }
     d.deserialize_any(ScalarVisitor(sc))
@@ -1262,6 +1269,7 @@ fn deserialize_enum<'de, D: Deserializer<'de>>(
         pool: &'a Arc<DescriptorPool>,
         eidx: EnumIndex,
         enum_type: Option<EnumType>,
+        reject_null: bool,
     }
     impl<'de> Visitor<'de> for EnumVisitor<'_> {
         type Value = Option<Value>;
@@ -1307,11 +1315,14 @@ fn deserialize_enum<'de, D: Deserializer<'de>>(
             Err(E::custom(EnumJsonErrorReason::InvalidType))
         }
         fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
-            // null for an enum: NullValue gets `None` from a unit; other
-            // enums treat null as unset.
+            // null for an enum: NullValue gets `Some(0)` from a unit; other
+            // enums treat untagged null as unset, while tagged `!Tag null`
+            // is rejected.
             let ed = self.pool.enumeration(self.eidx);
             if ed.full_name == "google.protobuf.NullValue" {
                 Ok(Some(Value::EnumNumber(0)))
+            } else if self.reject_null {
+                Err(E::invalid_type(de::Unexpected::Unit, &self))
             } else {
                 Ok(None)
             }
@@ -1322,12 +1333,25 @@ fn deserialize_enum<'de, D: Deserializer<'de>>(
         fn visit_some<D2: Deserializer<'de>>(self, d: D2) -> Result<Self::Value, D2::Error> {
             d.deserialize_any(self)
         }
+        fn visit_enum<A: serde::de::EnumAccess<'de>>(
+            self,
+            tagged: A,
+        ) -> Result<Self::Value, A::Error> {
+            buffa::json_helpers::deserialize_tagged(
+                EnumVisitor {
+                    reject_null: true,
+                    ..self
+                },
+                tagged,
+            )
+        }
     }
     // deserialize_option lets us distinguish null from absent.
     d.deserialize_option(EnumVisitor {
         pool,
         eidx,
         enum_type,
+        reject_null: false,
     })
 }
 

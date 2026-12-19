@@ -220,6 +220,133 @@ impl<'de> Deserialize<'de> for BufferedObject {
     }
 }
 
+/// Deserializes a JSON object as [`object`] does, additionally rejecting
+/// duplicate `"@type"` keys and `serde_json`'s synthetic
+/// `$serde_json::private::Number` token.
+#[doc(hidden)]
+pub fn object_unique<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Map<String, Value>, D::Error> {
+    let visitor = UniqueObjectVisitor;
+    if deserializer.is_human_readable() {
+        deserializer.deserialize_any(visitor)
+    } else {
+        deserializer.deserialize_map(visitor)
+    }
+}
+
+/// Deserializes a JSON object as [`charged_object`] does, additionally
+/// rejecting duplicate `"@type"` keys and `serde_json`'s synthetic
+/// `$serde_json::private::Number` token.
+#[doc(hidden)]
+pub fn charged_object_unique<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    remaining: &Cell<usize>,
+    per_member: usize,
+    per_element: usize,
+    limit_msg: &'static str,
+) -> Result<Map<String, Value>, D::Error> {
+    let visitor = ChargingUniqueObjectVisitor(Budget {
+        remaining,
+        per_member,
+        per_element,
+        limit_msg,
+    });
+    if deserializer.is_human_readable() {
+        deserializer.deserialize_any(visitor)
+    } else {
+        deserializer.deserialize_map(visitor)
+    }
+}
+
+fn read_unique_object<'de, A: MapAccess<'de>>(mut map: A) -> Result<Map<String, Value>, A::Error> {
+    let mut out = Map::new();
+    while let Some(key) = map.next_key_seed(super::StringKeySeed)? {
+        if key == super::SERDE_JSON_NUMBER_KEY {
+            return Err(Error::invalid_type(
+                serde::de::Unexpected::Other("number"),
+                &"a map",
+            ));
+        }
+        if key == "@type" && out.contains_key("@type") {
+            return Err(Error::custom("duplicate key in JSON object"));
+        }
+        let BufferedValue(value) = map.next_value()?;
+        out.insert(key, value);
+    }
+    Ok(out)
+}
+
+struct UniqueObjectVisitor;
+
+impl<'de> Visitor<'de> for UniqueObjectVisitor {
+    type Value = Map<String, Value>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a map")
+    }
+
+    fn visit_none<E>(self) -> Result<Self::Value, E> {
+        Ok(Map::new())
+    }
+
+    fn visit_enum<A: serde::de::EnumAccess<'de>>(self, tagged: A) -> Result<Self::Value, A::Error> {
+        super::deserialize_tagged(self, tagged)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        read_unique_object(map)
+    }
+
+    crate::__buffa_reject_other_json_kinds!(bool, i64, u64, i128, u128, f64, str, bytes, unit, seq);
+}
+
+fn read_charging_unique_object<'de, A: MapAccess<'de>>(
+    mut map: A,
+    budget: Budget<'_>,
+) -> Result<Map<String, Value>, A::Error> {
+    let mut out = Map::new();
+    while let Some(key) = map.next_key_seed(super::StringKeySeed)? {
+        if key == super::SERDE_JSON_NUMBER_KEY {
+            return Err(Error::invalid_type(
+                serde::de::Unexpected::Other("number"),
+                &"a map",
+            ));
+        }
+        if key == "@type" && out.contains_key("@type") {
+            return Err(Error::custom("duplicate key in JSON object"));
+        }
+        let value = map.next_value_seed(ChargingValue(budget))?;
+        budget.charge(budget.per_member)?;
+        out.insert(key, value);
+    }
+    Ok(out)
+}
+
+struct ChargingUniqueObjectVisitor<'a>(Budget<'a>);
+
+impl<'de> Visitor<'de> for ChargingUniqueObjectVisitor<'_> {
+    type Value = Map<String, Value>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a map")
+    }
+
+    fn visit_none<E>(self) -> Result<Self::Value, E> {
+        Ok(Map::new())
+    }
+
+    fn visit_enum<A: serde::de::EnumAccess<'de>>(self, tagged: A) -> Result<Self::Value, A::Error> {
+        super::deserialize_tagged(self, tagged)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        read_charging_unique_object(map, self.0)
+    }
+
+    crate::__buffa_reject_other_json_kinds!(bool, i64, u64, i128, u128, f64, str, bytes, unit, seq);
+}
+
 fn read_object<'de, A: MapAccess<'de>>(mut map: A) -> Result<Map<String, Value>, A::Error> {
     let mut out = Map::new();
     while let Some(key) = map.next_key_seed(super::StringKeySeed)? {

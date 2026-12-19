@@ -235,14 +235,14 @@ pub fn deserialize_extension_key(
     // error regardless — those are contract violations, not mere misses.
     let Some(entry) = extension_registry().and_then(|r| r.by_name(name)) else {
         if crate::json::strict_extension_keys() {
-            return Some(Err(format!("extension `{name}` not in registry")));
+            return Some(Err(String::from("extension not in registry")));
         }
         return None;
     };
     if entry.extendee != extendee {
         return Some(Err(format!(
-            "extension `{name}` extends `{}`, not `{extendee}`",
-            entry.extendee
+            "extension `{}` extends `{}`, not `{extendee}`",
+            entry.full_name, entry.extendee
         )));
     }
     Some((entry.from_json)(value, entry.number))
@@ -268,6 +268,18 @@ pub fn deserialize_extensions<'de, D: serde::Deserializer<'de>>(
         fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
             f.write_str("extension map")
         }
+        fn visit_none<E>(self) -> Result<UnknownFields, E> {
+            Ok(UnknownFields::new())
+        }
+        fn visit_enum<A: serde::de::EnumAccess<'de>>(
+            self,
+            tagged: A,
+        ) -> Result<UnknownFields, A::Error> {
+            crate::json_helpers::deserialize_tagged(self, tagged)
+        }
+        crate::__buffa_reject_other_json_kinds!(
+            bool, i64, u64, i128, u128, f64, str, bytes, unit, seq
+        );
         fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<UnknownFields, M::Error> {
             let mut out = UnknownFields::new();
             while let Some(key) = map.next_key_seed(crate::json_helpers::StringKeySeed)? {
@@ -287,7 +299,11 @@ pub fn deserialize_extensions<'de, D: serde::Deserializer<'de>>(
             Ok(out)
         }
     }
-    deserializer.deserialize_map(V { extendee })
+    if deserializer.is_human_readable() {
+        deserializer.deserialize_any(V { extendee })
+    } else {
+        deserializer.deserialize_map(V { extendee })
+    }
 }
 
 // ── Per-type JSON converters (codegen points entry.to_json / from_json here)

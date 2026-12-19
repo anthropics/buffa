@@ -600,14 +600,19 @@ impl<'de> serde::Deserialize<'de> for Value {
             fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
                 Ok(Value::from(v))
             }
-            fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Value, E> {
+                if !v.is_finite() {
+                    return Err(E::custom(
+                        "Value.number_value must be finite; NaN and Infinity are not valid JSON numbers",
+                    ));
+                }
                 Ok(Value::from(v))
             }
-            fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
-                Ok(Value::from(v as f64))
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Value, E> {
+                self.visit_f64(v as f64)
             }
-            fn visit_u64<E>(self, v: u64) -> Result<Value, E> {
-                Ok(Value::from(v as f64))
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Value, E> {
+                self.visit_f64(v as f64)
             }
             fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Value, E> {
                 Ok(Value::from(v))
@@ -625,6 +630,12 @@ impl<'de> serde::Deserialize<'de> for Value {
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
                 let mut st = Struct::default();
                 while let Some(k) = map.next_key_seed(buffa::json_helpers::StringKeySeed)? {
+                    if k == buffa::json_helpers::SERDE_JSON_NUMBER_KEY {
+                        return Err(serde::de::Error::invalid_type(
+                            serde::de::Unexpected::Other("number"),
+                            &self,
+                        ));
+                    }
                     let v = map.next_value::<Value>()?;
                     st.fields.insert(k, v);
                 }
@@ -684,6 +695,12 @@ impl<'de> serde::Deserialize<'de> for Struct {
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Struct, A::Error> {
                 let mut st = Struct::default();
                 while let Some(k) = map.next_key_seed(buffa::json_helpers::StringKeySeed)? {
+                    if k == buffa::json_helpers::SERDE_JSON_NUMBER_KEY {
+                        return Err(serde::de::Error::invalid_type(
+                            serde::de::Unexpected::Other("number"),
+                            &self,
+                        ));
+                    }
                     let v = map.next_value::<Value>()?;
                     st.fields.insert(k, v);
                 }

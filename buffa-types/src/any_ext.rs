@@ -450,7 +450,12 @@ impl serde::Serialize for Any {
         use serde::ser::SerializeMap;
 
         if self.type_url.is_empty() {
-            return s.serialize_map(Some(0))?.end();
+            if self.value.is_empty() {
+                return s.serialize_map(Some(0))?.end();
+            }
+            return Err(serde::ser::Error::custom(
+                buffa::json_helpers::JsonValueError::AnyEmptyType,
+            ));
         }
 
         let lookup = buffa::any_registry::with_any_registry(|reg| {
@@ -522,11 +527,9 @@ impl<'de> serde::Deserialize<'de> for Any {
         use buffa::json_helpers::JsonValueError;
         use serde::de::Error as _;
 
-        // Buffer the entire object so @type can appear at any position.
-        // `BufferedObject`, never `serde_json::Map`'s own `Deserialize`:
-        // see `buffa::json_helpers::buffered`.
-        let buffa::json_helpers::buffered::BufferedObject(mut obj) =
-            serde::Deserialize::deserialize(d)?;
+        // Buffer the entire object so @type can appear at any position,
+        // rejecting duplicate "@type" keys without echoing key names.
+        let mut obj = buffa::json_helpers::buffered::object_unique(d)?;
 
         let type_url = match obj.remove("@type") {
             Some(serde_json::Value::String(s)) => s,

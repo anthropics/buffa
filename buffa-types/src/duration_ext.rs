@@ -114,21 +114,8 @@ impl From<core::time::Duration> for Duration {
 // targets.
 
 #[cfg(feature = "json")]
-fn duration_to_string(secs: i64, nanos: i32) -> alloc::string::String {
-    // The serde `Serialize` impl validates `(seconds, nanos)` with
-    // `is_valid_duration` before calling this; `expect` documents the invariant.
-    buffa::json_helpers::wkt::fmt_duration(secs, nanos)
-        .expect("Duration validated before formatting")
-}
-
-#[cfg(feature = "json")]
 fn parse_duration_string(s: &str) -> Option<(i64, i32)> {
     buffa::json_helpers::wkt::parse_duration(s).ok()
-}
-
-#[cfg(feature = "json")]
-fn is_valid_duration(secs: i64, nanos: i32) -> bool {
-    buffa::json_helpers::wkt::validate_duration(secs, nanos).is_ok()
 }
 
 // ── serde impls ──────────────────────────────────────────────────────────────
@@ -142,14 +129,9 @@ impl serde::Serialize for Duration {
     /// Returns a serialization error if the duration is outside the proto
     /// spec range of ±315,576,000,000 seconds, or if nanos is invalid.
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        use alloc::format;
-        if !is_valid_duration(self.seconds, self.nanos) {
-            return Err(serde::ser::Error::custom(format!(
-                "invalid Duration: seconds={}, nanos={} is out of range",
-                self.seconds, self.nanos
-            )));
-        }
-        s.serialize_str(&duration_to_string(self.seconds, self.nanos))
+        let formatted = buffa::json_helpers::wkt::fmt_duration(self.seconds, self.nanos)
+            .map_err(serde::ser::Error::custom)?;
+        s.serialize_str(&formatted)
     }
 }
 

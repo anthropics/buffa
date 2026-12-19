@@ -4,10 +4,15 @@
 /// [`Location`] (line and column) of the failure in the YAML input, so callers
 /// can render diagnostics without depending on `serde_norway` directly.
 ///
-/// The message is the carrier's message, and
-/// [`source`](std::error::Error::source) is the carrier's source. The carrier
-/// is never a link in the chain itself, so a reporter that walks the chain
-/// prints each message once.
+/// For reader/writer I/O failures and serialization errors, the message is the
+/// carrier's message, and [`source`](std::error::Error::source) is the
+/// carrier's source (the carrier itself is never a link in the chain).
+///
+/// For YAML parse and deserialization failures (where `io_error_kind` is
+/// `None`), both [`Display`](std::fmt::Display) and [`Debug`](std::fmt::Debug)
+/// emit a fixed diagnostic with the [`Location`] (when available) instead of
+/// forwarding the carrier's raw message, because `serde_norway` prepends
+/// untrusted map keys and echoes scalar values on built-in YAML tags.
 ///
 /// `source` is `None` for malformed YAML, for a value that does not fit its
 /// field, and for an I/O error from the operating system. The carrier reports
@@ -19,27 +24,70 @@
 /// [`std::io::ErrorKind`], available through [`io_error_kind`](Self::io_error_kind).
 /// When a writer returns `Ok(0)` for a non-empty buffer, `io_error_kind`
 /// returns [`WriteZero`](std::io::ErrorKind::WriteZero).
-#[derive(Debug, thiserror::Error)]
+#[derive(thiserror::Error)]
 #[error(transparent)]
 pub struct Error {
     inner: InnerError,
 }
 
-#[derive(Debug)]
+impl std::fmt::Debug for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&self.inner, f)
+    }
+}
+
 struct InnerError {
     carrier: serde_norway::Error,
     io_error_kind: Option<std::io::ErrorKind>,
+    is_decode: bool,
+}
+
+impl InnerError {
+    fn redacts_carrier(&self) -> bool {
+        self.is_decode && self.io_error_kind.is_none()
+    }
+}
+
+impl std::fmt::Debug for InnerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let location = self.carrier.location().map(|loc| Location {
+            line: loc.line(),
+            column: loc.column(),
+        });
+        f.debug_struct("Error")
+            .field("message", &format_args!("{self}"))
+            .field("location", &location)
+            .field("io_error_kind", &self.io_error_kind)
+            .finish()
+    }
 }
 
 impl std::fmt::Display for InnerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Display::fmt(&self.carrier, f)
+        if self.redacts_carrier() {
+            if let Some(loc) = self.carrier.location() {
+                write!(
+                    f,
+                    "YAML deserialization failed at line {} column {}",
+                    loc.line(),
+                    loc.column()
+                )
+            } else {
+                f.write_str("YAML deserialization failed")
+            }
+        } else {
+            std::fmt::Display::fmt(&self.carrier, f)
+        }
     }
 }
 
 impl std::error::Error for InnerError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.carrier.source()
+        if self.redacts_carrier() {
+            None
+        } else {
+            self.carrier.source()
+        }
     }
 }
 
@@ -67,11 +115,11 @@ impl Error {
         self.inner.io_error_kind
     }
 
-    pub(crate) fn from_carrier(inner: serde_norway::Error) -> Self {
-        Self::from_carrier_with_io_error_kind(inner, None)
+    pub(crate) fn from_decode_carrier(inner: serde_norway::Error) -> Self {
+        Self::from_decode_carrier_with_io_error_kind(inner, None)
     }
 
-    pub(crate) fn from_carrier_with_io_error_kind(
+    pub(crate) fn from_decode_carrier_with_io_error_kind(
         inner: serde_norway::Error,
         io_error_kind: Option<std::io::ErrorKind>,
     ) -> Self {
@@ -79,6 +127,24 @@ impl Error {
             inner: InnerError {
                 carrier: inner,
                 io_error_kind,
+                is_decode: true,
+            },
+        }
+    }
+
+    pub(crate) fn from_encode_carrier(inner: serde_norway::Error) -> Self {
+        Self::from_encode_carrier_with_io_error_kind(inner, None)
+    }
+
+    pub(crate) fn from_encode_carrier_with_io_error_kind(
+        inner: serde_norway::Error,
+        io_error_kind: Option<std::io::ErrorKind>,
+    ) -> Self {
+        Self {
+            inner: InnerError {
+                carrier: inner,
+                io_error_kind,
+                is_decode: false,
             },
         }
     }

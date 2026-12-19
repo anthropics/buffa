@@ -249,7 +249,9 @@ impl<'de, 'a, A: EnumAccess<'de>> EnumAccess<'de> for KeyEnumAccess<'a, A> {
 impl<'de, A: VariantAccess<'de>> VariantAccess<'de> for KeyVariantAccess<'_, A> {
     type Error = KeyErrorReason<A::Error>;
     fn unit_variant(self) -> Result<(), Self::Error> {
-        self.inner.unit_variant().map_err(KeyErrorReason::Source)
+        self.inner
+            .unit_variant()
+            .map_err(|_| KeyErrorReason::Invalid(super::JsonValueError::MapKey))
     }
     fn newtype_variant_seed<S: DeserializeSeed<'de>>(
         self,

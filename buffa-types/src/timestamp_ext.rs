@@ -217,16 +217,14 @@ fn from_pre_epoch_duration(dur: std::time::Duration) -> Timestamp {
 // adapters that preserve the `Option`-returning private API the test suite
 // targets.
 
-#[cfg(feature = "json")]
-use buffa::json_helpers::wkt::{MAX_TIMESTAMP_SECS, MIN_TIMESTAMP_SECS};
-// The civil-calendar helpers are exercised directly by the test module.
+// The civil-calendar and bounds helpers are exercised directly by the test module.
 #[cfg(all(test, feature = "json"))]
-use buffa::json_helpers::wkt::{date_to_days, days_to_date};
+use buffa::json_helpers::wkt::{
+    date_to_days, days_to_date, MAX_TIMESTAMP_SECS, MIN_TIMESTAMP_SECS,
+};
 
-#[cfg(feature = "json")]
+#[cfg(all(test, feature = "json"))]
 fn timestamp_to_rfc3339(secs: i64, nanos: i32) -> alloc::string::String {
-    // The serde `Serialize` impl validates `seconds` and `nanos` bounds
-    // before calling this; `expect` documents the invariant.
     buffa::json_helpers::wkt::fmt_timestamp(secs, nanos)
         .expect("Timestamp validated before formatting")
 }
@@ -247,20 +245,9 @@ impl serde::Serialize for Timestamp {
     /// Returns a serialization error if `nanos` is outside `[0, 999_999_999]`
     /// or if `seconds` is outside the proto spec range (years 0001–9999).
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        use alloc::format;
-        if !(0..=NANOS_MAX).contains(&self.nanos) {
-            return Err(serde::ser::Error::custom(format!(
-                "invalid Timestamp: nanos {} is outside [0, {NANOS_MAX}]",
-                self.nanos
-            )));
-        }
-        if !(MIN_TIMESTAMP_SECS..=MAX_TIMESTAMP_SECS).contains(&self.seconds) {
-            return Err(serde::ser::Error::custom(format!(
-                "invalid Timestamp: seconds {} is outside [{}, {}]",
-                self.seconds, MIN_TIMESTAMP_SECS, MAX_TIMESTAMP_SECS
-            )));
-        }
-        s.serialize_str(&timestamp_to_rfc3339(self.seconds, self.nanos))
+        let formatted = buffa::json_helpers::wkt::fmt_timestamp(self.seconds, self.nanos)
+            .map_err(serde::ser::Error::custom)?;
+        s.serialize_str(&formatted)
     }
 }
 

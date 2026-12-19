@@ -657,4 +657,32 @@ mod tests {
         let err = to_writer(FailingIo, &msg).expect_err("should fail");
         assert_forwards_io_source(&err);
     }
+
+    #[test]
+    fn decode_errors_redact_yaml_keys_and_builtin_tag_values() {
+        use buffa_test::json_types::{Scalar, WithMap};
+        let tag_err = from_str::<Scalar>("boolVal: !!bool sk_live_SECRET_TAG\n")
+            .expect_err("invalid !!bool scalar must fail");
+        assert!(
+            !tag_err.to_string().contains("sk_live_SECRET_TAG"),
+            "{tag_err}"
+        );
+        assert!(
+            !format!("{tag_err:?}").contains("sk_live_SECRET_TAG"),
+            "{tag_err:?}"
+        );
+        assert!(tag_err.location().is_some());
+
+        let map_err = from_str::<WithMap>("counts:\n  secret_map_key_99: [not_an_int]\n")
+            .expect_err("invalid map value must fail");
+        assert!(
+            !map_err.to_string().contains("secret_map_key_99"),
+            "{map_err}"
+        );
+        assert!(
+            !format!("{map_err:?}").contains("secret_map_key_99"),
+            "{map_err:?}"
+        );
+        assert!(map_err.location().is_some());
+    }
 }

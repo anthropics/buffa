@@ -372,6 +372,11 @@ fn deserialize_json_value<'de, D: Deserializer<'de>>(
             Ok(m)
         }
         fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
+            if !v.is_finite() {
+                return Err(E::custom(
+                    "google.protobuf.Value.number_value cannot represent NaN or Infinity in JSON",
+                ));
+            }
             let mut m = DynamicMessage::new(self.pool, self.midx);
             m.set_by_number(2, Value::F64(v));
             Ok(m)
@@ -385,6 +390,11 @@ fn deserialize_json_value<'de, D: Deserializer<'de>>(
         fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
             let mut m = DynamicMessage::new(self.pool, self.midx);
             m.set_by_number(3, Value::String(v.to_owned()));
+            Ok(m)
+        }
+        fn visit_string<E: de::Error>(self, v: String) -> Result<Self::Value, E> {
+            let mut m = DynamicMessage::new(self.pool, self.midx);
+            m.set_by_number(3, Value::String(v));
             Ok(m)
         }
         buffa::json_helpers::reject_other_json_kinds!(i128, u128, bytes);
@@ -457,6 +467,12 @@ impl<'de> Visitor<'de> for StructVisitor<'_> {
             .ok_or_else(|| de::Error::custom("Value not in pool"))?;
         let mut fields: Vec<(MapKey, Value)> = Vec::new();
         while let Some(key) = map.next_key_seed(buffa::json_helpers::StringKeySeed)? {
+            if key == buffa::json_helpers::SERDE_JSON_NUMBER_KEY {
+                return Err(de::Error::invalid_type(
+                    de::Unexpected::Other("number"),
+                    &self,
+                ));
+            }
             // The Value seed deliberately doesn't carry the parse flags:
             // `google.protobuf.Value` is a closed schema (null/bool/number/
             // string/Struct/ListValue) that cannot recurse into a
@@ -640,7 +656,7 @@ fn deserialize_any<'de, D: Deserializer<'de>>(
     use buffa::json_helpers::buffered;
     use serde::de::Error as _;
     let before_buffer = budget.get();
-    let mut obj = buffered::charged_object(
+    let mut obj = buffered::charged_object_unique(
         d,
         budget,
         core::mem::size_of::<MapKey>() + core::mem::size_of::<Value>(),
@@ -655,7 +671,14 @@ fn deserialize_any<'de, D: Deserializer<'de>>(
     let Some(serde_json::Value::String(type_url)) = obj.remove("@type") else {
         return Err(D::Error::custom("Any object missing string \"@type\""));
     };
-    if flags.strict_any_type_urls && !type_url.contains('/') {
+    let (bare_name, type_name) = match type_url.rsplit_once('/') {
+        Some((_, type_name)) => (false, type_name),
+        None => (true, type_url.as_str()),
+    };
+    if type_name.is_empty() {
+        return Err(D::Error::custom(JsonValueError::AnyEmptyType));
+    }
+    if bare_name && flags.strict_any_type_urls {
         return Err(D::Error::custom(JsonValueError::AnyBareType));
     }
     let Some(inner_idx) = resolve_any_type(&pool, &type_url) else {
