@@ -82,7 +82,10 @@ pub const DEFAULT_UNKNOWN_FIELD_LIMIT: usize = 1_000_000;
 /// decoded reflectively may therefore need this limit raised.
 ///
 /// The textproto parser defaults to this same constant, raised through
-/// [`TextDecoder::with_element_memory_limit`](crate::text::TextDecoder::with_element_memory_limit).
+/// `buffa::text::TextDecoder::with_element_memory_limit`.
+/// Generated-message JSON/YAML deserialization defaults to it too, raised
+/// through `buffa::json::JsonParseOptions::element_memory_limit` or
+/// `DecodeOptions::decode_json_from_slice` / `decode_json_from_str`.
 /// `buffa_descriptor`'s reflective JSON parser defaults to it too, raised
 /// through `buffa_descriptor::DynamicMessageSeed::with_element_memory_limit`.
 ///
@@ -1173,12 +1176,12 @@ pub trait MessageName {
 /// Every limit here bounds the protobuf binary decoders — owned, view, and the
 /// reflective `DynamicMessage` codec.
 ///
-/// When both `json` and `std` are enabled, [`decode_json_from_slice`] and
-/// [`decode_json_from_str`] apply [`with_max_message_size`],
+/// When both `json` and `std` are enabled, `DecodeOptions::decode_json_from_slice`
+/// and `DecodeOptions::decode_json_from_str` apply [`with_max_message_size`],
 /// [`with_element_memory_limit`], and [`with_recursion_limit`] to generated
 /// protobuf JSON deserialization (installing a per-call
-/// [`JsonParseOptions`](crate::json::JsonParseOptions) scope that preserves any
-/// enclosing boolean flags such as `ignore_unknown_enum_values`).
+/// `crate::json::JsonParseOptions` scope that preserves any enclosing boolean
+/// flags such as `ignore_unknown_enum_values`).
 /// `unknown_field_limit` applies only to binary decoding (JSON drops unknown
 /// fields rather than storing them unless they are registered extensions).
 /// Note that `serde_json` also enforces its own structural recursion limit
@@ -1187,8 +1190,7 @@ pub trait MessageName {
 /// Callers invoking `serde_json::from_str` or another `Deserializer` (such as
 /// `buffa-yaml`) directly still receive per-container
 /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`] protection and [`RECURSION_LIMIT`] nesting
-/// bounds; wrap the call in
-/// [`with_json_parse_options`](crate::json::with_json_parse_options) (or
+/// bounds; wrap the call in `crate::json::with_json_parse_options` (or
 /// configure `set_global_json_parse_options` on `no_std`) to customize them or
 /// share one cumulative element-memory budget across the entire message tree.
 ///
@@ -1196,8 +1198,6 @@ pub trait MessageName {
 /// configure the element-memory limit via
 /// `buffa_descriptor::DynamicMessageSeed::with_element_memory_limit`.
 ///
-/// [`decode_json_from_slice`]: Self::decode_json_from_slice
-/// [`decode_json_from_str`]: Self::decode_json_from_str
 /// [`with_max_message_size`]: Self::with_max_message_size
 /// [`with_element_memory_limit`]: Self::with_element_memory_limit
 /// [`with_recursion_limit`]: Self::with_recursion_limit
@@ -1374,15 +1374,13 @@ impl DecodeOptions {
     /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`] for why, and for the `Vec`-doubling
     /// caveat on peak memory.
     ///
-    /// Like every option on [`DecodeOptions`], this bounds the binary decoders
-    /// only. The textproto parser applies the same default through its own
-    /// knob,
-    /// [`TextDecoder::with_element_memory_limit`](crate::text::TextDecoder::with_element_memory_limit).
-    /// The same message decoded from JSON into a generated type is not
-    /// charged against this budget, and the amplification it guards against
-    /// is very nearly as large there — `{}` is three JSON bytes for the same
-    /// element footprint. The reflective JSON parser in `buffa_descriptor`
-    /// applies the same default, changed with
+    /// Bounds the binary decoders and, when `json` and `std` are enabled,
+    /// `DecodeOptions::decode_json_from_slice` / `decode_json_from_str`.
+    /// Callers using `serde_json` or `buffa-yaml` directly can configure the
+    /// same budget via `buffa::json::JsonParseOptions::element_memory_limit`.
+    /// The textproto parser applies the same default through
+    /// `buffa::text::TextDecoder::with_element_memory_limit`,
+    /// and the reflective JSON parser in `buffa_descriptor` applies it through
     /// `buffa_descriptor::DynamicMessageSeed::with_element_memory_limit`.
     ///
     /// Default: 32 MiB ([`DEFAULT_ELEMENT_MEMORY_LIMIT`]).
@@ -1694,6 +1692,13 @@ impl DecodeOptions {
     ///
     /// Equivalent to [`decode_json_from_slice`](Self::decode_json_from_slice)
     /// on `s.as_bytes()`, using `serde_json::from_str`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`serde_json::Error`] if `s.len() > max_message_size`, if the
+    /// JSON is malformed, if nesting exceeds `recursion_limit` (or
+    /// `serde_json`'s built-in 128-level structural limit), or if materialized
+    /// container/sub-message memory exceeds `element_memory_limit`.
     #[cfg(all(feature = "json", feature = "std"))]
     pub fn decode_json_from_str<M>(&self, s: &str) -> Result<M, serde_json::Error>
     where

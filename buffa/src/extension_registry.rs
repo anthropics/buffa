@@ -269,6 +269,8 @@ pub fn deserialize_extensions<'de, D: serde::Deserializer<'de>>(
             f.write_str("extension map")
         }
         fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<UnknownFields, M::Error> {
+            let mut local_used = 0usize;
+            let rec_size = core::mem::size_of::<UnknownField>();
             let mut out = UnknownFields::new();
             while let Some(key) = map.next_key::<String>()? {
                 // Never `serde_json::Value`'s own `Deserialize`: see
@@ -277,6 +279,7 @@ pub fn deserialize_extensions<'de, D: serde::Deserializer<'de>>(
                 match deserialize_extension_key(self.extendee, &key, value) {
                     Some(Ok(records)) => {
                         for r in records {
+                            crate::json::charge_element_memory(&mut local_used, rec_size)?;
                             out.push(r);
                         }
                     }

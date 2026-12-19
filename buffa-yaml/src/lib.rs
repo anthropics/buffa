@@ -51,6 +51,15 @@
 //! deeply-aliased document can consume disproportionate memory and CPU
 //! ("billion laughs"). Bound the size of untrusted input before passing it to
 //! [`from_str`], [`from_slice`], or [`from_reader`].
+//!
+//! Because `buffa-yaml` drives buffa's generated `serde::Deserialize` impls,
+//! [`buffa::json::JsonParseOptions::element_memory_limit`] (default 32 MiB per
+//! container, or shared across the whole message tree inside
+//! [`buffa::json::with_json_parse_options`]) and
+//! [`buffa::json::JsonParseOptions::recursion_limit`] (default 100) apply
+//! directly to YAML decoding as well. Wrap untrusted parses in
+//! [`buffa::json::with_json_parse_options`] to tighten either limit or enforce
+//! a single cumulative element-memory budget across an entire message tree.
 
 mod decode;
 mod encode;

@@ -954,9 +954,24 @@ where
     <Option<T> as serde::Deserialize>::deserialize(d).map(|opt| opt.unwrap_or_default())
 }
 
+/// Like [`null_as_default`], but enters one level of the active JSON/YAML
+/// recursion limit whenever the input is non-null.
+pub fn null_as_default_nested<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + serde::Deserialize<'de>,
+{
+    serde::de::DeserializeSeed::deserialize(
+        NullableDeserializeSeed(crate::__private::NestedMessageSeed::<T>::new()),
+        d,
+    )
+    .map(Option::unwrap_or_default)
+}
+
 /// Deserialize a repeated field that uses native serde element decoding
-/// (`string`, `bool`, `Message`), treating JSON `null` as an empty collection
-/// and charging each element against the active JSON element-memory budget.
+/// (`string`, `bool`, `Message`), treating JSON `null` as an empty collection,
+/// enforcing the active JSON/YAML recursion limit, and charging each element
+/// against the active element-memory budget.
 ///
 /// Use with `#[serde(deserialize_with = "::buffa::json_helpers::repeated_null_as_default")]`.
 pub fn repeated_null_as_default<'de, T, C, D>(d: D) -> Result<C, D::Error>
@@ -981,6 +996,7 @@ where
             self,
             mut seq: A,
         ) -> Result<Self::Value, A::Error> {
+            let _depth = crate::json::enter_recursion()?;
             let mut local_used = 0usize;
             let elem_size = core::mem::size_of::<T>();
             let mut out =
@@ -992,13 +1008,32 @@ where
             Ok(out)
         }
     }
-    d.deserialize_any(V::<T>(core::marker::PhantomData))
-        .map(C::from)
+    if d.is_human_readable() {
+        d.deserialize_any(V::<T>(core::marker::PhantomData))
+            .map(C::from)
+    } else {
+        struct SeqSeed<T>(core::marker::PhantomData<T>);
+        impl<'de, T: serde::Deserialize<'de>> serde::de::DeserializeSeed<'de> for SeqSeed<T> {
+            type Value = alloc::vec::Vec<T>;
+            fn deserialize<D2: serde::Deserializer<'de>>(
+                self,
+                d: D2,
+            ) -> Result<Self::Value, D2::Error> {
+                d.deserialize_seq(V::<T>(core::marker::PhantomData))
+            }
+        }
+        serde::de::DeserializeSeed::deserialize(
+            NullableDeserializeSeed(SeqSeed::<T>(core::marker::PhantomData)),
+            d,
+        )
+        .map(|opt| C::from(opt.unwrap_or_default()))
+    }
 }
 
 /// Deserialize a map field that uses native serde key/value decoding
 /// (`map<string, string | bool | Message>`), treating JSON `null` as an empty
-/// map and charging each entry against the active JSON element-memory budget.
+/// map, enforcing the active JSON/YAML recursion limit, and charging each
+/// entry against the active element-memory budget.
 ///
 /// Use with `#[serde(deserialize_with = "::buffa::json_helpers::map_null_as_default")]`.
 pub fn map_null_as_default<'de, C, D>(d: D) -> Result<C, D::Error>
@@ -1029,6 +1064,7 @@ where
             self,
             mut map: A,
         ) -> Result<Self::Value, A::Error> {
+            let _depth = crate::json::enter_recursion()?;
             let mut local_used = 0usize;
             let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
             let mut out = C::default();
@@ -1039,7 +1075,30 @@ where
             Ok(out)
         }
     }
-    d.deserialize_any(V::<C>(core::marker::PhantomData))
+    if d.is_human_readable() {
+        d.deserialize_any(V::<C>(core::marker::PhantomData))
+    } else {
+        struct MapSeed<C>(core::marker::PhantomData<C>);
+        impl<'de, C> serde::de::DeserializeSeed<'de> for MapSeed<C>
+        where
+            C: crate::map_codec::MapStorage + Default,
+            C::Key: serde::Deserialize<'de>,
+            C::Value: serde::Deserialize<'de>,
+        {
+            type Value = C;
+            fn deserialize<D2: serde::Deserializer<'de>>(
+                self,
+                d: D2,
+            ) -> Result<Self::Value, D2::Error> {
+                d.deserialize_map(V::<C>(core::marker::PhantomData))
+            }
+        }
+        serde::de::DeserializeSeed::deserialize(
+            NullableDeserializeSeed(MapSeed::<C>(core::marker::PhantomData)),
+            d,
+        )
+        .map(Option::unwrap_or_default)
+    }
 }
 
 // ── shared helper: parse string as integer, accepting floats/exponentials ────
@@ -1674,6 +1733,7 @@ pub mod bytes_key_map {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let _depth = crate::json::enter_recursion()?;
                 let mut local_used = 0usize;
                 let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
                 let mut out = C::default();
@@ -1812,6 +1872,7 @@ pub mod string_key_map {
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
+                let _depth = crate::json::enter_recursion()?;
                 let mut local_used = 0usize;
                 let entry_size = core::mem::size_of::<(C::Key, C::Value)>();
                 let mut out = C::default();

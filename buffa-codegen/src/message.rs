@@ -1218,6 +1218,7 @@ fn generate_custom_deserialize(
             let var = quote! {
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField>
                     = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
             };
             // Both brackets, matching `deserialize_extension_key`'s own
             // `strip_prefix('[')?.strip_suffix(']')?`. A key like `"[oops"`
@@ -1240,6 +1241,10 @@ fn generate_custom_deserialize(
                     ) {
                         ::core::option::Option::Some(::core::result::Result::Ok(__recs)) => {
                             for __rec in __recs {
+                                ::buffa::__private::charge_json_element_memory(
+                                    &mut __ext_local_used,
+                                    ::core::mem::size_of::<::buffa::UnknownField>(),
+                                )?;
                                 __ext_records.push(__rec);
                             }
                         }
@@ -2614,8 +2619,18 @@ fn field_deser_modules(
     };
 
     let null_deser = if with_module.is_none() {
+        // Check `is_map` BEFORE `is_repeated` — map fields have `is_repeated == true`
+        // (they are wire-level repeated MapEntry fields).
         if info.is_map {
-            Some("::buffa::json_helpers::map_null_as_default")
+            if matches!(info.map_repr, crate::MapRepr::Custom(_)) {
+                if matches!(info.map_value_type, Some(Type::TYPE_MESSAGE)) {
+                    Some("::buffa::json_helpers::null_as_default_nested")
+                } else {
+                    Some("::buffa::json_helpers::null_as_default")
+                }
+            } else {
+                Some("::buffa::json_helpers::map_null_as_default")
+            }
         } else if info.is_repeated {
             Some("::buffa::json_helpers::repeated_null_as_default")
         } else {

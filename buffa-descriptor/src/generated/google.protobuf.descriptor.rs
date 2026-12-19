@@ -618,6 +618,7 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
                     ::buffa::alloc::vec::Vec<FileDescriptorProto>,
                 > = None;
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
                 while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
                     match key.as_str() {
                         "file" => {
@@ -650,6 +651,10 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
+                                        ::buffa::__private::charge_json_element_memory(
+                                            &mut __ext_local_used,
+                                            ::core::mem::size_of::<::buffa::UnknownField>(),
+                                        )?;
                                         __ext_records.push(__rec);
                                     }
                                 }
@@ -3245,6 +3250,7 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
                     ::core::option::Option<extension_range_options::VerificationState>,
                 > = None;
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
                 while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
                     match key.as_str() {
                         "uninterpretedOption" | "uninterpreted_option" => {
@@ -3332,6 +3338,10 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
+                                        ::buffa::__private::charge_json_element_memory(
+                                            &mut __ext_local_used,
+                                            ::core::mem::size_of::<::buffa::UnknownField>(),
+                                        )?;
                                         __ext_records.push(__rec);
                                     }
                                 }
@@ -8334,6 +8344,7 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
                     ::buffa::alloc::vec::Vec<UninterpretedOption>,
                 > = None;
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
                 while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
                     match key.as_str() {
                         "javaPackage" | "java_package" => {
@@ -8518,6 +8529,10 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
+                                        ::buffa::__private::charge_json_element_memory(
+                                            &mut __ext_local_used,
+                                            ::core::mem::size_of::<::buffa::UnknownField>(),
+                                        )?;
                                         __ext_records.push(__rec);
                                     }
                                 }
@@ -9409,6 +9424,7 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
                     ::buffa::alloc::vec::Vec<UninterpretedOption>,
                 > = None;
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
                 while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
                     match key.as_str() {
                         "messageSetWireFormat" | "message_set_wire_format" => {
@@ -9479,6 +9495,10 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
+                                        ::buffa::__private::charge_json_element_memory(
+                                            &mut __ext_local_used,
+                                            ::core::mem::size_of::<::buffa::UnknownField>(),
+                                        )?;
                                         __ext_records.push(__rec);
                                     }
                                 }
@@ -10551,6 +10571,7 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
                     ::buffa::alloc::vec::Vec<UninterpretedOption>,
                 > = None;
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
                 while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
                     match key.as_str() {
                         "ctype" => {
@@ -10731,6 +10752,10 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
+                                        ::buffa::__private::charge_json_element_memory(
+                                            &mut __ext_local_used,
+                                            ::core::mem::size_of::<::buffa::UnknownField>(),
+                                        )?;
                                         __ext_records.push(__rec);
                                     }
                                 }
@@ -12475,6 +12500,7 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
                     ::buffa::alloc::vec::Vec<UninterpretedOption>,
                 > = None;
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
                 while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
                     match key.as_str() {
                         "features" => {
@@ -12518,6 +12544,10 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
+                                        ::buffa::__private::charge_json_element_memory(
+                                            &mut __ext_local_used,
+                                            ::core::mem::size_of::<::buffa::UnknownField>(),
+                                        )?;
                                         __ext_records.push(__rec);
                                     }
                                 }
@@ -13040,6 +13070,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
                     ::buffa::alloc::vec::Vec<UninterpretedOption>,
                 > = None;
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
                 while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
                     match key.as_str() {
                         "allowAlias" | "allow_alias" => {
@@ -13099,6 +13130,10 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
+                                        ::buffa::__private::charge_json_element_memory(
+                                            &mut __ext_local_used,
+                                            ::core::mem::size_of::<::buffa::UnknownField>(),
+                                        )?;
                                         __ext_records.push(__rec);
                                     }
                                 }
@@ -13624,6 +13659,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
                     ::buffa::alloc::vec::Vec<UninterpretedOption>,
                 > = None;
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
                 while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
                     match key.as_str() {
                         "deprecated" => {
@@ -13688,6 +13724,10 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
+                                        ::buffa::__private::charge_json_element_memory(
+                                            &mut __ext_local_used,
+                                            ::core::mem::size_of::<::buffa::UnknownField>(),
+                                        )?;
                                         __ext_records.push(__rec);
                                     }
                                 }
@@ -14113,6 +14153,7 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
                     ::buffa::alloc::vec::Vec<UninterpretedOption>,
                 > = None;
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
                 while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
                     match key.as_str() {
                         "features" => {
@@ -14161,6 +14202,10 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
+                                        ::buffa::__private::charge_json_element_memory(
+                                            &mut __ext_local_used,
+                                            ::core::mem::size_of::<::buffa::UnknownField>(),
+                                        )?;
                                         __ext_records.push(__rec);
                                     }
                                 }
@@ -14643,6 +14688,7 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
                     ::buffa::alloc::vec::Vec<UninterpretedOption>,
                 > = None;
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
                 while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
                     match key.as_str() {
                         "deprecated" => {
@@ -14711,6 +14757,10 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
+                                        ::buffa::__private::charge_json_element_memory(
+                                            &mut __ext_local_used,
+                                            ::core::mem::size_of::<::buffa::UnknownField>(),
+                                        )?;
                                         __ext_records.push(__rec);
                                     }
                                 }
@@ -16318,6 +16368,7 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSet {
                     >,
                 > = None;
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
                 while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
                     match key.as_str() {
                         "fieldPresence" | "field_presence" => {
@@ -16492,6 +16543,10 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSet {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
+                                        ::buffa::__private::charge_json_element_memory(
+                                            &mut __ext_local_used,
+                                            ::core::mem::size_of::<::buffa::UnknownField>(),
+                                        )?;
                                         __ext_records.push(__rec);
                                     }
                                 }
@@ -18963,6 +19018,7 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
                     ::buffa::alloc::vec::Vec<source_code_info::Location>,
                 > = None;
                 let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
+                let mut __ext_local_used: usize = 0;
                 while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
                     match key.as_str() {
                         "location" => {
@@ -18997,6 +19053,10 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
+                                        ::buffa::__private::charge_json_element_memory(
+                                            &mut __ext_local_used,
+                                            ::core::mem::size_of::<::buffa::UnknownField>(),
+                                        )?;
                                         __ext_records.push(__rec);
                                     }
                                 }

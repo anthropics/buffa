@@ -890,34 +890,26 @@ pub(crate) fn oneof_variant_deser_arm(
         quote! { v }
     };
     let is_message_variant = matches!(field_type, Type::TYPE_MESSAGE | Type::TYPE_GROUP);
-    let recursion_guard = if is_message_variant {
-        quote! { let _buffa_depth = ::buffa::__private::enter_json_recursion()?; }
-    } else {
-        quote! {}
-    };
-    let box_charge = if is_message_variant && *is_boxed {
-        quote! {
-            {
-                let mut _buffa_local = 0usize;
-                ::buffa::__private::charge_json_element_memory(
-                    &mut _buffa_local,
-                    ::core::mem::size_of::<#variant_type>(),
-                )?;
+    let value_seed = if is_message_variant {
+        if *is_boxed {
+            let ptr_type = pointer_repr.pointer_type(variant_type)?;
+            quote! {
+                ::buffa::__private::NestedBoxedMessageSeed::<#variant_type, #ptr_type>::new()
+            }
+        } else {
+            quote! {
+                ::buffa::__private::NestedMessageSeed::<#variant_type>::new()
             }
         }
     } else {
-        quote! {}
+        quote! { ::buffa::json_helpers::DefaultDeserializeSeed::<#variant_type>::new() }
     };
     // NullValue / Value: JSON `null` IS a valid value for these types,
     // not "variant absent". Deserialize directly without NullableDeserializeSeed
     // so `null` reaches the type's own Deserialize impl.
     let (deser, set_result) = if *null_forward {
         let deser = quote! {
-            #recursion_guard
-            #box_charge
-            let v: #variant_type = map.next_value_seed(
-                ::buffa::json_helpers::DefaultDeserializeSeed::<#variant_type>::new()
-            )?;
+            let v: #variant_type = map.next_value_seed(#value_seed)?;
         };
         let set = quote! {
             if #result_var.is_some() {
@@ -933,7 +925,6 @@ pub(crate) fn oneof_variant_deser_arm(
             // type pins T to either Vec<u8> (default) or bytes::Bytes
             // (use_bytes_type). No shim needed.
             quote! {
-                #recursion_guard
                 struct _DeserSeed;
                 impl<'de> ::serde::de::DeserializeSeed<'de> for _DeserSeed {
                     type Value = #variant_type;
@@ -947,11 +938,8 @@ pub(crate) fn oneof_variant_deser_arm(
             }
         } else {
             quote! {
-                #recursion_guard
                 let v: ::core::option::Option<#variant_type> = map.next_value_seed(
-                    ::buffa::json_helpers::NullableDeserializeSeed(
-                        ::buffa::json_helpers::DefaultDeserializeSeed::<#variant_type>::new()
-                    )
+                    ::buffa::json_helpers::NullableDeserializeSeed(#value_seed)
                 )?;
             }
         };
@@ -960,7 +948,6 @@ pub(crate) fn oneof_variant_deser_arm(
                 if #result_var.is_some() {
                     return Err(::serde::de::Error::custom(#dup_err_msg));
                 }
-                #box_charge
                 #result_var = Some(#enum_ident::#variant_ident(#wrapped_v));
             }
         };

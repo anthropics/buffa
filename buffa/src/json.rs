@@ -7,9 +7,11 @@
 //!
 //! The options here are runtime ones: unknown enum *values*
 //! ([`JsonParseOptions::ignore_unknown_enum_values`]), unregistered
-//! extension keys ([`JsonParseOptions::strict_extension_keys`]) and
+//! extension keys ([`JsonParseOptions::strict_extension_keys`]),
 //! `google.protobuf.Any` `@type` values without a `/`
-//! ([`JsonParseOptions::strict_any_type_urls`]). Unknown
+//! ([`JsonParseOptions::strict_any_type_urls`]), element-memory budgets
+//! ([`JsonParseOptions::element_memory_limit`]), and nesting recursion bounds
+//! ([`JsonParseOptions::recursion_limit`]). Unknown
 //! *field names* are not governed here: generated deserializers ignore them
 //! unless the code was generated with
 //! `buffa_build::Config::deny_unknown_json_fields` (or its path-scoped
@@ -28,6 +30,10 @@
 //!
 //! The two APIs do not interact. `set_global_json_parse_options` is only
 //! compiled in `no_std` builds; `with_json_parse_options` only in `std`.
+//! In `no_std` builds, the active recursion depth counter is also a single
+//! process-wide `AtomicU32` (concurrent parses in multi-core/RTOS `no_std`
+//! environments share that counter, while `element_memory_limit` is enforced
+//! locally per container).
 //!
 //! ## `std`: scoped per-closure options
 //!
@@ -163,9 +169,8 @@ pub struct JsonParseOptions {
     /// Default: [`DEFAULT_ELEMENT_MEMORY_LIMIT`](crate::DEFAULT_ELEMENT_MEMORY_LIMIT)
     /// (32 MiB). Set to `usize::MAX` to disable the budget.
     ///
-    /// Inside [`with_json_parse_options`] (or
-    /// [`DecodeOptions::decode_json_from_slice`](crate::DecodeOptions::decode_json_from_slice)
-    /// / [`decode_json_from_str`](crate::DecodeOptions::decode_json_from_str))
+    /// Inside `with_json_parse_options` (or
+    /// `DecodeOptions::decode_json_from_slice` / `decode_json_from_str`)
     /// on `std`, every container and sub-message across the entire closure
     /// draws from one shared budget. Outside a scope (or on `no_std`), each
     /// individual container enforces this limit locally so even a bare
@@ -271,13 +276,25 @@ mod std_impl {
     use super::{JsonParseOptions, ELEMENT_MEMORY_LIMIT_EXCEEDED, RECURSION_LIMIT_EXCEEDED};
     use std::cell::Cell;
 
-    thread_local! {
-        static OPTIONS: Cell<JsonParseOptions> = const {
-            Cell::new(JsonParseOptions::DEFAULT)
+    #[derive(Clone, Copy)]
+    struct JsonThreadState {
+        options: JsonParseOptions,
+        element_budget: Option<usize>,
+        depth_remaining: Option<u32>,
+        bare_depth: u32,
+    }
+
+    impl JsonThreadState {
+        const DEFAULT: Self = Self {
+            options: JsonParseOptions::DEFAULT,
+            element_budget: None,
+            depth_remaining: None,
+            bare_depth: 0,
         };
-        static ELEMENT_BUDGET: Cell<Option<usize>> = const { Cell::new(None) };
-        static DEPTH_REMAINING: Cell<Option<u32>> = const { Cell::new(None) };
-        static BARE_DEPTH: Cell<u32> = const { Cell::new(0) };
+    }
+
+    thread_local! {
+        static STATE: Cell<JsonThreadState> = const { Cell::new(JsonThreadState::DEFAULT) };
     }
 
     /// Run a closure with the given parse options active.
@@ -299,26 +316,33 @@ mod std_impl {
     /// builds, use `set_global_json_parse_options` instead (see the module
     /// documentation for the usage contract).
     pub fn with_json_parse_options<T>(opts: &JsonParseOptions, f: impl FnOnce() -> T) -> T {
-        let prev_opts = OPTIONS.with(|c| c.replace(*opts));
-        let prev_budget = ELEMENT_BUDGET.with(|c| c.replace(Some(opts.element_memory_limit)));
-        let prev_depth = DEPTH_REMAINING.with(|c| c.replace(Some(opts.recursion_limit)));
+        let prev = STATE.with(|c| {
+            let prev = c.get();
+            c.set(JsonThreadState {
+                options: *opts,
+                element_budget: Some(opts.element_memory_limit),
+                depth_remaining: Some(opts.recursion_limit),
+                bare_depth: prev.bare_depth,
+            });
+            prev
+        });
         struct Guard {
-            opts: JsonParseOptions,
-            budget: Option<usize>,
-            depth: Option<u32>,
+            prev: JsonThreadState,
         }
         impl Drop for Guard {
             fn drop(&mut self) {
-                OPTIONS.with(|c| c.set(self.opts));
-                ELEMENT_BUDGET.with(|c| c.set(self.budget));
-                DEPTH_REMAINING.with(|c| c.set(self.depth));
+                STATE.with(|c| {
+                    let cur = c.get();
+                    c.set(JsonThreadState {
+                        options: self.prev.options,
+                        element_budget: self.prev.element_budget,
+                        depth_remaining: self.prev.depth_remaining,
+                        bare_depth: cur.bare_depth,
+                    });
+                });
             }
         }
-        let _guard = Guard {
-            opts: prev_opts,
-            budget: prev_budget,
-            depth: prev_depth,
-        };
+        let _guard = Guard { prev };
         f()
     }
 
@@ -329,42 +353,44 @@ mod std_impl {
         recursion_limit: u32,
         f: impl FnOnce() -> T,
     ) -> T {
-        let mut opts = OPTIONS.with(Cell::get);
+        let mut opts = STATE.with(|c| c.get().options);
         opts.element_memory_limit = element_memory_limit;
         opts.recursion_limit = recursion_limit;
         with_json_parse_options(&opts, f)
     }
 
     pub(crate) fn ignore_unknown_enum_values() -> bool {
-        OPTIONS.with(|c| c.get().ignore_unknown_enum_values)
+        STATE.with(|c| c.get().options.ignore_unknown_enum_values)
     }
 
     pub(crate) fn strict_extension_keys() -> bool {
-        OPTIONS.with(|c| c.get().strict_extension_keys)
+        STATE.with(|c| c.get().options.strict_extension_keys)
     }
 
     pub(crate) fn strict_any_type_urls() -> bool {
-        OPTIONS.with(|c| c.get().strict_any_type_urls)
+        STATE.with(|c| c.get().options.strict_any_type_urls)
     }
 
     pub(crate) fn charge_element_memory<E: serde::de::Error>(
         local_used: &mut usize,
         bytes: usize,
     ) -> Result<(), E> {
-        ELEMENT_BUDGET.with(|budget| {
-            if let Some(remaining) = budget.get() {
+        STATE.with(|cell| {
+            let mut state = cell.get();
+            if let Some(remaining) = state.element_budget {
                 if remaining == usize::MAX {
                     return Ok(());
                 }
                 match remaining.checked_sub(bytes) {
                     Some(next) => {
-                        budget.set(Some(next));
+                        state.element_budget = Some(next);
+                        cell.set(state);
                         Ok(())
                     }
                     None => Err(E::custom(ELEMENT_MEMORY_LIMIT_EXCEEDED)),
                 }
             } else {
-                let limit = OPTIONS.with(|c| c.get().element_memory_limit);
+                let limit = state.options.element_memory_limit;
                 if limit == usize::MAX {
                     return Ok(());
                 }
@@ -380,29 +406,35 @@ mod std_impl {
     }
 
     pub(crate) fn budget_snapshot() -> Option<usize> {
-        ELEMENT_BUDGET.with(Cell::get)
+        STATE.with(|c| c.get().element_budget)
     }
 
     pub(crate) fn refund_element_memory(bytes: usize) {
         if bytes == 0 {
             return;
         }
-        ELEMENT_BUDGET.with(|budget| {
-            if let Some(remaining) = budget.get() {
+        STATE.with(|cell| {
+            let mut state = cell.get();
+            if let Some(remaining) = state.element_budget {
                 if remaining != usize::MAX {
-                    let limit = OPTIONS.with(|c| c.get().element_memory_limit);
-                    budget.set(Some(remaining.saturating_add(bytes).min(limit)));
+                    let limit = state.options.element_memory_limit;
+                    state.element_budget = Some(remaining.saturating_add(bytes).min(limit));
+                    cell.set(state);
                 }
             }
         });
     }
 
     pub(crate) fn remaining_element_memory(local_used: usize) -> usize {
-        ELEMENT_BUDGET.with(|budget| match budget.get() {
-            Some(remaining) => remaining,
-            None => OPTIONS
-                .with(|c| c.get().element_memory_limit)
-                .saturating_sub(local_used),
+        STATE.with(|cell| {
+            let state = cell.get();
+            match state.element_budget {
+                Some(remaining) => remaining,
+                None => state
+                    .options
+                    .element_memory_limit
+                    .saturating_sub(local_used),
+            }
         })
     }
 
@@ -413,51 +445,39 @@ mod std_impl {
 
     impl Drop for RecursionGuard {
         fn drop(&mut self) {
-            if self.scoped {
-                DEPTH_REMAINING.with(|d| {
-                    if let Some(rem) = d.get() {
-                        d.set(Some(rem.saturating_add(1)));
+            STATE.with(|cell| {
+                let mut state = cell.get();
+                if self.scoped {
+                    if let Some(rem) = state.depth_remaining {
+                        state.depth_remaining = Some(rem.saturating_add(1));
+                        cell.set(state);
                     }
-                });
-            } else {
-                BARE_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
-            }
+                } else {
+                    state.bare_depth = state.bare_depth.saturating_sub(1);
+                    cell.set(state);
+                }
+            });
         }
     }
 
-    pub(crate) fn enter_scoped_recursion<E: serde::de::Error>() -> Result<Option<RecursionGuard>, E>
-    {
-        DEPTH_REMAINING.with(|d| {
-            if let Some(rem) = d.get() {
-                let next = rem
-                    .checked_sub(1)
-                    .ok_or_else(|| E::custom(RECURSION_LIMIT_EXCEEDED))?;
-                d.set(Some(next));
-                Ok(Some(RecursionGuard { scoped: true }))
-            } else {
-                Ok(None)
-            }
-        })
-    }
-
     pub(crate) fn enter_recursion<E: serde::de::Error>() -> Result<RecursionGuard, E> {
-        DEPTH_REMAINING.with(|d| {
-            if let Some(rem) = d.get() {
+        STATE.with(|cell| {
+            let mut state = cell.get();
+            if let Some(rem) = state.depth_remaining {
                 let next = rem
                     .checked_sub(1)
                     .ok_or_else(|| E::custom(RECURSION_LIMIT_EXCEEDED))?;
-                d.set(Some(next));
+                state.depth_remaining = Some(next);
+                cell.set(state);
                 Ok(RecursionGuard { scoped: true })
             } else {
-                let limit = OPTIONS.with(|c| c.get().recursion_limit);
-                BARE_DEPTH.with(|bare| {
-                    let cur = bare.get();
-                    if cur >= limit {
-                        return Err(E::custom(RECURSION_LIMIT_EXCEEDED));
-                    }
-                    bare.set(cur + 1);
-                    Ok(RecursionGuard { scoped: false })
-                })
+                let limit = state.options.recursion_limit;
+                if state.bare_depth >= limit {
+                    return Err(E::custom(RECURSION_LIMIT_EXCEEDED));
+                }
+                state.bare_depth += 1;
+                cell.set(state);
+                Ok(RecursionGuard { scoped: false })
             }
         })
     }
@@ -577,26 +597,34 @@ mod global {
     }
 
     #[must_use]
-    pub struct RecursionGuard;
+    pub struct RecursionGuard {
+        _private: (),
+    }
 
     impl Drop for RecursionGuard {
         fn drop(&mut self) {
-            DEPTH.fetch_sub(1, Ordering::Relaxed);
+            let mut cur = DEPTH.load(Ordering::Relaxed);
+            while let Some(next) = cur.checked_sub(1) {
+                match DEPTH.compare_exchange_weak(cur, next, Ordering::Relaxed, Ordering::Relaxed) {
+                    Ok(_) => break,
+                    Err(actual) => cur = actual,
+                }
+            }
         }
     }
 
     pub(crate) fn enter_recursion<E: serde::de::Error>() -> Result<RecursionGuard, E> {
         let limit = get().recursion_limit;
-        DEPTH
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
-                if cur < limit {
-                    Some(cur + 1)
-                } else {
-                    None
-                }
-            })
-            .map_err(|_| E::custom(RECURSION_LIMIT_EXCEEDED))?;
-        Ok(RecursionGuard)
+        let mut cur = DEPTH.load(Ordering::Relaxed);
+        loop {
+            if cur >= limit {
+                return Err(E::custom(RECURSION_LIMIT_EXCEEDED));
+            }
+            match DEPTH.compare_exchange_weak(cur, cur + 1, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return Ok(RecursionGuard { _private: () }),
+                Err(actual) => cur = actual,
+            }
+        }
     }
 }
 
@@ -654,9 +682,9 @@ pub(crate) fn strict_any_type_urls() -> bool {
 pub(crate) use std_impl::with_decode_limits;
 
 #[cfg(not(feature = "std"))]
-pub use global::RecursionGuard;
+pub(crate) use global::RecursionGuard;
 #[cfg(feature = "std")]
-pub use std_impl::RecursionGuard;
+pub(crate) use std_impl::RecursionGuard;
 
 /// Charge `bytes` of element memory against the active JSON/YAML budget.
 ///
@@ -711,23 +739,6 @@ pub(crate) fn remaining_element_memory(local_used: usize) -> usize {
     #[cfg(not(feature = "std"))]
     {
         global::remaining_element_memory(local_used)
-    }
-}
-
-/// Enter one level of JSON/YAML recursion only when an explicit
-/// `with_json_parse_options` / `DecodeOptions::decode_json_*` scope is active.
-///
-/// Used by `json_helpers::buffered` so unscoped `BufferedValue` / `BufferedObject`
-/// preserves its documented contract (inheriting the deserializer's own depth
-/// limit), while scoped parses enforce the configured `recursion_limit`.
-pub(crate) fn enter_scoped_recursion<E: serde::de::Error>() -> Result<Option<RecursionGuard>, E> {
-    #[cfg(feature = "std")]
-    {
-        std_impl::enter_scoped_recursion()
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        Ok(None)
     }
 }
 
@@ -1063,5 +1074,44 @@ mod tests {
             assert_eq!(msg.items, ["ok"]);
             assert!(ignore_unknown_enum_values());
         });
+    }
+
+    #[test]
+    fn repeated_and_map_messages_enforce_recursion_limit() {
+        #[derive(Debug, Default, serde::Deserialize)]
+        struct Tree {
+            #[serde(
+                default,
+                deserialize_with = "crate::json_helpers::repeated_null_as_default"
+            )]
+            children: alloc::vec::Vec<Tree>,
+            #[serde(default, deserialize_with = "crate::json_helpers::map_null_as_default")]
+            by_name: crate::Map<alloc::string::String, Tree>,
+        }
+
+        let opts = JsonParseOptions::new().recursion_limit(2);
+        let err = with_json_parse_options(&opts, || {
+            serde_json::from_str::<Tree>(r#"{"children":[{"children":[{"children":[]}]}]}"#)
+        })
+        .expect_err("recursive repeated message must hit recursion_limit");
+        assert!(err.to_string().contains(RECURSION_LIMIT_EXCEEDED), "{err}");
+
+        let ok = with_json_parse_options(&opts, || {
+            serde_json::from_str::<Tree>(r#"{"children":[{"children":[]}]}"#)
+        })
+        .expect("depth 2 repeated message must succeed at recursion_limit(2)");
+        assert_eq!(ok.children.len(), 1);
+
+        let err = with_json_parse_options(&opts, || {
+            serde_json::from_str::<Tree>(r#"{"by_name":{"a":{"by_name":{"b":{"by_name":{}}}}}}"#)
+        })
+        .expect_err("recursive map message must hit recursion_limit");
+        assert!(err.to_string().contains(RECURSION_LIMIT_EXCEEDED), "{err}");
+
+        let ok_map = with_json_parse_options(&opts, || {
+            serde_json::from_str::<Tree>(r#"{"by_name":{"a":{"by_name":{}}}}"#)
+        })
+        .expect("depth 2 map message must succeed at recursion_limit(2)");
+        assert_eq!(ok_map.by_name.len(), 1);
     }
 }

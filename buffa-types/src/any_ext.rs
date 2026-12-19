@@ -506,10 +506,12 @@ impl serde::Serialize for Any {
 #[cfg(feature = "json")]
 impl<'de> serde::Deserialize<'de> for Any {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let _depth = buffa::__private::enter_json_recursion()?;
         // Track the budget consumed while buffering the temporary `Any` object
         // so it can be returned once the inner payload is decoded into wire
         // bytes (avoiding double-charging the payload's elements).
+        // `BufferedObject` enforces one level of `enter_json_recursion()` while
+        // buffering the outer object and drops its guard before `from_json`
+        // enters its own guard below, so flat `Any` is not double-counted.
         let before_buffer = buffa::__private::json_budget_snapshot();
         // Buffer the entire object so @type can appear at any position.
         // `BufferedObject`, never `serde_json::Map`'s own `Deserialize`:
@@ -576,9 +578,11 @@ impl<'de> serde::Deserialize<'de> for Any {
                         "Any with WKT type {type_url:?} has unexpected field {field:?}"
                     )));
                 }
+                let _depth = buffa::__private::enter_json_recursion()?;
                 from_json(json_val).map_err(serde::de::Error::custom)?
             }
             Some((from_json, false)) => {
+                let _depth = buffa::__private::enter_json_recursion()?;
                 let json_obj = serde_json::Value::Object(obj);
                 from_json(json_obj).map_err(serde::de::Error::custom)?
             }

@@ -326,11 +326,90 @@ pub mod __private {
         crate::json::refund_element_memory(bytes);
     }
 
+    /// Opaque RAII recursion guard returned by [`enter_json_recursion`].
+    #[cfg(feature = "json")]
+    #[must_use]
+    pub struct JsonRecursionGuard(#[allow(dead_code)] crate::json::RecursionGuard);
+
     /// Enter one level of JSON/YAML message or container recursion.
     #[cfg(feature = "json")]
     #[inline]
-    pub fn enter_json_recursion<E: serde::de::Error>() -> Result<crate::json::RecursionGuard, E> {
-        crate::json::enter_recursion()
+    pub fn enter_json_recursion<E: serde::de::Error>() -> Result<JsonRecursionGuard, E> {
+        crate::json::enter_recursion().map(JsonRecursionGuard)
+    }
+
+    /// `DeserializeSeed` for an unboxed nested message (e.g. a non-boxed oneof
+    /// message variant) that enforces `recursion_limit` only when a non-null
+    /// value is present.
+    #[cfg(feature = "json")]
+    pub struct NestedMessageSeed<T>(core::marker::PhantomData<fn() -> T>);
+
+    #[cfg(feature = "json")]
+    impl<T> NestedMessageSeed<T> {
+        /// Create a new seed.
+        #[inline]
+        #[must_use]
+        pub fn new() -> Self {
+            Self(core::marker::PhantomData)
+        }
+    }
+
+    #[cfg(feature = "json")]
+    impl<T> Default for NestedMessageSeed<T> {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    #[cfg(feature = "json")]
+    impl<'de, T: serde::Deserialize<'de>> serde::de::DeserializeSeed<'de> for NestedMessageSeed<T> {
+        type Value = T;
+        #[inline]
+        fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<T, D::Error> {
+            let _depth = crate::json::enter_recursion()?;
+            T::deserialize(d)
+        }
+    }
+
+    /// `DeserializeSeed` for a boxed nested message (e.g. a boxed oneof
+    /// message variant) that enforces `recursion_limit` and charges
+    /// `<P as ProtoBox<T>>::HEAP_FOOTPRINT` before deserializing `T`.
+    #[cfg(feature = "json")]
+    pub struct NestedBoxedMessageSeed<T, P>(core::marker::PhantomData<fn() -> (T, P)>);
+
+    #[cfg(feature = "json")]
+    impl<T, P> NestedBoxedMessageSeed<T, P> {
+        /// Create a new seed.
+        #[inline]
+        #[must_use]
+        pub fn new() -> Self {
+            Self(core::marker::PhantomData)
+        }
+    }
+
+    #[cfg(feature = "json")]
+    impl<T, P> Default for NestedBoxedMessageSeed<T, P> {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    #[cfg(feature = "json")]
+    impl<'de, T, P> serde::de::DeserializeSeed<'de> for NestedBoxedMessageSeed<T, P>
+    where
+        T: serde::Deserialize<'de>,
+        P: crate::ProtoBox<T>,
+    {
+        type Value = T;
+        #[inline]
+        fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<T, D::Error> {
+            let _depth = crate::json::enter_recursion()?;
+            if P::HEAP_FOOTPRINT > 0 {
+                let mut local = 0usize;
+                crate::json::charge_element_memory(&mut local, P::HEAP_FOOTPRINT)?;
+            }
+            T::deserialize(d)
+        }
     }
 
     /// Clamp a serde `size_hint` for elements of type `T` to both a fixed cap
