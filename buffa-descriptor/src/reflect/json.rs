@@ -829,7 +829,7 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
         // proto-name/json-name casing variants (`foo_bar` then `fooBar`),
         // which resolve to the same descriptor.
         let mut seen_fields: Vec<u32> = Vec::new();
-        while let Some(key) = map.next_key::<String>()? {
+        while let Some(key) = map.next_key_seed(buffa::json_helpers::StringKeySeed)? {
             // The proto3 JSON spec says parsers must accept both the camelCase
             // json_name and the original proto field name. `field_by_name`
             // indexes both. A `"[pkg.ext]"` key names an extension of this
@@ -1446,7 +1446,7 @@ impl<'de> Visitor<'de> for MapFieldVisitor<'_> {
         // Collect into a Vec then sort+dedup once at the end, rather than
         // sorted-insert per entry (which is `O(n)` per insert into a `Vec`).
         let mut out: Vec<(MapKey, Value)> = Vec::new();
-        while let Some(key) = map.next_key::<String>()? {
+        while let Some(key) = map.next_key_seed(buffa::json_helpers::StringKeySeed)? {
             let k = parse_map_key(self.key, &key).map_err(de::Error::custom)?;
             let v = map.next_value_seed(SingularSeed {
                 pool: self.pool,

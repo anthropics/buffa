@@ -103,6 +103,10 @@ pub enum JsonValueError {
     AnyMessage,
     #[error("invalid JSON value for a registered Any well-known type")]
     AnyWellKnownType,
+    #[error("failed to serialize registered Any message")]
+    AnySerializeMessage,
+    #[error("failed to serialize registered Any well-known type")]
+    AnySerializeWellKnownType,
     #[error("@type is not a valid type URL: it names no type")]
     AnyEmptyType,
     #[error("@type must contain a '/' (e.g. type.googleapis.com/pkg.Type)")]
@@ -205,6 +209,38 @@ macro_rules! __buffa_reject_other_json_kinds {
     (@kind bytes) => {
         $crate::__buffa_reject_other_json_kinds!(@fn visit_bytes, &[::core::primitive::u8], "byte array");
     };
+    (@kind unit) => {
+        fn visit_unit<__E: ::serde::de::Error>(
+            self,
+        ) -> ::core::result::Result<Self::Value, __E> {
+            ::core::result::Result::Err(__E::invalid_type(
+                ::serde::de::Unexpected::Unit,
+                &self,
+            ))
+        }
+    };
+    (@kind seq) => {
+        fn visit_seq<__A: ::serde::de::SeqAccess<'de>>(
+            self,
+            _: __A,
+        ) -> ::core::result::Result<Self::Value, __A::Error> {
+            ::core::result::Result::Err(<__A::Error as ::serde::de::Error>::invalid_type(
+                ::serde::de::Unexpected::Seq,
+                &self,
+            ))
+        }
+    };
+    (@kind map) => {
+        fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+            self,
+            _: __A,
+        ) -> ::core::result::Result<Self::Value, __A::Error> {
+            ::core::result::Result::Err(<__A::Error as ::serde::de::Error>::invalid_type(
+                ::serde::de::Unexpected::Map,
+                &self,
+            ))
+        }
+    };
     (@fn $method:ident, $arg:ty, $kind:literal) => {
         fn $method<__E: ::serde::de::Error>(
             self,
@@ -220,6 +256,135 @@ macro_rules! __buffa_reject_other_json_kinds {
 
 #[doc(hidden)]
 pub use crate::__buffa_reject_other_json_kinds as reject_other_json_kinds;
+
+/// `DeserializeSeed` for a JSON object or map key that must be a string.
+///
+/// Uses `deserialize_any` on human-readable formats so non-string keys (such as
+/// YAML integer, float, or boolean keys) reach the visitor and are rejected
+/// without echoing the offending value.
+#[doc(hidden)]
+pub struct StringKeySeed;
+
+impl<'de> serde::de::DeserializeSeed<'de> for StringKeySeed {
+    type Value = alloc::string::String;
+
+    fn deserialize<D: serde::Deserializer<'de>>(
+        self,
+        d: D,
+    ) -> Result<alloc::string::String, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = alloc::string::String;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a string key")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(alloc::string::String::from(v))
+            }
+            fn visit_string<E: serde::de::Error>(
+                self,
+                v: alloc::string::String,
+            ) -> Result<Self::Value, E> {
+                Ok(v)
+            }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<Self::Value, A::Error> {
+                deserialize_tagged(self, tagged)
+            }
+            crate::__buffa_reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, bytes, unit, seq, map
+            );
+        }
+        if d.is_human_readable() {
+            d.deserialize_any(V)
+        } else {
+            d.deserialize_string(V)
+        }
+    }
+}
+
+/// `DeserializeSeed` for base64-encoded map keys (`Vec<u8>`).
+///
+/// Decodes straight from the borrowed `&str` without allocating an intermediate
+/// `String` and rejects non-string keys without echoing their value.
+struct Base64KeySeed;
+
+impl<'de> serde::de::DeserializeSeed<'de> for Base64KeySeed {
+    type Value = alloc::vec::Vec<u8>;
+
+    fn deserialize<D: serde::Deserializer<'de>>(
+        self,
+        d: D,
+    ) -> Result<alloc::vec::Vec<u8>, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = alloc::vec::Vec<u8>;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a base64-encoded string key")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                decode_base64(v).map_err(E::custom)
+            }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<Self::Value, A::Error> {
+                deserialize_tagged(self, tagged)
+            }
+            crate::__buffa_reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, bytes, unit, seq, map
+            );
+        }
+        if d.is_human_readable() {
+            d.deserialize_any(V)
+        } else {
+            d.deserialize_str(V)
+        }
+    }
+}
+
+/// `DeserializeSeed` for proto3 JSON map keys parsed via `FromStr`.
+///
+/// Parses straight from the borrowed `&str` without allocating an intermediate
+/// `String` and rejects non-string keys without echoing their value.
+struct FromStrKeySeed<K>(core::marker::PhantomData<fn() -> K>);
+
+impl<K> FromStrKeySeed<K> {
+    fn new() -> Self {
+        Self(core::marker::PhantomData)
+    }
+}
+
+impl<'de, K: core::str::FromStr> serde::de::DeserializeSeed<'de> for FromStrKeySeed<K> {
+    type Value = K;
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<K, D::Error> {
+        struct V<K>(core::marker::PhantomData<fn() -> K>);
+        impl<'de, K: core::str::FromStr> serde::de::Visitor<'de> for V<K> {
+            type Value = K;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a string map key")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<K, E> {
+                v.parse::<K>()
+                    .map_err(|_| E::custom(JsonValueError::MapKey))
+            }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(self, tagged: A) -> Result<K, A::Error> {
+                deserialize_tagged(self, tagged)
+            }
+            crate::__buffa_reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, bytes, unit, seq, map
+            );
+        }
+        if d.is_human_readable() {
+            d.deserialize_any(V::<K>(core::marker::PhantomData))
+        } else {
+            d.deserialize_str(V::<K>(core::marker::PhantomData))
+        }
+    }
+}
 
 /// The object key under which `serde_json`'s `arbitrary_precision` feature
 /// hands a number to `visit_map`.
@@ -620,9 +785,8 @@ pub mod native_str_key_map {
 ///
 /// Use with `#[serde(with = "::buffa::json_helpers::proto_map")]`.
 pub mod proto_map {
-    use super::{ProtoElemJson, ProtoElemSeed, ProtoJson};
+    use super::{FromStrKeySeed, ProtoElemJson, ProtoElemSeed, ProtoJson};
     use crate::map_codec::MapStorage;
-    use alloc::string::String;
     use core::fmt::Display;
     use core::str::FromStr;
     use serde::{Deserializer, Serializer};
@@ -674,6 +838,12 @@ pub mod proto_map {
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a JSON object with string keys, or null")
             }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<Self::Value, A::Error> {
+                super::deserialize_tagged(self, tagged)
+            }
             fn visit_unit<E>(self) -> Result<Self::Value, E> {
                 Ok(C::default())
             }
@@ -683,9 +853,7 @@ pub mod proto_map {
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
                 let mut out = C::default();
-                while let Some(key) = map.next_key::<String>()? {
-                    let k = <C::Key as FromStr>::from_str(&key)
-                        .map_err(|_| serde::de::Error::custom(super::JsonValueError::MapKey))?;
+                while let Some(k) = map.next_key_seed(FromStrKeySeed::<C::Key>::new())? {
                     let v =
                         map.next_value_seed(ProtoElemSeed::<C::Value>(core::marker::PhantomData))?;
                     out.storage_insert(k, v);
@@ -762,7 +930,7 @@ pub mod proto_str_key_map {
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
                 let mut out = C::default();
-                while let Some(k) = map.next_key::<C::Key>()? {
+                while let Some(k) = map.next_key_seed(super::map_key::KeySeed::<C::Key>::new())? {
                     let v =
                         map.next_value_seed(ProtoElemSeed::<C::Value>(core::marker::PhantomData))?;
                     out.storage_insert(k, v);
@@ -787,6 +955,23 @@ pub mod proto_bool {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+        struct NonNull;
+        impl<'de> serde::de::Visitor<'de> for NonNull {
+            type Value = bool;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a boolean")
+            }
+            fn visit_bool<E>(self, v: bool) -> Result<bool, E> {
+                Ok(v)
+            }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<bool, A::Error> {
+                super::deserialize_tagged(self, tagged)
+            }
+            crate::__buffa_reject_other_json_kinds!(i64, u64, i128, u128, f64, str, bytes, unit);
+        }
         struct V;
         impl<'de> serde::de::Visitor<'de> for V {
             type Value = bool;
@@ -798,6 +983,12 @@ pub mod proto_bool {
             }
             fn visit_bool<E>(self, v: bool) -> Result<bool, E> {
                 Ok(v)
+            }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<bool, A::Error> {
+                super::deserialize_tagged(NonNull, tagged)
             }
             crate::__buffa_reject_other_json_kinds!(i64, u64, i128, u128, f64, str, bytes);
         }
@@ -841,6 +1032,26 @@ pub mod proto_string {
         T: crate::ProtoString,
         D: Deserializer<'de>,
     {
+        struct NonNull<T>(core::marker::PhantomData<T>);
+        impl<'de, T> serde::de::Visitor<'de> for NonNull<T>
+        where
+            T: crate::ProtoString,
+        {
+            type Value = T;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a string")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<T, E> {
+                Ok(T::copy_from_str(v))
+            }
+            fn visit_string<E>(self, v: alloc::string::String) -> Result<T, E> {
+                Ok(T::from(v))
+            }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(self, tagged: A) -> Result<T, A::Error> {
+                super::deserialize_tagged(self, tagged)
+            }
+            crate::__buffa_reject_other_json_kinds!(bool, i64, u64, i128, u128, f64, bytes, unit);
+        }
         struct V<T>(core::marker::PhantomData<T>);
         impl<'de, T> serde::de::Visitor<'de> for V<T>
         where
@@ -858,6 +1069,9 @@ pub mod proto_string {
             }
             fn visit_string<E>(self, v: alloc::string::String) -> Result<T, E> {
                 Ok(T::from(v))
+            }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(self, tagged: A) -> Result<T, A::Error> {
+                super::deserialize_tagged(NonNull::<T>(core::marker::PhantomData), tagged)
             }
             crate::__buffa_reject_other_json_kinds!(bool, i64, u64, i128, u128, f64, bytes);
         }
@@ -1160,6 +1374,13 @@ pub mod repeated_enum {
                 f.write_str("a list of enum values or null")
             }
 
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<Vec<crate::EnumValue<E>>, A::Error> {
+                super::deserialize_tagged(self, tagged)
+            }
+
             fn visit_unit<Err>(self) -> Result<Vec<crate::EnumValue<E>>, Err> {
                 Ok(Vec::new())
             }
@@ -1236,6 +1457,13 @@ pub mod map_enum {
                 f.write_str("a map with enum values or null")
             }
 
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<Self::Value, A::Error> {
+                super::deserialize_tagged(self, tagged)
+            }
+
             fn visit_unit<Err>(self) -> Result<Self::Value, Err> {
                 Ok(C::default())
             }
@@ -1276,7 +1504,11 @@ where
     D: serde::Deserializer<'de>,
     T: Default + serde::Deserialize<'de>,
 {
-    <Option<T> as serde::Deserialize>::deserialize(d).map(|opt| opt.unwrap_or_default())
+    serde::de::DeserializeSeed::deserialize(
+        NullableDeserializeSeed(DefaultDeserializeSeed::<T>::new()),
+        d,
+    )
+    .map(|opt| opt.unwrap_or_default())
 }
 
 // ── shared helper: parse string as integer, accepting floats/exponentials ────
@@ -1888,6 +2120,12 @@ pub mod bytes_key_map {
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a map with base64-encoded keys, or null")
             }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<Self::Value, A::Error> {
+                super::deserialize_tagged(self, tagged)
+            }
             fn visit_unit<E>(self) -> Result<Self::Value, E> {
                 Ok(C::default())
             }
@@ -1897,8 +2135,7 @@ pub mod bytes_key_map {
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
                 let mut out = C::default();
-                while let Some(key_str) = map.next_key::<alloc::string::String>()? {
-                    let k = super::decode_base64(&key_str).map_err(serde::de::Error::custom)?;
+                while let Some(k) = map.next_key_seed(super::Base64KeySeed)? {
                     let v =
                         map.next_value_seed(ProtoElemSeed::<C::Value>(core::marker::PhantomData))?;
                     out.storage_insert(k, v);
@@ -1947,6 +2184,12 @@ pub mod bytes_key_bytes_val_map {
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a map with base64-encoded keys and values, or null")
             }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<Self::Value, A::Error> {
+                super::deserialize_tagged(self, tagged)
+            }
             fn visit_unit<E>(self) -> Result<Self::Value, E> {
                 Ok(C::default())
             }
@@ -1956,11 +2199,10 @@ pub mod bytes_key_bytes_val_map {
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
                 let mut out = C::default();
-                while let Some((ks, vs)) =
-                    map.next_entry::<alloc::string::String, alloc::string::String>()?
-                {
-                    let k = super::decode_base64(&ks).map_err(serde::de::Error::custom)?;
-                    let v = super::decode_base64(&vs).map_err(serde::de::Error::custom)?;
+                while let Some(k) = map.next_key_seed(super::Base64KeySeed)? {
+                    let v = map.next_value_seed(super::ProtoElemSeed::<alloc::vec::Vec<u8>>(
+                        core::marker::PhantomData,
+                    ))?;
                     out.storage_insert(k, v);
                 }
                 Ok(out)
@@ -2020,6 +2262,12 @@ pub mod string_key_map {
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a JSON object with string keys, or null")
             }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<Self::Value, A::Error> {
+                super::deserialize_tagged(self, tagged)
+            }
             fn visit_unit<E>(self) -> Result<Self::Value, E> {
                 Ok(C::default())
             }
@@ -2029,10 +2277,7 @@ pub mod string_key_map {
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
                 let mut out = C::default();
-                while let Some(key_str) = map.next_key::<alloc::string::String>()? {
-                    let key = key_str
-                        .parse::<C::Key>()
-                        .map_err(|_| serde::de::Error::custom(super::JsonValueError::MapKey))?;
+                while let Some(key) = map.next_key_seed(super::FromStrKeySeed::<C::Key>::new())? {
                     let value = map.next_value()?;
                     out.storage_insert(key, value);
                 }
@@ -2260,7 +2505,12 @@ pub mod opt_enum {
         d: D,
     ) -> Result<Option<crate::EnumValue<E>>, D::Error> {
         // First, deserialize the raw value. null → None immediately.
-        let raw: Option<super::BufferedValue> = serde::Deserialize::deserialize(d)?;
+        let raw = serde::de::DeserializeSeed::deserialize(
+            super::NullableDeserializeSeed(
+                super::DefaultDeserializeSeed::<super::BufferedValue>::new(),
+            ),
+            d,
+        )?;
         let raw = match raw {
             Some(super::BufferedValue(v)) => v,
             None => return Ok(None),
@@ -2494,6 +2744,9 @@ pub mod closed_enum {
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a protobuf enum name string, integer value, or null")
             }
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(self, tagged: A) -> Result<E, A::Error> {
+                super::deserialize_tagged(self, tagged)
+            }
             fn visit_unit<Err>(self) -> Result<E, Err> {
                 Ok(E::default())
             }
@@ -2567,7 +2820,12 @@ pub mod opt_closed_enum {
     pub fn deserialize<'de, E: crate::Enumeration + Default, D: Deserializer<'de>>(
         d: D,
     ) -> Result<Option<E>, D::Error> {
-        let raw: Option<super::BufferedValue> = serde::Deserialize::deserialize(d)?;
+        let raw = serde::de::DeserializeSeed::deserialize(
+            super::NullableDeserializeSeed(
+                super::DefaultDeserializeSeed::<super::BufferedValue>::new(),
+            ),
+            d,
+        )?;
         let raw = match raw {
             Some(super::BufferedValue(v)) => v,
             None => return Ok(None),
@@ -2614,6 +2872,13 @@ pub mod repeated_closed_enum {
 
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a list of enum values or null")
+            }
+
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<Vec<E>, A::Error> {
+                super::deserialize_tagged(self, tagged)
             }
 
             fn visit_unit<Err>(self) -> Result<Vec<E>, Err> {
@@ -2688,6 +2953,13 @@ pub mod map_closed_enum {
 
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a map with enum values or null")
+            }
+
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<Self::Value, A::Error> {
+                super::deserialize_tagged(self, tagged)
             }
 
             fn visit_unit<Err>(self) -> Result<Self::Value, Err> {

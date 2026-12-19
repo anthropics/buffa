@@ -1361,7 +1361,7 @@ fn generate_custom_deserialize(
                         #(#field_vars)*
                         #ext_var
 
-                        while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
+                        while let Some(key) = map.next_key_seed(::buffa::json_helpers::StringKeySeed)? {
                             match key.as_str() {
                                 #number_key_arm
                                 #(#match_arms)*

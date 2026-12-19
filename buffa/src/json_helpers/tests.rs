@@ -2414,6 +2414,52 @@ fn container_errors_omit_wrong_kind_input() {
     // Elements and values reach the scalar helpers.
     assert_wrong_kinds_redacted!(proto_seq::deserialize::<bool, Vec<bool>, _>; r#"["marker-secret"]"#, "[123456789]");
     assert_wrong_kinds_redacted!(proto_map::deserialize::<HashMap<String, String>, _>; r#"{"k":true}"#, r#"{"k":-1.5e300}"#);
+    assert_wrong_kinds_redacted!(
+        bytes_key_bytes_val_map::deserialize::<HashMap<Vec<u8>, Vec<u8>>, _>;
+        r#"{"AAAA":123456789}"#,
+        r#"{"AAAA":true}"#,
+        r#"{"AAAA":-1.5e300}"#,
+        r#"{"AAAA":"!marker-secret!"}"#,
+        r#"{"AAAA":null}"#,
+    );
+    assert_wrong_kinds_redacted!(buffered::object; INT, FLOAT, BOOL, STR, SEQ, "null");
+}
+
+#[test]
+fn key_seeds_omit_non_string_key_values() {
+    use serde::de::{DeserializeSeed, IntoDeserializer};
+    let err = StringKeySeed
+        .deserialize(IntoDeserializer::<serde::de::value::Error>::into_deserializer(123456789_i64))
+        .unwrap_err()
+        .to_string();
+    assert_no_marker("123456789", Some(err));
+    let err = Base64KeySeed
+        .deserialize(IntoDeserializer::<serde::de::value::Error>::into_deserializer(123456789_i64))
+        .unwrap_err()
+        .to_string();
+    assert_no_marker("123456789", Some(err));
+    let err = FromStrKeySeed::<i32>::new()
+        .deserialize(IntoDeserializer::<serde::de::value::Error>::into_deserializer(true))
+        .unwrap_err()
+        .to_string();
+    assert_no_marker("true", Some(err));
+}
+
+#[test]
+fn buffered_value_redacts_wide_integers() {
+    use serde::de::value::{Error, I128Deserializer, U128Deserializer};
+    let err = <buffered::BufferedValue as serde::Deserialize>::deserialize(
+        I128Deserializer::<Error>::new(i128::MIN),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(!err.contains(&i128::MIN.to_string()), "{err}");
+    let err = <buffered::BufferedValue as serde::Deserialize>::deserialize(
+        U128Deserializer::<Error>::new(u128::MAX),
+    )
+    .unwrap_err()
+    .to_string();
+    assert_no_marker("u128::MAX", Some(err));
 }
 
 #[test]

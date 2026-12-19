@@ -210,19 +210,16 @@ impl WktKind {
                             }
                             return Ok(());
                         }
-                        while let Some(key) = map.next_key::<String>()? {
+                        if let Some(key) = map.next_key_seed(buffa::json_helpers::StringKeySeed)? {
                             if key == buffa::json_helpers::SERDE_JSON_NUMBER_KEY {
                                 return Err(de::Error::invalid_type(
                                     de::Unexpected::Other("number"),
                                     &self,
                                 ));
                             }
-                            if !self.ignore_unknown {
-                                return Err(de::Error::custom(format!(
-                                    "unknown field {key:?} on message google.protobuf.Empty"
-                                )));
-                            }
-                            map.next_value::<de::IgnoredAny>()?;
+                            return Err(de::Error::custom(format!(
+                                "unknown field {key:?} on message google.protobuf.Empty"
+                            )));
                         }
                         Ok(())
                     }
@@ -391,6 +388,12 @@ fn deserialize_json_value<'de, D: Deserializer<'de>>(
             Ok(m)
         }
         buffa::json_helpers::reject_other_json_kinds!(i128, u128, bytes);
+        fn visit_enum<A: serde::de::EnumAccess<'de>>(
+            self,
+            tagged: A,
+        ) -> Result<Self::Value, A::Error> {
+            buffa::json_helpers::deserialize_tagged(self, tagged)
+        }
         fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
             let lv_idx = self
                 .pool
@@ -453,7 +456,7 @@ impl<'de> Visitor<'de> for StructVisitor<'_> {
             .message_index("google.protobuf.Value")
             .ok_or_else(|| de::Error::custom("Value not in pool"))?;
         let mut fields: Vec<(MapKey, Value)> = Vec::new();
-        while let Some(key) = map.next_key::<String>()? {
+        while let Some(key) = map.next_key_seed(buffa::json_helpers::StringKeySeed)? {
             // The Value seed deliberately doesn't carry the parse flags:
             // `google.protobuf.Value` is a closed schema (null/bool/number/
             // string/Struct/ListValue) that cannot recurse into a
@@ -584,9 +587,7 @@ fn serialize_any<S: Serializer>(msg: &DynamicMessage, depth: u32, s: S) -> Resul
         return s.serialize_map(Some(0))?.end();
     }
     let Some(inner_idx) = resolve_any_type(pool, type_url) else {
-        return Err(S::Error::custom(format!(
-            "Any type_url {type_url:?} not registered in the descriptor pool"
-        )));
+        return Err(S::Error::custom(JsonValueError::AnyUnregisteredType));
     };
     // The payload's one level is charged here, once, for both branches below.
     let inner_depth = descend(depth)?;

@@ -270,7 +270,7 @@ pub fn deserialize_extensions<'de, D: serde::Deserializer<'de>>(
         }
         fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<UnknownFields, M::Error> {
             let mut out = UnknownFields::new();
-            while let Some(key) = map.next_key::<String>()? {
+            while let Some(key) = map.next_key_seed(crate::json_helpers::StringKeySeed)? {
                 // Never `serde_json::Value`'s own `Deserialize`: see
                 // `json_helpers::buffered`.
                 let crate::json_helpers::buffered::BufferedValue(value) = map.next_value()?;

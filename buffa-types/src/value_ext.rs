@@ -616,9 +616,16 @@ impl<'de> serde::Deserialize<'de> for Value {
                 Ok(Value::from(v))
             }
             buffa::json_helpers::reject_other_json_kinds!(i128, u128, bytes);
+            fn visit_enum<A: serde::de::EnumAccess<'de>>(
+                self,
+                tagged: A,
+            ) -> Result<Value, A::Error> {
+                buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
                 let mut st = Struct::default();
-                while let Some((k, v)) = map.next_entry::<String, Value>()? {
+                while let Some(k) = map.next_key_seed(buffa::json_helpers::StringKeySeed)? {
+                    let v = map.next_value::<Value>()?;
                     st.fields.insert(k, v);
                 }
                 Ok(Value::from(st))
@@ -676,7 +683,8 @@ impl<'de> serde::Deserialize<'de> for Struct {
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Struct, A::Error> {
                 let mut st = Struct::default();
-                while let Some((k, v)) = map.next_entry::<String, Value>()? {
+                while let Some(k) = map.next_key_seed(buffa::json_helpers::StringKeySeed)? {
+                    let v = map.next_value::<Value>()?;
                     st.fields.insert(k, v);
                 }
                 Ok(st)

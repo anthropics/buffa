@@ -464,13 +464,26 @@ impl serde::Serialize for Any {
                 // holding an `Any` re-enters this impl. See
                 // `MAX_ANY_EXPANSION_DEPTH` for why the decoder's recursion
                 // limit does not bound that.
+                let depth_exceeded = alloc::format!(
+                    "Any expansion nested deeper than {} levels",
+                    buffa::type_registry::MAX_ANY_EXPANSION_DEPTH
+                );
                 let Some(_depth_guard) = buffa::type_registry::enter_any_expansion() else {
-                    return Err(serde::ser::Error::custom(alloc::format!(
-                        "Any expansion nested deeper than {} levels",
-                        buffa::type_registry::MAX_ANY_EXPANSION_DEPTH
-                    )));
+                    return Err(serde::ser::Error::custom(depth_exceeded));
                 };
-                let json_val = to_json(&self.value).map_err(serde::ser::Error::custom)?;
+                let json_val = to_json(&self.value).map_err(|err| {
+                    if err == depth_exceeded {
+                        serde::ser::Error::custom(depth_exceeded)
+                    } else if is_wkt {
+                        serde::ser::Error::custom(
+                            buffa::json_helpers::JsonValueError::AnySerializeWellKnownType,
+                        )
+                    } else {
+                        serde::ser::Error::custom(
+                            buffa::json_helpers::JsonValueError::AnySerializeMessage,
+                        )
+                    }
+                })?;
                 if is_wkt {
                     let mut map = s.serialize_map(Some(2))?;
                     map.serialize_entry("@type", &self.type_url)?;
