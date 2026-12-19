@@ -2575,6 +2575,13 @@ impl Config {
             println!("cargo:warning=buffa: {warning}");
         }
 
+        // Validate every generated output path stays strictly within `out_dir`
+        // (relative, traversal-free, no symlinks along the path) before writing
+        // any file.
+        for file in &generated {
+            validate_generated_output_path(&out_dir, &file.name)?;
+        }
+
         // Write output files; collect (name, package) for PackageMod entries.
         let mut output_entries: Vec<(String, String)> = Vec::new();
         for file in generated {
@@ -2806,14 +2813,75 @@ fn field_rule_paths(method: &str, paths: &[impl AsRef<str>]) -> Vec<String> {
         .collect()
 }
 
+/// Verify that `rel_name` is a safe relative path under `out_dir` and that
+/// neither the target nor any existing intermediate component inside `out_dir`
+/// is a symlink.
+fn validate_generated_output_path(
+    out_dir: &Path,
+    rel_name: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if rel_name.is_empty()
+        || rel_name.contains('\0')
+        || rel_name.contains('\\')
+        || rel_name.chars().any(char::is_control)
+    {
+        return Err(format!("invalid generated output path: {rel_name:?}").into());
+    }
+    let rel = Path::new(rel_name);
+    if rel.is_absolute() {
+        return Err(format!("generated output path must be relative: {rel_name:?}").into());
+    }
+    let mut cur = out_dir.to_path_buf();
+    for component in rel.components() {
+        match component {
+            Component::Normal(part) => {
+                cur.push(part);
+                match std::fs::symlink_metadata(&cur) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        return Err(format!(
+                            "refusing to write generated output through symlink: {}",
+                            cur.display()
+                        )
+                        .into());
+                    }
+                    Ok(_) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!(
+                    "generated output path escapes output directory: {rel_name:?}"
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Write `content` to `path` only if the file doesn't already exist with
 /// identical content. Avoids bumping timestamps on unchanged files, which
-/// prevents unnecessary downstream recompilation.
+/// prevents unnecessary downstream recompilation. Refuses to write through an
+/// existing symlink.
 fn write_if_changed(path: &Path, content: &[u8]) -> std::io::Result<()> {
-    if let Ok(existing) = std::fs::read(path) {
-        if existing == content {
-            return Ok(());
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("refusing to overwrite symlink: {}", path.display()),
+            ));
         }
+        Ok(_) => {
+            if let Ok(existing) = std::fs::read(path) {
+                if existing == content {
+                    return Ok(());
+                }
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
     }
     std::fs::write(path, content)
 }
@@ -4516,5 +4584,68 @@ mod tests {
         let include = std::fs::read_to_string(out.join("gen_mod.rs")).unwrap();
         assert!(include.contains("foo"), "{include}");
         assert!(!include.contains("validate"), "{include}");
+    }
+
+    #[test]
+    fn crafted_descriptor_paths_and_packages_are_rejected() {
+        use buffa_codegen::generated::descriptor::FileDescriptorProto;
+        let cases = [
+            ("../escape.proto", "ok"),
+            ("/abs.proto", "ok"),
+            ("evil\\path.proto", "ok"),
+            ("ok.proto\nconst PWN: () = ();", "ok"),
+            ("ok.proto", "../../../escape"),
+            ("ok.proto", "/tmp/pwned"),
+            ("ok.proto", "a { } const PWN: () = (); pub mod b"),
+        ];
+        for (name, pkg) in cases {
+            let file = FileDescriptorProto {
+                name: Some(name.into()),
+                package: Some(pkg.into()),
+                syntax: Some("proto3".into()),
+                ..Default::default()
+            };
+            let fds_bytes = buffa_codegen::encode_descriptor_set(&[file], &[]);
+            let dir = tempfile::tempdir().unwrap();
+            let out = dir.path().join("gen");
+            let err = Config::new()
+                .descriptor_set_bytes(fds_bytes)
+                .files(&[name])
+                .out_dir(&out)
+                .compile()
+                .unwrap_err();
+            assert!(
+                !err.to_string().is_empty(),
+                "expected error for name={name:?}, pkg={pkg:?}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn compile_refuses_to_overwrite_existing_symlink_in_out_dir() {
+        use buffa_codegen::generated::descriptor::FileDescriptorProto;
+        let file = FileDescriptorProto {
+            name: Some("foo/thing.proto".into()),
+            package: Some("foo".into()),
+            syntax: Some("proto3".into()),
+            ..Default::default()
+        };
+        let fds_bytes = buffa_codegen::encode_descriptor_set(&[file], &[]);
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("outside.txt");
+        std::fs::write(&target, b"original").unwrap();
+        let out = dir.path().join("gen");
+        std::fs::create_dir_all(&out).unwrap();
+        std::os::unix::fs::symlink(&target, out.join("foo.mod.rs")).unwrap();
+
+        let err = Config::new()
+            .descriptor_set_bytes(fds_bytes)
+            .files(&["foo/thing.proto"])
+            .out_dir(&out)
+            .compile()
+            .unwrap_err();
+        assert!(err.to_string().contains("symlink"), "{err}");
+        assert_eq!(std::fs::read(&target).unwrap(), b"original");
     }
 }

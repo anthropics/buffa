@@ -3857,6 +3857,10 @@ pub fn generate_module_tree<F: AsRef<str>, P: AsRef<str>>(
         }
 
         for (name, child) in &node.children {
+            assert!(
+                is_valid_proto_ident(name),
+                "invalid protobuf package segment in generate_module_tree: {name:?}"
+            );
             let escaped = escape_mod_ident(name);
             let _ = writeln!(out, "{indent}#[allow({lints})]");
             let _ = writeln!(out, "{indent}pub mod {escaped} {{");
@@ -4309,11 +4313,74 @@ fn check_field_numbers(
 ///   emitting an item named `__buffa` at package root would produce
 ///   E0428 against `pub mod __buffa`. This is the only name buffa
 ///   reserves in user namespace.
+fn is_valid_proto_ident(segment: &str) -> bool {
+    let mut chars = segment.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Validate that a protobuf package name is empty or consists solely of
+/// dot-separated ASCII identifiers (`[A-Za-z_][A-Za-z0-9_]*`).
+///
+/// Prevents path traversal in generated filenames (`<package>.mod.rs`,
+/// `<package>.rs`) and Rust code injection in `generate_module_tree`.
+pub fn validate_package_name(package: &str) -> Result<(), CodeGenError> {
+    if package.is_empty() {
+        return Ok(());
+    }
+    for segment in package.split('.') {
+        if !is_valid_proto_ident(segment) {
+            return Err(CodeGenError::Other(format!(
+                "invalid protobuf package name {package:?}: segment {segment:?} is not a valid identifier"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Validate that a `FileDescriptorProto.name` is a safe relative proto path
+/// without traversal components, backslashes, drive prefixes, or control
+/// characters.
+fn validate_proto_file_name(name: &str) -> Result<(), CodeGenError> {
+    if name.is_empty() {
+        return Err(CodeGenError::MissingField("file.name"));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(CodeGenError::Other(format!(
+            "invalid descriptor file name {name:?}: contains control characters"
+        )));
+    }
+    if name.starts_with('/') || name.contains('\\') {
+        return Err(CodeGenError::Other(format!(
+            "invalid descriptor file name {name:?}: must be a relative forward-slash path"
+        )));
+    }
+    let bytes = name.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(CodeGenError::Other(format!(
+            "invalid descriptor file name {name:?}: drive prefix is not allowed"
+        )));
+    }
+    if name.split('/').any(|seg| seg == "..") {
+        return Err(CodeGenError::Other(format!(
+            "invalid descriptor file name {name:?}: parent directory traversal is not allowed"
+        )));
+    }
+    Ok(())
+}
+
 fn validate_file(file: &FileDescriptorProto, type_name_prefix: &str) -> Result<(), CodeGenError> {
     use std::collections::HashMap;
 
+    let file_name = file.name.as_deref().unwrap_or("");
+    validate_proto_file_name(file_name)?;
+
     let sentinel = context::SENTINEL_MOD;
     let package = file.package.as_deref().unwrap_or("");
+    validate_package_name(package)?;
     if package.split('.').any(|seg| seg == sentinel) {
         return Err(CodeGenError::ReservedModuleName {
             name: sentinel.to_string(),
@@ -5166,6 +5233,11 @@ fn generate_package_mod(
 /// Format a token stream into a generated-file string with the standard
 /// header comment.
 fn format_tokens(tokens: TokenStream, source: &str) -> Result<String, CodeGenError> {
+    if source.chars().any(char::is_control) {
+        return Err(CodeGenError::Other(format!(
+            "invalid descriptor file name {source:?}: contains control characters"
+        )));
+    }
     let syntax_tree =
         syn::parse2::<syn::File>(tokens).map_err(|e| CodeGenError::InvalidSyntax(e.to_string()))?;
     let formatted = prettyplease::unparse(&syntax_tree);
@@ -5447,7 +5519,7 @@ pub fn package_to_filename(package: &str) -> String {
 /// kinds with non-empty content.
 pub fn proto_path_to_stem(proto_path: &str) -> String {
     let without_ext = proto_path.strip_suffix(".proto").unwrap_or(proto_path);
-    without_ext.replace('/', ".")
+    without_ext.replace(['/', '\\'], ".")
 }
 
 /// Merge downstream [`Companion`](GeneratedFileKind::Companion) files into

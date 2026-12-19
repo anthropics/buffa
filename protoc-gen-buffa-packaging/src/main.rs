@@ -206,7 +206,9 @@ fn generate(request: &CodeGeneratorRequest) -> Result<CodeGeneratorResponse, Str
             format!("file_to_generate entry {proto_name:?} has no FileDescriptorProto")
         })?;
         if selection.include(fd) {
-            packages.insert(fd.package.as_deref().unwrap_or("").to_string());
+            let pkg = fd.package.as_deref().unwrap_or("");
+            buffa_codegen::validate_package_name(pkg).map_err(|e| e.to_string())?;
+            packages.insert(pkg.to_string());
         }
     }
     let entries: Vec<(String, String)> = packages
