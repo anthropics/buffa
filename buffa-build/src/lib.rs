@@ -2620,6 +2620,7 @@ impl Config {
                     &fds.file,
                     &self.codegen_config.feature_overrides,
                 );
+                validate_generated_output_path(&out_dir, &sidecar)?;
                 write_if_changed(&out_dir.join(&sidecar), &fds_bytes)?;
                 let mode = if relative_includes {
                     buffa_codegen::IncludeMode::Relative("")
@@ -2832,9 +2833,11 @@ fn validate_generated_output_path(
         return Err(format!("generated output path must be relative: {rel_name:?}").into());
     }
     let mut cur = out_dir.to_path_buf();
+    let mut saw_normal = false;
     for component in rel.components() {
         match component {
             Component::Normal(part) => {
+                saw_normal = true;
                 cur.push(part);
                 match std::fs::symlink_metadata(&cur) {
                     Ok(meta) if meta.file_type().is_symlink() => {
@@ -2849,8 +2852,10 @@ fn validate_generated_output_path(
                     Err(e) => return Err(e.into()),
                 }
             }
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+            Component::CurDir
+            | Component::ParentDir
+            | Component::RootDir
+            | Component::Prefix(_) => {
                 return Err(format!(
                     "generated output path escapes output directory: {rel_name:?}"
                 )
@@ -2858,14 +2863,20 @@ fn validate_generated_output_path(
             }
         }
     }
+    if !saw_normal {
+        return Err(format!("invalid generated output path: {rel_name:?}").into());
+    }
     Ok(())
 }
 
 /// Write `content` to `path` only if the file doesn't already exist with
 /// identical content. Avoids bumping timestamps on unchanged files, which
 /// prevents unnecessary downstream recompilation. Refuses to write through an
-/// existing symlink.
+/// existing symlink and replaces updated files atomically via a same-directory
+/// temporary file so a racing symlink cannot redirect the write.
 fn write_if_changed(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => {
             return Err(std::io::Error::new(
@@ -2883,7 +2894,15 @@ fn write_if_changed(path: &Path, content: &[u8]) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
-    std::fs::write(path, content)
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(content)?;
+    tmp.flush()?;
+    tmp.persist(path).map_err(|e| e.error)?;
+    Ok(())
 }
 
 /// Invoke `protoc` to produce a `FileDescriptorSet` (serialized bytes).

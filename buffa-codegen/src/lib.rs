@@ -3796,6 +3796,12 @@ impl OutputNames {
 /// `emit_inner_allow` adds a `#![allow(...)]` inner attribute at the top —
 /// valid when the output is used directly as a module file (`mod.rs`),
 /// invalid when consumed via `include!`.
+///
+/// # Panics
+///
+/// Panics if any non-empty `package` segment is not a valid ASCII protobuf
+/// identifier (`[A-Za-z_][A-Za-z0-9_]*`). Call [`validate_package_name`] first
+/// when processing untrusted descriptors.
 pub fn generate_module_tree<F: AsRef<str>, P: AsRef<str>>(
     entries: &[(F, P)],
     include_mode: IncludeMode<'_>,
@@ -4295,24 +4301,6 @@ fn check_field_numbers(
     Ok(())
 }
 
-/// Validate one input descriptor before generating code for it.
-///
-/// Checks, in one walk of the message tree:
-///
-/// - **Required type names**: every message and enum has a non-empty name.
-/// - **Reserved field names**: no field starts with `__buffa_` (would clash
-///   with generated `__buffa_unknown_fields` / `__buffa_cached_size`).
-/// - **Module-name conflicts**: no two sibling messages snake_case to the
-///   same module name (e.g. `HTTPRequest` vs `HttpRequest`).
-/// - **Type-name conflicts**: no two messages or enums nested in one message
-///   escape to the same Rust type name (e.g. `bool` vs `bool_`). The caller
-///   checks the package-level types, which span files.
-/// - **Reserved sentinel**: no package segment, message-module name, or
-///   file-level enum name equals [`SENTINEL_MOD`](context::SENTINEL_MOD).
-///   Ancillary types live under `pkg::__buffa::…`; a proto element
-///   emitting an item named `__buffa` at package root would produce
-///   E0428 against `pub mod __buffa`. This is the only name buffa
-///   reserves in user namespace.
 fn is_valid_proto_ident(segment: &str) -> bool {
     let mut chars = segment.chars();
     let Some(first) = chars.next() else {
@@ -4326,7 +4314,12 @@ fn is_valid_proto_ident(segment: &str) -> bool {
 /// dot-separated ASCII identifiers (`[A-Za-z_][A-Za-z0-9_]*`).
 ///
 /// Prevents path traversal in generated filenames (`<package>.mod.rs`,
-/// `<package>.rs`) and Rust code injection in `generate_module_tree`.
+/// `<package>.rs`) and Rust code injection in [`generate_module_tree`].
+///
+/// # Errors
+///
+/// Returns [`CodeGenError::Other`] if `package` is non-empty and any
+/// `.`-separated segment is empty or not a valid ASCII identifier.
 pub fn validate_package_name(package: &str) -> Result<(), CodeGenError> {
     if package.is_empty() {
         return Ok(());
@@ -4372,6 +4365,24 @@ fn validate_proto_file_name(name: &str) -> Result<(), CodeGenError> {
     Ok(())
 }
 
+/// Validate one input descriptor before generating code for it.
+///
+/// Checks, in one walk of the message tree:
+///
+/// - **Required type names**: every message and enum has a non-empty name.
+/// - **Reserved field names**: no field starts with `__buffa_` (would clash
+///   with generated `__buffa_unknown_fields` / `__buffa_cached_size`).
+/// - **Module-name conflicts**: no two sibling messages snake_case to the
+///   same module name (e.g. `HTTPRequest` vs `HttpRequest`).
+/// - **Type-name conflicts**: no two messages or enums nested in one message
+///   escape to the same Rust type name (e.g. `bool` vs `bool_`). The caller
+///   checks the package-level types, which span files.
+/// - **Reserved sentinel**: no package segment, message-module name, or
+///   file-level enum name equals [`SENTINEL_MOD`](context::SENTINEL_MOD).
+///   Ancillary types live under `pkg::__buffa::…`; a proto element
+///   emitting an item named `__buffa` at package root would produce
+///   E0428 against `pub mod __buffa`. This is the only name buffa
+///   reserves in user namespace.
 fn validate_file(file: &FileDescriptorProto, type_name_prefix: &str) -> Result<(), CodeGenError> {
     use std::collections::HashMap;
 
