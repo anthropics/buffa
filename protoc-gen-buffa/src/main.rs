@@ -225,8 +225,15 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
             // last matching rule wins. Same path grammar as
             // `unknown_fields_in`.
             "deny_unknown_json_fields_in" => {
+                let path = value.trim();
+                if matches!(path, "true" | "false") {
+                    return Err(format!(
+                        "deny_unknown_json_fields_in takes a proto path, not '{path}'; \
+                         use 'deny_unknown_json_fields={path}' for the global setting"
+                    ));
+                }
                 codegen.deny_unknown_json_fields_in.push((
-                    normalize_proto_path(value.trim(), "deny_unknown_json_fields_in")?,
+                    normalize_proto_path(path, "deny_unknown_json_fields_in")?,
                     true,
                 ));
             }
@@ -689,6 +696,10 @@ mod tests {
             "deny_unknown_json_fields_in=...",
         ] {
             assert!(parse_config(params).is_err(), "{params}");
+        }
+        for value in ["true", "false"] {
+            let err = parse_err(&format!("deny_unknown_json_fields_in={value}"));
+            assert!(err.contains("takes a proto path"), "{err}");
         }
     }
 
