@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **Qualify `Option` and `Result` constructors in generated view and JSON deserialize code** (#865). `buffa-codegen` now emits fully qualified `::core::option::Option::{Some,None}` and `::core::result::Result::Err` in generated view decoders, view-to-owned conversions, and custom oneof/message JSON `Deserialize` impls so protobuf packages or consumer modules that define types named `Some`, `None`, or `Err` compile without shadowing errors.
+time: 2026-12-19T01:45:00Z

@@ -26,8 +26,8 @@ fn generate_enum_serde(name_ident: &Ident) -> TokenStream {
 
         impl<'de> ::serde::Deserialize<'de> for #name_ident {
             fn deserialize<__D: ::serde::Deserializer<'de>>(d: __D) -> ::core::result::Result<Self, __D::Error> {
-                struct _V;
-                impl ::serde::de::Visitor<'_> for _V {
+                struct __BuffaVisitor;
+                impl ::serde::de::Visitor<'_> for __BuffaVisitor {
                     type Value = #name_ident;
 
                     fn expecting(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
@@ -73,7 +73,7 @@ fn generate_enum_serde(name_ident: &Ident) -> TokenStream {
                         ::core::result::Result::Ok(::core::default::Default::default())
                     }
                 }
-                d.deserialize_any(_V)
+                d.deserialize_any(__BuffaVisitor)
             }
         }
 

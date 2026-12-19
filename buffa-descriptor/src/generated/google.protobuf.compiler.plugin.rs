@@ -120,16 +120,16 @@ impl ::buffa::Message for Version {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u64;
-        if let Some(v) = self.major {
+        if let ::core::option::Option::Some(v) = self.major {
             size += 1u64 + ::buffa::types::int32_encoded_len(v) as u64;
         }
-        if let Some(v) = self.minor {
+        if let ::core::option::Option::Some(v) = self.minor {
             size += 1u64 + ::buffa::types::int32_encoded_len(v) as u64;
         }
-        if let Some(v) = self.patch {
+        if let ::core::option::Option::Some(v) = self.patch {
             size += 1u64 + ::buffa::types::int32_encoded_len(v) as u64;
         }
-        if let Some(ref v) = self.suffix {
+        if let ::core::option::Option::Some(ref v) = self.suffix {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
         size += self.__buffa_unknown_fields.encoded_len() as u64;
@@ -142,16 +142,16 @@ impl ::buffa::Message for Version {
     ) {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        if let Some(v) = self.major {
+        if let ::core::option::Option::Some(v) = self.major {
             ::buffa::types::put_int32_field(1u32, v, buf);
         }
-        if let Some(v) = self.minor {
+        if let ::core::option::Option::Some(v) = self.minor {
             ::buffa::types::put_int32_field(2u32, v, buf);
         }
-        if let Some(v) = self.patch {
+        if let ::core::option::Option::Some(v) = self.patch {
             ::buffa::types::put_int32_field(3u32, v, buf);
         }
-        if let Some(ref v) = self.suffix {
+        if let ::core::option::Option::Some(ref v) = self.suffix {
             ::buffa::types::put_string_field(4u32, v, buf);
         }
         self.__buffa_unknown_fields.write_to(buf);
@@ -453,7 +453,7 @@ impl ::buffa::Message for CodeGeneratorRequest {
         for v in &self.file_to_generate {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
-        if let Some(ref v) = self.parameter {
+        if let ::core::option::Option::Some(ref v) = self.parameter {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
         if let ::core::option::Option::Some(__v) = self.compiler_version.as_option() {
@@ -493,7 +493,7 @@ impl ::buffa::Message for CodeGeneratorRequest {
         for v in &self.file_to_generate {
             ::buffa::types::put_string_field(1u32, v, buf);
         }
-        if let Some(ref v) = self.parameter {
+        if let ::core::option::Option::Some(ref v) = self.parameter {
             ::buffa::types::put_string_field(2u32, v, buf);
         }
         if let ::core::option::Option::Some(__v) = self.compiler_version.as_option() {
@@ -876,16 +876,16 @@ impl ::buffa::Message for CodeGeneratorResponse {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
         let mut size = 0u64;
-        if let Some(ref v) = self.error {
+        if let ::core::option::Option::Some(ref v) = self.error {
             size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
         }
-        if let Some(v) = self.supported_features {
+        if let ::core::option::Option::Some(v) = self.supported_features {
             size += 1u64 + ::buffa::types::uint64_encoded_len(v) as u64;
         }
-        if let Some(v) = self.minimum_edition {
+        if let ::core::option::Option::Some(v) = self.minimum_edition {
             size += 1u64 + ::buffa::types::int32_encoded_len(v) as u64;
         }
-        if let Some(v) = self.maximum_edition {
+        if let ::core::option::Option::Some(v) = self.maximum_edition {
             size += 1u64 + ::buffa::types::int32_encoded_len(v) as u64;
         }
         for v in &self.file {
@@ -906,16 +906,16 @@ impl ::buffa::Message for CodeGeneratorResponse {
     ) {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        if let Some(ref v) = self.error {
+        if let ::core::option::Option::Some(ref v) = self.error {
             ::buffa::types::put_string_field(1u32, v, buf);
         }
-        if let Some(v) = self.supported_features {
+        if let ::core::option::Option::Some(v) = self.supported_features {
             ::buffa::types::put_uint64_field(2u32, v, buf);
         }
-        if let Some(v) = self.minimum_edition {
+        if let ::core::option::Option::Some(v) = self.minimum_edition {
             ::buffa::types::put_int32_field(3u32, v, buf);
         }
-        if let Some(v) = self.maximum_edition {
+        if let ::core::option::Option::Some(v) = self.maximum_edition {
             ::buffa::types::put_int32_field(4u32, v, buf);
         }
         for v in &self.file {
@@ -1156,8 +1156,8 @@ pub mod code_generator_response {
             fn deserialize<__D: ::serde::Deserializer<'de>>(
                 d: __D,
             ) -> ::core::result::Result<Self, __D::Error> {
-                struct _V;
-                impl ::serde::de::Visitor<'_> for _V {
+                struct __BuffaVisitor;
+                impl ::serde::de::Visitor<'_> for __BuffaVisitor {
                     type Value = Feature;
                     fn expecting(
                         &self,
@@ -1221,7 +1221,7 @@ pub mod code_generator_response {
                         ::core::result::Result::Ok(::core::default::Default::default())
                     }
                 }
-                d.deserialize_any(_V)
+                d.deserialize_any(__BuffaVisitor)
             }
         }
         impl ::buffa::json_helpers::ProtoElemJson for Feature {
@@ -1453,13 +1453,13 @@ pub mod code_generator_response {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
             let mut size = 0u64;
-            if let Some(ref v) = self.name {
+            if let ::core::option::Option::Some(ref v) = self.name {
                 size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
             }
-            if let Some(ref v) = self.insertion_point {
+            if let ::core::option::Option::Some(ref v) = self.insertion_point {
                 size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
             }
-            if let Some(ref v) = self.content {
+            if let ::core::option::Option::Some(ref v) = self.content {
                 size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
             }
             if let ::core::option::Option::Some(__v) = self
@@ -1483,13 +1483,13 @@ pub mod code_generator_response {
         ) {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
-            if let Some(ref v) = self.name {
+            if let ::core::option::Option::Some(ref v) = self.name {
                 ::buffa::types::put_string_field(1u32, v, buf);
             }
-            if let Some(ref v) = self.insertion_point {
+            if let ::core::option::Option::Some(ref v) = self.insertion_point {
                 ::buffa::types::put_string_field(2u32, v, buf);
             }
-            if let Some(ref v) = self.content {
+            if let ::core::option::Option::Some(ref v) = self.content {
                 ::buffa::types::put_string_field(15u32, v, buf);
             }
             if let ::core::option::Option::Some(__v) = self
