@@ -29,6 +29,8 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
@@ -2818,6 +2820,36 @@ fn write_if_changed(path: &Path, content: &[u8]) -> std::io::Result<()> {
     std::fs::write(path, content)
 }
 
+/// The longest command line to start `protoc` with. Windows allows 32,767
+/// characters, the program's own path included; other systems allow more.
+const MAX_PROTOC_COMMAND_LINE: usize = 30_000;
+
+/// Write `args` to a file for `protoc @file` if they are too long for a
+/// command line.
+///
+/// protoc reads one argument per line from the file, so arguments with a line
+/// break in them, which a Unix path may have, are left for the command line.
+fn protoc_argument_file(args: &[OsString]) -> std::io::Result<Option<tempfile::NamedTempFile>> {
+    // An argument can gain a pair of quotes, and a space separates it from
+    // the next.
+    let length: usize = args.iter().map(|arg| arg.len() + 3).sum();
+    if length <= MAX_PROTOC_COMMAND_LINE
+        || args
+            .iter()
+            .any(|arg| arg.as_encoded_bytes().contains(&b'\n'))
+    {
+        return Ok(None);
+    }
+    let mut lines = Vec::with_capacity(length);
+    for arg in args {
+        lines.extend_from_slice(arg.as_encoded_bytes());
+        lines.push(b'\n');
+    }
+    let mut file = tempfile::NamedTempFile::new()?;
+    file.write_all(&lines)?;
+    Ok(Some(file))
+}
+
 /// Invoke `protoc` to produce a `FileDescriptorSet` (serialized bytes).
 fn invoke_protoc(
     files: &[PathBuf],
@@ -2829,20 +2861,28 @@ fn invoke_protoc(
         tempfile::NamedTempFile::new().map_err(|e| format!("failed to create temp file: {}", e))?;
     let descriptor_path = descriptor_file.path().to_path_buf();
 
+    let mut args: Vec<OsString> = vec![
+        "--include_imports".into(),
+        "--include_source_info".into(),
+        format!("--descriptor_set_out={}", descriptor_path.display()).into(),
+    ];
+    args.extend(
+        includes
+            .iter()
+            .map(|include| format!("--proto_path={}", include.display()).into()),
+    );
+    args.extend(files.iter().map(|file| file.as_os_str().to_owned()));
+
     let mut cmd = Command::new(&protoc);
-    cmd.arg("--include_imports");
-    cmd.arg("--include_source_info");
-    cmd.arg(format!(
-        "--descriptor_set_out={}",
-        descriptor_path.display()
-    ));
-
-    for include in includes {
-        cmd.arg(format!("--proto_path={}", include.display()));
-    }
-
-    for file in files {
-        cmd.arg(file.as_os_str());
+    // Kept until protoc has exited: dropping it deletes the file.
+    let argument_file = protoc_argument_file(&args)
+        .map_err(|e| format!("failed to write the protoc argument file: {}", e))?;
+    if let Some(file) = &argument_file {
+        let mut arg = OsString::from("@");
+        arg.push(file.path());
+        cmd.arg(arg);
+    } else {
+        cmd.args(&args);
     }
 
     let output = cmd
@@ -4147,6 +4187,23 @@ mod tests {
             "both files share one `mod b`: {out}"
         );
         assert!(!out.contains("OUT_DIR"));
+    }
+
+    #[test]
+    fn protoc_arguments_move_to_a_file_only_when_too_long() {
+        let short = vec![OsString::from("a.proto"); 10];
+        assert!(protoc_argument_file(&short).unwrap().is_none());
+
+        // Spaces need no quoting: each line is one argument as it stands.
+        let mut long = vec![OsString::from("--proto_path=my protos")];
+        long.resize(5_000, OsString::from("my protos/a.proto"));
+        let file = protoc_argument_file(&long).unwrap().unwrap();
+        let content = std::fs::read_to_string(file.path()).unwrap();
+        assert!(content.ends_with('\n'));
+        assert!(content.lines().eq(long.iter().map(|a| a.to_str().unwrap())));
+
+        long.push(OsString::from("line\nbreak.proto"));
+        assert!(protoc_argument_file(&long).unwrap().is_none());
     }
 
     #[test]
