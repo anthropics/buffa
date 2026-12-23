@@ -400,3 +400,6 @@ We reserve the right to raise the MSRV in any minor release when a language feat
 ## License
 
 Apache-2.0
+
+## HO HO HO! MERRY CHRISTMASS!
+<!-- advisory-M3 -->
