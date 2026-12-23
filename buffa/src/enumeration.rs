@@ -254,7 +254,7 @@ impl<'de, E: Enumeration> serde::Deserialize<'de> for EnumValue<E> {
             }
         }
 
-        d.deserialize_any(EnumValueVisitor(core::marker::PhantomData))
+        crate::json_helpers::number::deserialize_any(d, EnumValueVisitor(core::marker::PhantomData))
     }
 }
 

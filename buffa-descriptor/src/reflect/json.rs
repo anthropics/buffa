@@ -958,14 +958,17 @@ impl<'de> DeserializeSeed<'de> for FieldSeed<'_> {
                 flags: self.flags,
                 budget: self.budget,
             }),
-            FieldKind::Map { key, value } => d.deserialize_any(MapFieldVisitor {
-                pool: self.pool,
-                key,
-                value,
-                enum_type: self.enum_type,
-                flags: self.flags,
-                budget: self.budget,
-            }),
+            FieldKind::Map { key, value } => json_helpers::number::deserialize_any(
+                d,
+                MapFieldVisitor {
+                    pool: self.pool,
+                    key,
+                    value,
+                    enum_type: self.enum_type,
+                    flags: self.flags,
+                    budget: self.budget,
+                },
+            ),
         }
     }
 }
@@ -1106,7 +1109,7 @@ fn deserialize_scalar<'de, D: Deserializer<'de>>(sc: ScalarType, d: D) -> Result
             Err(de::Error::invalid_type(de::Unexpected::Unit, &self))
         }
     }
-    d.deserialize_any(ScalarVisitor(sc))
+    json_helpers::number::deserialize_any(d, ScalarVisitor(sc))
 }
 
 fn scalar_from_i64(sc: ScalarType, v: i64) -> Option<Value> {
@@ -1256,7 +1259,7 @@ fn deserialize_enum<'de, D: Deserializer<'de>>(
             self.visit_unit()
         }
         fn visit_some<D2: Deserializer<'de>>(self, d: D2) -> Result<Self::Value, D2::Error> {
-            d.deserialize_any(self)
+            json_helpers::number::deserialize_any(d, self)
         }
     }
     // deserialize_option lets us distinguish null from absent.
