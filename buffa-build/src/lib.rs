@@ -29,6 +29,8 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
@@ -86,6 +88,9 @@ impl Config {
     }
 
     /// Add `.proto` files to compile.
+    ///
+    /// An input found only under a protoc include directory is watched
+    /// at its resolved path.
     ///
     /// With protoc, [`compile()`](Self::compile) prints a
     /// `cargo:rerun-if-changed` line for each file and for each import found
@@ -1033,6 +1038,12 @@ impl Config {
     /// MessageSet is a legacy Google-internal wire format. Default: `false`
     /// (such messages produce a codegen error). Set to `true` only when
     /// compiling protos that interoperate with old Google-internal services.
+    ///
+    /// A MessageSet stores its items as unknown fields, so each MessageSet
+    /// message must also preserve them: with
+    /// [`preserve_unknown_fields(false)`](Self::preserve_unknown_fields),
+    /// add a [`preserve_unknown_fields_in`](Self::preserve_unknown_fields_in)
+    /// rule for it, or codegen fails.
     #[must_use]
     pub fn allow_message_set(mut self, enabled: bool) -> Self {
         self.codegen_config.allow_message_set = enabled;
@@ -1193,10 +1204,15 @@ impl Config {
     ///
     /// A **custom** `bytes` representation
     /// ([`bytes_type_custom`](Self::bytes_type_custom)) is honored for
-    /// `map<K, bytes>` values too, the same as the built-in `Bytes` — but a
-    /// custom map value (like a custom `repeated` element) must be a crate-local
-    /// type, since codegen emits its `ReflectElement` / `ProtoElemJson` impls
-    /// (the orphan rule forbids them for a foreign type).
+    /// `map<K, bytes>` values too, the same as the built-in `Bytes`. With
+    /// [`generate_json`](Self::generate_json) or vtable reflection
+    /// ([`generate_reflection(true)`](Self::generate_reflection), or
+    /// [`reflect_mode`](Self::reflect_mode) with [`ReflectMode::VTable`]), a
+    /// custom map value (like a custom `repeated` element) must be a
+    /// crate-local type, since codegen emits a `ProtoElemJson` impl for it
+    /// under JSON and a `ReflectElement` impl under vtable reflection (the
+    /// orphan rule forbids them for a foreign type). A build with neither,
+    /// including one with bridge reflection, accepts a foreign type.
     ///
     /// [`strict_utf8_mapping`]: Self::strict_utf8_mapping
     ///
@@ -1281,11 +1297,17 @@ impl Config {
     ///
     /// # Limitations
     ///
-    /// - A **foreign** custom type used as a `repeated` element — or a
-    ///   `map<K, bytes>` value — fails to compile: codegen emits
-    ///   `ReflectElement` / `ProtoElemJson` impls for it, which the orphan rule
-    ///   forbids for a foreign type. Wrap it in a crate-local newtype for those
-    ///   cases; singular / optional / oneof uses work directly.
+    /// - With [`generate_json`](Self::generate_json) or vtable reflection
+    ///   ([`generate_reflection(true)`](Self::generate_reflection), or
+    ///   [`reflect_mode`](Self::reflect_mode) with [`ReflectMode::VTable`]), a
+    ///   **foreign** custom type used as a `repeated` element or a
+    ///   `map<K, bytes>` value fails to compile: codegen emits a
+    ///   `ProtoElemJson` impl for it under JSON and a `ReflectElement` impl
+    ///   under vtable reflection, which the orphan rule forbids for a foreign
+    ///   type. Wrap it in a crate-local newtype for those cases. Singular /
+    ///   optional / oneof uses work directly, as does every use in a build with
+    ///   neither (bridge reflection, [`ReflectMode::Bridge`], emits no such
+    ///   impl).
     /// - A `Custom` rule **does** apply to `map<K, bytes>` values (honored like
     ///   the built-in [`BytesRepr::Bytes`]); only the `map<bytes, bytes>`
     ///   carve-out keeps `Vec<u8>` values.
@@ -1319,7 +1341,9 @@ impl Config {
     /// `".my.pkg.MyMessage.body.small"` for one variant or `".my.pkg"` for a
     /// package (same matching as [`use_bytes_type_in`](Self::use_bytes_type_in)).
     /// Paths are normalized as for [`bytes_type_in`](Self::bytes_type_in). A
-    /// rule that matches no variant is not reported.
+    /// rule that matches no variant is reported as a
+    /// [`FieldTypeRuleMatchedNothing`](buffa_codegen::CodeGenWarning::FieldTypeRuleMatchedNothing)
+    /// warning; note that a variant path includes the oneof's name.
     ///
     /// Recursive variants cannot be stored inline (the type would be
     /// unsized). A rule that names a recursive variant *exactly* is rejected
@@ -1419,9 +1443,11 @@ impl Config {
     ///
     /// # Limitations
     ///
-    /// - Under vtable reflection ([`reflect_mode`](Self::reflect_mode) with
-    ///   `ReflectMode::VTable`), a **foreign** custom type used as a `repeated`
-    ///   element or as a `map` key or value fails to compile: codegen emits a
+    /// - Under vtable reflection
+    ///   ([`generate_reflection(true)`](Self::generate_reflection), or
+    ///   [`reflect_mode`](Self::reflect_mode) with [`ReflectMode::VTable`]), a
+    ///   **foreign** custom type used as a `repeated` element or as a `map` key
+    ///   or value fails to compile: codegen emits a
     ///   `ReflectElement` or `ReflectMapKey` impl for it, which the orphan rule
     ///   forbids for a foreign type. Wrap it in a crate-local newtype for
     ///   those cases; singular / optional / oneof uses work directly.
@@ -1569,7 +1595,13 @@ impl Config {
     ///   `FromIterator` / `ReflectMap` / serde / `arbitrary` bounds documented on
     ///   `buffa::map_codec::MapStorage` (the canonical list). JSON and
     ///   `arbitrary` work for every proto map key/value type regardless of the
-    ///   container.
+    ///   container. A `buffa-remote-derive` newtype gets the serde impls from
+    ///   `#[buffa(remote = ..., serde)]`, which forward to the remote map's own
+    ///   (so it must implement serde, usually through its crate's `serde`
+    ///   feature), and the `Arbitrary` impl from the `arbitrary` key, which
+    ///   needs nothing from the remote map. The `MapStorage` derive does not
+    ///   generate `Default`, `FromIterator<(K, V)>` or `ReflectMap`; write those
+    ///   by hand.
     /// - A path that does not parse as a Rust type is reported as a codegen
     ///   error from [`compile`](Self::compile).
     #[must_use]
@@ -1591,7 +1623,9 @@ impl Config {
     /// narrower overrides after.
     ///
     /// Paths are normalized as for [`bytes_type_in`](Self::bytes_type_in). A
-    /// rule that matches no field is not reported.
+    /// rule that matches no field or oneof variant is reported as a
+    /// [`FieldTypeRuleMatchedNothing`](buffa_codegen::CodeGenWarning::FieldTypeRuleMatchedNothing)
+    /// warning.
     ///
     /// The default `Inline` is recursion-aware (recursive fields stay on
     /// `Box`), so this knob is for opting *out*: `PointerRepr::Box` for large
@@ -1805,8 +1839,14 @@ impl Config {
     ///   `buffa_descriptor`'s `ReflectList` (not derivable, but a `Vec`-backed
     ///   newtype can delegate to the inner `Vec<T>`). Under JSON it must
     ///   implement `serde::Serialize` / `Deserialize`; under `generate_arbitrary`,
-    ///   `arbitrary::Arbitrary` (derivable on a newtype). See `buffa::ProtoList`
-    ///   for a worked newtype example.
+    ///   `arbitrary::Arbitrary` (derivable on a newtype). A
+    ///   `buffa-remote-derive` newtype gets the serde impls from
+    ///   `#[buffa(remote = ..., serde)]`, which forward to the remote
+    ///   collection's own (so it must implement serde, usually through its
+    ///   crate's `serde` feature), and the `Arbitrary` impl from the
+    ///   `arbitrary` key, which needs nothing from the remote collection. The
+    ///   `ProtoList` derive does not generate `Default` or `ReflectList`; write
+    ///   those by hand. See `buffa::ProtoList` for a worked newtype example.
     #[must_use]
     pub fn repeated_type_custom_in(self, template: &str, paths: &[impl AsRef<str>]) -> Self {
         self.repeated_type_in(RepeatedRepr::Custom(template.to_string()), paths)
@@ -2305,6 +2345,9 @@ impl Config {
     /// then include this single file instead of manually creating the
     /// module tree.
     ///
+    /// [`compile`](Self::compile) rejects an include file with the same path
+    /// as a generated Rust file.
+    ///
     /// The form of the emitted `include!` directives depends on whether
     /// [`out_dir`](Self::out_dir) was set:
     ///
@@ -2580,6 +2623,19 @@ impl Config {
         // any file.
         for file in &generated {
             validate_generated_output_path(&out_dir, &file.name)?;
+        }
+
+        if let Some(name) = &self.include_file {
+            let target = out_dir.join(name);
+            if generated
+                .iter()
+                .any(|file| out_dir.join(&file.name) == target)
+            {
+                return Err(format!(
+                    "include_file {name:?} would overwrite a generated file. Choose a different name."
+                )
+                .into());
+            }
         }
 
         // Write output files; collect (name, package) for PackageMod entries.
@@ -2932,6 +2988,36 @@ fn write_if_changed(path: &Path, content: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The longest command line to start `protoc` with. Windows allows 32,767
+/// characters, the program's own path included; other systems allow more.
+const MAX_PROTOC_COMMAND_LINE: usize = 30_000;
+
+/// Write `args` to a file for `protoc @file` if they are too long for a
+/// command line.
+///
+/// protoc reads one argument per line from the file, so arguments with a line
+/// break in them, which a Unix path may have, are left for the command line.
+fn protoc_argument_file(args: &[OsString]) -> std::io::Result<Option<tempfile::NamedTempFile>> {
+    // An argument can gain a pair of quotes, and a space separates it from
+    // the next.
+    let length: usize = args.iter().map(|arg| arg.len() + 3).sum();
+    if length <= MAX_PROTOC_COMMAND_LINE
+        || args
+            .iter()
+            .any(|arg| arg.as_encoded_bytes().contains(&b'\n'))
+    {
+        return Ok(None);
+    }
+    let mut lines = Vec::with_capacity(length);
+    for arg in args {
+        lines.extend_from_slice(arg.as_encoded_bytes());
+        lines.push(b'\n');
+    }
+    let mut file = tempfile::NamedTempFile::new()?;
+    file.write_all(&lines)?;
+    Ok(Some(file))
+}
+
 /// Invoke `protoc` to produce a `FileDescriptorSet` (serialized bytes).
 fn invoke_protoc(
     files: &[PathBuf],
@@ -2943,20 +3029,28 @@ fn invoke_protoc(
         tempfile::NamedTempFile::new().map_err(|e| format!("failed to create temp file: {}", e))?;
     let descriptor_path = descriptor_file.path().to_path_buf();
 
+    let mut args: Vec<OsString> = vec![
+        "--include_imports".into(),
+        "--include_source_info".into(),
+        format!("--descriptor_set_out={}", descriptor_path.display()).into(),
+    ];
+    args.extend(
+        includes
+            .iter()
+            .map(|include| format!("--proto_path={}", include.display()).into()),
+    );
+    args.extend(files.iter().map(|file| file.as_os_str().to_owned()));
+
     let mut cmd = Command::new(&protoc);
-    cmd.arg("--include_imports");
-    cmd.arg("--include_source_info");
-    cmd.arg(format!(
-        "--descriptor_set_out={}",
-        descriptor_path.display()
-    ));
-
-    for include in includes {
-        cmd.arg(format!("--proto_path={}", include.display()));
-    }
-
-    for file in files {
-        cmd.arg(file.as_os_str());
+    // Kept until protoc has exited: dropping it deletes the file.
+    let argument_file = protoc_argument_file(&args)
+        .map_err(|e| format!("failed to write the protoc argument file: {}", e))?;
+    if let Some(file) = &argument_file {
+        let mut arg = OsString::from("@");
+        arg.push(file.path());
+        cmd.arg(arg);
+    } else {
+        cmd.args(&args);
     }
 
     let output = cmd
@@ -3092,7 +3186,17 @@ fn protoc_rerun_if_changed_paths(
     includes: &[PathBuf],
     script_out_dir: Option<&Path>,
 ) -> Vec<PathBuf> {
-    let mut paths: BTreeSet<PathBuf> = files.iter().cloned().collect();
+    // protoc accepts inputs relative to an include root. Watching that
+    // name in the crate directory makes Cargo rerun the script on every
+    // build if the file only exists under the include root.
+    let mut paths: BTreeSet<PathBuf> = files
+        .iter()
+        .map(|file| match (file.try_exists(), file.to_str()) {
+            (Ok(false), Some(name)) => resolve_descriptor_name_under_include(name, includes)
+                .unwrap_or_else(|| file.clone()),
+            _ => file.clone(),
+        })
+        .collect();
     for file in &fds.file {
         if let Some(name) = file.name.as_deref() {
             if let Some(path) = resolve_descriptor_name_under_include(name, includes) {
@@ -3936,6 +4040,15 @@ mod tests {
         .into_iter()
         .collect();
         assert_eq!(got, expected);
+
+        // protoc also accepts the same input relative to its include root.
+        // Watching the nonexistent crate-relative name would force a rebuild.
+        let virtual_input = [PathBuf::from("svc/service.proto")];
+        let fallback = dir.path().join("fallback");
+        std::fs::create_dir_all(fallback.join("svc")).unwrap();
+        std::fs::write(fallback.join("svc/service.proto"), b"").unwrap();
+        let got = protoc_rerun_if_changed_paths(&fds, &virtual_input, &[include, fallback], None);
+        assert_eq!(got.into_iter().collect::<BTreeSet<_>>(), expected);
     }
 
     #[test]
@@ -4008,6 +4121,11 @@ mod tests {
             .into_iter()
             .collect();
         assert_eq!(got, expected);
+
+        // The same exclusion applies when protoc resolves the input in OUT_DIR.
+        let virtual_input = [PathBuf::from("generated.proto")];
+        let got = protoc_rerun_if_changed_paths(&fds, &virtual_input, &includes, Some(&out_dir));
+        assert_eq!(got.into_iter().collect::<BTreeSet<_>>(), expected);
 
         // Without OUT_DIR, every file is watched.
         assert_eq!(
@@ -4112,7 +4230,7 @@ mod tests {
         );
     }
 
-    fn config_with_excluded_package() -> Config {
+    fn config_with_example_proto() -> Config {
         use buffa_codegen::generated::descriptor::{DescriptorProto, FileDescriptorProto};
 
         let file = FileDescriptorProto {
@@ -4128,7 +4246,29 @@ mod tests {
         Config::new()
             .descriptor_set_bytes(buffa_codegen::encode_descriptor_set(&[file], &[]))
             .files(&["example.proto"])
-            .exclude_package("example")
+    }
+
+    fn config_with_excluded_package() -> Config {
+        config_with_example_proto().exclude_package("example")
+    }
+
+    #[test]
+    fn include_file_rejects_generated_names_before_writing() {
+        for name in ["example.rs", "example.mod.rs"] {
+            let dir = tempfile::tempdir().unwrap();
+            let err = config_with_example_proto()
+                .out_dir(dir.path())
+                .include_file(name)
+                .compile()
+                .unwrap_err();
+
+            let message = err.to_string();
+            assert!(
+                message.contains(name) && message.contains("overwrite"),
+                "{err}"
+            );
+            assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());
+        }
     }
 
     #[test]
@@ -4261,6 +4401,23 @@ mod tests {
             "both files share one `mod b`: {out}"
         );
         assert!(!out.contains("OUT_DIR"));
+    }
+
+    #[test]
+    fn protoc_arguments_move_to_a_file_only_when_too_long() {
+        let short = vec![OsString::from("a.proto"); 10];
+        assert!(protoc_argument_file(&short).unwrap().is_none());
+
+        // Spaces need no quoting: each line is one argument as it stands.
+        let mut long = vec![OsString::from("--proto_path=my protos")];
+        long.resize(5_000, OsString::from("my protos/a.proto"));
+        let file = protoc_argument_file(&long).unwrap().unwrap();
+        let content = std::fs::read_to_string(file.path()).unwrap();
+        assert!(content.ends_with('\n'));
+        assert!(content.lines().eq(long.iter().map(|a| a.to_str().unwrap())));
+
+        long.push(OsString::from("line\nbreak.proto"));
+        assert!(protoc_argument_file(&long).unwrap().is_none());
     }
 
     #[test]

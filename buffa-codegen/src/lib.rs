@@ -568,10 +568,15 @@ pub enum BytesRepr {
     ///
     /// # Limitations
     ///
-    /// - A *foreign* custom type used as a `repeated` element fails to compile
-    ///   (the emitted `ReflectElement` / `ProtoElemJson` impls violate the
-    ///   orphan rule). Wrap it in a crate-local newtype for that case; singular
-    ///   / optional / oneof uses work with a foreign type directly.
+    /// - With [`generate_json`](CodeGenConfig::generate_json) or
+    ///   [`generate_reflection_vtable`](CodeGenConfig::generate_reflection_vtable)
+    ///   (vtable reflection, which `buffa_build`'s `generate_reflection(true)`
+    ///   selects), a *foreign* custom type used as a `repeated` element fails
+    ///   to compile (the emitted `ProtoElemJson` / `ReflectElement` impls
+    ///   violate the orphan rule). Wrap it in a crate-local newtype for that
+    ///   case. Singular / optional / oneof uses work with a foreign type
+    ///   directly, and with neither setting (bridge reflection included), a
+    ///   foreign type works as a `repeated` element too.
     /// - A `Custom` rule applies to `map<K, bytes>` values, as
     ///   [`Bytes`](BytesRepr::Bytes) does. With `generate_json` or
     ///   `generate_reflection_vtable`, codegen emits `ProtoElemJson` /
@@ -670,7 +675,14 @@ pub enum MapRepr {
     ///   listed on that trait's docs (the canonical list). JSON and `arbitrary`
     ///   now work for every proto map key/value type regardless of the container.
     ///   The buffa-provided [`BTreeMap`](MapRepr::BTreeMap) already satisfies every
-    ///   bound, so prefer it unless you need a specific foreign map.
+    ///   bound, so prefer it unless you need a specific foreign map. A
+    ///   `buffa-remote-derive` newtype over a foreign map gets the serde impls
+    ///   from `#[buffa(remote = ..., serde)]`, which forward to the remote
+    ///   map's own (so it must implement serde, usually through its crate's
+    ///   `serde` feature), and the `Arbitrary` impl from the `arbitrary` key,
+    ///   which needs nothing from the remote map. The `MapStorage` derive does
+    ///   not generate `Default`, `FromIterator<(K, V)>` or `ReflectMap`; write
+    ///   those by hand.
     Custom(String),
 }
 
@@ -930,7 +942,14 @@ pub enum RepeatedRepr {
     ///   `buffa_descriptor`'s `ReflectList` (a `Vec`-backed newtype can delegate
     ///   to the inner `Vec<T>: ReflectList`). Under JSON it must implement
     ///   `serde::Serialize` / `Deserialize`; under the `arbitrary` feature,
-    ///   `arbitrary::Arbitrary` (derivable on a newtype).
+    ///   `arbitrary::Arbitrary` (derivable on a newtype). A
+    ///   `buffa-remote-derive` newtype gets the serde impls from
+    ///   `#[buffa(remote = ..., serde)]`, which forward to the remote
+    ///   collection's own (so it must implement serde, usually through its
+    ///   crate's `serde` feature), and the `Arbitrary` impl from the
+    ///   `arbitrary` key, which needs nothing from the remote collection. The
+    ///   `ProtoList` derive does not generate `Default` or `ReflectList`; write
+    ///   those by hand.
     /// - A `repeated <self-type>` field becomes `Collection<Self>`, so the
     ///   collection must be heap-backed; an inline collection (`SmallVec<[Self;
     ///   N]>`) would be infinitely sized and fail to compile.
@@ -1399,8 +1418,11 @@ pub struct CodeGenConfig {
     /// matching as [`bytes_fields`](Self::bytes_fields). Fields matching no rule
     /// use `Box<T>`.
     ///
-    /// Applies to singular (and proto2 optional/required) message fields only —
-    /// not repeated message fields (a collection) or oneof message variants.
+    /// Applies to singular (and proto2 optional/required) message fields and to
+    /// boxed oneof message/group variants, which are matched by the variant's
+    /// path (`.my.pkg.Msg.oneof.member`) — not to repeated message fields (a
+    /// collection). A rule that matches no field or oneof variant path of a
+    /// generated message produces [`CodeGenWarning::FieldTypeRuleMatchedNothing`].
     pub pointer_fields: Vec<(String, PointerRepr)>,
     /// Ordered (proto-path-prefix, [`RepeatedRepr`]) rules selecting the owned
     /// Rust collection for `repeated` fields. Later rules win, with the same
@@ -1446,7 +1468,9 @@ pub struct CodeGenConfig {
     /// (`"."` matches every variant). Recursive variants cannot be stored
     /// inline (the type would be unsized): an entry naming one *exactly* is
     /// rejected at codegen time, while a broader prefix entry silently keeps
-    /// recursive variants boxed and inlines the rest.
+    /// recursive variants boxed and inlines the rest. An entry that matches no
+    /// oneof variant path (`.my.pkg.Msg.oneof.member`) of a generated message
+    /// produces [`CodeGenWarning::FieldTypeRuleMatchedNothing`].
     pub unboxed_oneof_fields: Vec<String>,
     /// Honor `features.utf8_validation = NONE` by emitting `Vec<u8>` / `&[u8]`
     /// for such string fields instead of `String` / `&str`.
@@ -1472,6 +1496,11 @@ pub struct CodeGenConfig {
     /// When `false` (the default), encountering such a message is a codegen
     /// error — the flag exists to make MessageSet use explicit, since the
     /// format is obsolete outside of interop with very old Google protos.
+    ///
+    /// A MessageSet stores its items as unknown fields, so each MessageSet
+    /// message must also preserve them (see
+    /// [`preserve_unknown_fields`](Self::preserve_unknown_fields)); one that
+    /// does not is a codegen error.
     pub allow_message_set: bool,
     /// Whether to emit `impl buffa::text::TextFormat` on generated message
     /// structs for textproto (human-readable text format) encoding/decoding.
@@ -2457,9 +2486,15 @@ pub enum CodeGenWarning {
     },
     /// A [`bytes_fields`](CodeGenConfig::bytes_fields),
     /// [`string_fields`](CodeGenConfig::string_fields),
-    /// [`map_fields`](CodeGenConfig::map_fields) or
-    /// [`repeated_fields`](CodeGenConfig::repeated_fields) rule matched no
-    /// field of a message generated by this call, so it changed nothing.
+    /// [`map_fields`](CodeGenConfig::map_fields),
+    /// [`repeated_fields`](CodeGenConfig::repeated_fields),
+    /// [`pointer_fields`](CodeGenConfig::pointer_fields) or
+    /// [`unboxed_oneof_fields`](CodeGenConfig::unboxed_oneof_fields) rule
+    /// matched no field of a message generated by this call, so it changed
+    /// nothing. Those last two lists address a oneof variant as
+    /// `.my.pkg.Msg.oneof.member`, so for them a oneof member's own field path
+    /// (`.my.pkg.Msg.member`) matches nothing; `unboxed_oneof_fields` rules
+    /// match oneof variants only.
     ///
     /// Usually a typo, a path without its leading dot or its package, a
     /// prost-style suffix path such as `"items"`, or a path into a map-entry
@@ -2476,7 +2511,8 @@ pub enum CodeGenWarning {
         /// (`buffa-build` has normalized it).
         rule: String,
         /// The [`CodeGenConfig`] list that contains the rule: `"bytes_fields"`,
-        /// `"string_fields"`, `"map_fields"` or `"repeated_fields"`.
+        /// `"string_fields"`, `"map_fields"`, `"repeated_fields"`,
+        /// `"pointer_fields"` or `"unboxed_oneof_fields"`.
         option: &'static str,
         /// Whether the rule matches a field of a message that this call does
         /// not generate: one in an imported file, or in a package under
@@ -2518,6 +2554,8 @@ fn field_type_rule_builders(option: &str) -> &'static str {
         "string_fields" => "string_type_in / string_type_custom_in",
         "map_fields" => "map_type_in / map_type_custom_in",
         "repeated_fields" => "repeated_type_in / repeated_type_custom_in",
+        "pointer_fields" => "box_type_in / box_type_custom_in",
+        "unboxed_oneof_fields" => "unbox_oneof_in",
         _ => "",
     }
 }
@@ -2738,12 +2776,24 @@ impl core::fmt::Display for CodeGenWarning {
                          exclude_package), so it changed nothing here"
                     )
                 } else {
+                    let (target, paths) = match *option {
+                        "pointer_fields" => (
+                            "field or oneof variant",
+                            "'.my.pkg', '.my.pkg.Msg', '.my.pkg.Msg.field' or \
+                             '.my.pkg.Msg.oneof.member'",
+                        ),
+                        "unboxed_oneof_fields" => (
+                            "oneof variant",
+                            "'.my.pkg', '.my.pkg.Msg' or '.my.pkg.Msg.oneof.member', \
+                             with the oneof's name",
+                        ),
+                        _ => ("field", "'.my.pkg', '.my.pkg.Msg' or '.my.pkg.Msg.field'"),
+                    };
                     write!(
                         f,
-                        "matched no field of a generated message, so it changed nothing — \
+                        "matched no {target} of a generated message, so it changed nothing — \
                          a rule is a fully-qualified proto path with its leading dot \
-                         ('.my.pkg', '.my.pkg.Msg' or '.my.pkg.Msg.field'); a bare name \
-                         such as 'field' or 'Msg.field' does not match"
+                         ({paths}); a bare name such as 'field' or 'Msg.field' does not match"
                     )
                 }
             }
@@ -2851,6 +2901,62 @@ fn rule_matches_field_in(
     rule == "."
         || generated_files(file_descriptors, file_names)
             .any(|(fd, package_fqn)| any_field_matches(rule, &package_fqn, &fd.message_type))
+}
+
+/// Whether `rule` (a leading-dot proto path prefix) matches the path that
+/// [`CodeGenConfig::pointer_fields`] and [`CodeGenConfig::unboxed_oneof_fields`]
+/// look up for at least one field of a message, nested messages included,
+/// declared in the files named by `file_names`: `.<message>.<oneof>.<member>`
+/// for a real oneof member, and, when `plain_fields` is set, `.<message>.<field>`
+/// for any other field. The fields of a map-entry message do not count.
+fn rule_matches_member_in(
+    rule: &str,
+    file_descriptors: &[FileDescriptorProto],
+    file_names: &[String],
+    plain_fields: bool,
+) -> bool {
+    fn any_matches(
+        rule: &str,
+        parent_fqn: &str,
+        messages: &[DescriptorProto],
+        plain: bool,
+    ) -> bool {
+        messages.iter().any(|m| {
+            let is_map_entry = m
+                .options
+                .as_option()
+                .and_then(|o| o.map_entry)
+                .unwrap_or(false);
+            if is_map_entry {
+                return false;
+            }
+            let fqn = format!("{parent_fqn}.{}", m.name.as_deref().unwrap_or(""));
+            m.field.iter().any(|f| {
+                let name = f.name.as_deref().unwrap_or("");
+                let path = if impl_message::is_real_oneof_member(f) {
+                    let Some(oneof_name) = f
+                        .oneof_index
+                        .and_then(|i| usize::try_from(i).ok())
+                        .and_then(|i| m.oneof_decl.get(i))
+                        .and_then(|o| o.name.as_deref())
+                    else {
+                        return false;
+                    };
+                    format!("{fqn}.{oneof_name}.{name}")
+                } else if plain {
+                    format!("{fqn}.{name}")
+                } else {
+                    return false;
+                };
+                context::matches_proto_prefix(rule, &path)
+            }) || any_matches(rule, &fqn, &m.nested_type, plain)
+        })
+    }
+
+    rule == "."
+        || generated_files(file_descriptors, file_names).any(|(fd, package_fqn)| {
+            any_matches(rule, &package_fqn, &fd.message_type, plain_fields)
+        })
 }
 
 /// The paths of a field-type rule list such as
@@ -3556,11 +3662,23 @@ pub fn generate_with_diagnostics(
         ("string_fields", rule_paths(&config.string_fields)),
         ("map_fields", rule_paths(&config.map_fields)),
         ("repeated_fields", rule_paths(&config.repeated_fields)),
+        ("pointer_fields", rule_paths(&config.pointer_fields)),
+        (
+            "unboxed_oneof_fields",
+            config.unboxed_oneof_fields.iter().collect(),
+        ),
     ];
+    // `pointer_fields` and `unboxed_oneof_fields` address a oneof variant as
+    // `.pkg.Msg.oneof.member`, not by the member's field path.
+    let matches = |option: &str, rule: &str, file_names: &[String]| match option {
+        "pointer_fields" => rule_matches_member_in(rule, file_descriptors, file_names, true),
+        "unboxed_oneof_fields" => rule_matches_member_in(rule, file_descriptors, file_names, false),
+        _ => rule_matches_field_in(rule, file_descriptors, file_names),
+    };
     let mut every_file: Option<Vec<String>> = None;
     for (option, rules) in field_type_rules {
         for rule in rules {
-            if rule_matches_field_in(rule, file_descriptors, files_to_generate) {
+            if matches(option, rule, files_to_generate) {
                 continue;
             }
             let every_file: &[String] = every_file.get_or_insert_with(|| {
@@ -3572,7 +3690,7 @@ pub fn generate_with_diagnostics(
             ctx.warn(CodeGenWarning::FieldTypeRuleMatchedNothing {
                 rule: rule.clone(),
                 option,
-                matches_ungenerated: rule_matches_field_in(rule, file_descriptors, every_file),
+                matches_ungenerated: matches(option, rule, every_file),
             });
         }
     }
@@ -4674,7 +4792,7 @@ fn generate_proto_content(
             });
             // The owned-view wrapper gets the same natural-path treatment as
             // the view struct, so `pkg::FooOwnedView` works out of the box.
-            let owned_view_ident = format_ident!("{rust_name}OwnedView");
+            let owned_view_ident = ctx.owned_view_ident(&proto_fqn, &rust_name);
             root_reexports.push(message::ReexportCandidate {
                 name: owned_view_ident.to_string(),
                 tokens: feature_gates::cfg_block(
@@ -5835,6 +5953,20 @@ pub enum CodeGenError {
          wire format — set allow_message_set(true) if this is intentional"
     )]
     MessageSetNotSupported { message_name: String },
+    /// The input contains a message with `option message_set_wire_format = true`
+    /// that does not preserve unknown fields
+    /// ([`CodeGenConfig::preserve_unknown_fields`] and
+    /// [`CodeGenConfig::preserve_unknown_fields_in`] resolve to `false` for it).
+    ///
+    /// A MessageSet has no regular fields: its items are stored only as
+    /// unknown fields, so without that store the type could hold no data.
+    #[error(
+        "message '{message_name}' uses `option message_set_wire_format = true` \
+         but does not preserve unknown fields; a MessageSet stores its items as \
+         unknown fields, so enable preserve_unknown_fields for it, for example \
+         with a preserve_unknown_fields_in rule for '.{message_name}'"
+    )]
+    MessageSetWithoutUnknownFields { message_name: String },
     /// A custom attribute string configured via [`CodeGenConfig::type_attributes`],
     /// [`CodeGenConfig::field_attributes`], [`CodeGenConfig::message_attributes`],
     /// [`CodeGenConfig::enum_attributes`], [`CodeGenConfig::oneof_attributes`],

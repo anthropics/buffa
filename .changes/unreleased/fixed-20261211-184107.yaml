@@ -1,0 +1,3 @@
+kind: Fixed
+body: Correct the prost migration guide’s singular message field examples for both inline and boxed fields, and show how nested field presence affects equality (#650).
+time: 2026-12-11T18:41:07.34193+05:30
