@@ -2343,6 +2343,9 @@ impl Config {
     /// then include this single file instead of manually creating the
     /// module tree.
     ///
+    /// [`compile`](Self::compile) rejects an include file with the same path
+    /// as a generated Rust file.
+    ///
     /// The form of the emitted `include!` directives depends on whether
     /// [`out_dir`](Self::out_dir) was set:
     ///
@@ -2611,6 +2614,19 @@ impl Config {
         // their normal `cargo build` output.
         for warning in warnings {
             println!("cargo:warning=buffa: {warning}");
+        }
+
+        if let Some(name) = &self.include_file {
+            let target = out_dir.join(name);
+            if generated
+                .iter()
+                .any(|file| out_dir.join(&file.name) == target)
+            {
+                return Err(format!(
+                    "include_file {name:?} would overwrite a generated file. Choose a different name."
+                )
+                .into());
+            }
         }
 
         // Write output files; collect (name, package) for PackageMod entries.
@@ -4060,7 +4076,7 @@ mod tests {
         );
     }
 
-    fn config_with_excluded_package() -> Config {
+    fn config_with_example_proto() -> Config {
         use buffa_codegen::generated::descriptor::{DescriptorProto, FileDescriptorProto};
 
         let file = FileDescriptorProto {
@@ -4076,7 +4092,29 @@ mod tests {
         Config::new()
             .descriptor_set_bytes(buffa_codegen::encode_descriptor_set(&[file], &[]))
             .files(&["example.proto"])
-            .exclude_package("example")
+    }
+
+    fn config_with_excluded_package() -> Config {
+        config_with_example_proto().exclude_package("example")
+    }
+
+    #[test]
+    fn include_file_rejects_generated_names_before_writing() {
+        for name in ["example.rs", "example.mod.rs"] {
+            let dir = tempfile::tempdir().unwrap();
+            let err = config_with_example_proto()
+                .out_dir(dir.path())
+                .include_file(name)
+                .compile()
+                .unwrap_err();
+
+            let message = err.to_string();
+            assert!(
+                message.contains(name) && message.contains("overwrite"),
+                "{err}"
+            );
+            assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());
+        }
     }
 
     #[test]
