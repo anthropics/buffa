@@ -1657,6 +1657,15 @@ pub struct CodeGenConfig {
     ///
     /// Defaults to `true`.
     pub generate_with_setters: bool,
+    /// Mark fields and enum values that have `[deprecated = true]` with
+    /// `#[deprecated]`.
+    ///
+    /// Turn this off where a build that denies warnings would otherwise fail
+    /// each time a `.proto` file deprecates a field that is still in use. A
+    /// `#[deprecated]` given through `field_attributes` still applies.
+    ///
+    /// Defaults to `true`.
+    pub deprecated_markers: bool,
     /// Encode map entries as prost does: leave an entry's key or value out
     /// when it holds what a missing field decodes to, and a message value when
     /// it encodes to nothing.
@@ -2071,6 +2080,7 @@ impl Default for CodeGenConfig {
             oneof_struct_field_attributes: Vec::new(),
             gate_impls_on_crate_features: false,
             generate_with_setters: true,
+            deprecated_markers: true,
             map_entries_omit_defaults: false,
             generate_reflection: false,
             generate_reflection_vtable: false,

@@ -495,6 +495,16 @@ impl Config {
         self
     }
 
+    /// Mark fields and enum values that have `[deprecated = true]` with
+    /// `#[deprecated]` (default: on).
+    ///
+    /// See [`CodeGenConfig::deprecated_markers`] for when to turn this off.
+    #[must_use]
+    pub fn deprecated_markers(mut self, enabled: bool) -> Self {
+        self.codegen_config.deprecated_markers = enabled;
+        self
+    }
+
     /// Enable reflection on generated types (default: off).
     ///
     /// `generate_reflection(true)` selects [`ReflectMode::VTable`] — the fast

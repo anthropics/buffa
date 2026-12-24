@@ -2055,7 +2055,7 @@ fn generate_field(
     // wins. Either source marks the field and its `with_*` setter, and either
     // one makes the generated items that visit this message's fields need a
     // guard, so neither the field nor the setter can be reached quietly.
-    let option_deprecated = is_deprecated(field);
+    let option_deprecated = is_deprecated(ctx, field);
     let caller_deprecated = caller_deprecated_attr(ctx, &field_fqn);
     let deprecated_attr =
         (option_deprecated && !caller_deprecated).then(|| quote! { #[deprecated] });
@@ -2163,16 +2163,22 @@ pub(crate) fn field_is_deprecated(
     field: &crate::generated::descriptor::FieldDescriptorProto,
     field_fqn: &str,
 ) -> bool {
-    is_deprecated(field) || caller_deprecated_attr(ctx, field_fqn)
+    is_deprecated(ctx, field) || caller_deprecated_attr(ctx, field_fqn)
 }
 
-/// True when the field carries `[deprecated = true]`.
-pub(crate) fn is_deprecated(field: &crate::generated::descriptor::FieldDescriptorProto) -> bool {
-    field
-        .options
-        .as_option()
-        .and_then(|o| o.deprecated)
-        .unwrap_or(false)
+/// True when the field carries `[deprecated = true]` and
+/// [`CodeGenConfig::deprecated_markers`](crate::CodeGenConfig::deprecated_markers)
+/// is on.
+fn is_deprecated(
+    ctx: &CodeGenContext,
+    field: &crate::generated::descriptor::FieldDescriptorProto,
+) -> bool {
+    ctx.config.deprecated_markers
+        && field
+            .options
+            .as_option()
+            .and_then(|o| o.deprecated)
+            .unwrap_or(false)
 }
 
 /// True when a caller-supplied `field_attribute` that matches `fqn` already
