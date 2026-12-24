@@ -28,6 +28,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::cell::OnceCell;
 
 use crate::desc::{
     EnumDescriptor, EnumIndex, EnumValueDescriptor, ExtensionDescriptor, ExtensionIndex,
@@ -1255,7 +1256,38 @@ struct LinkScope<'a> {
     allows_required_labels: bool,
     /// Itself, its direct and weak dependencies, and their transitive
     /// `public_dependency` closure; `None` when visibility is not enforced.
-    visible: Option<&'a BTreeSet<usize>>,
+    visible: Option<&'a VisibleFiles<'a>>,
+}
+
+/// The files whose types one file may reference.
+struct VisibleFiles<'a> {
+    /// The file itself and the files it imports.
+    direct: BTreeSet<usize>,
+    /// What each file re-exports through `import public`.
+    public_imports: &'a [Vec<usize>],
+    /// Whether `direct` re-exports each file, transitively. Computed for the
+    /// first reference to a type that is not in `direct`: the walk for every
+    /// file would be quadratic in the length of a chain of public imports.
+    reexported: OnceCell<Vec<bool>>,
+}
+
+impl VisibleFiles<'_> {
+    fn contains(&self, file: usize) -> bool {
+        self.direct.contains(&file) || self.reexported.get_or_init(|| self.walk_reexports())[file]
+    }
+
+    fn walk_reexports(&self) -> Vec<bool> {
+        let mut reexported = alloc::vec![false; self.public_imports.len()];
+        let mut frontier: Vec<usize> = self.direct.iter().copied().collect();
+        while let Some(file) = frontier.pop() {
+            for &next in &self.public_imports[file] {
+                if !core::mem::replace(&mut reexported[next], true) {
+                    frontier.push(next);
+                }
+            }
+        }
+        reexported
+    }
 }
 
 /// Whether `file` declares `syntax = "proto3"`.
@@ -1292,7 +1324,7 @@ impl<'a> LinkScope<'a> {
     fn for_file(
         index: usize,
         file: &FileDescriptorProto,
-        visible: Option<&'a BTreeSet<usize>>,
+        visible: Option<&'a VisibleFiles<'a>>,
     ) -> Self {
         let syntax = file.syntax.as_deref();
         Self {
@@ -1611,11 +1643,12 @@ impl DescriptorPool {
         // closure). The set is rebuilt per file and per pass rather than
         // tabulated for the whole batch: a chain of public imports makes the
         // table quadratic in the file count, and the input is untrusted.
+        let public_imports = self.public_imports(&new_files);
         let mut linked = first_new_message;
         for (i, file) in new_files.iter().enumerate() {
             let pkg = file.package.as_deref().unwrap_or("");
             let file_features = features::for_file(file);
-            let visible = self.visible_files(base + i, file, base, &new_files);
+            let visible = self.visible_files(base + i, file, &public_imports);
             let scope = LinkScope::for_file(base + i, file, visible.as_ref());
             for msg in &file.message_type {
                 linked = self.link_message(pkg, msg, &file_features, linked, scope)?;
@@ -1635,7 +1668,7 @@ impl DescriptorPool {
         for (i, file) in new_files.iter().enumerate() {
             let pkg = file.package.as_deref().unwrap_or("");
             let file_features = features::for_file(file);
-            let visible = self.visible_files(base + i, file, base, &new_files);
+            let visible = self.visible_files(base + i, file, &public_imports);
             let scope = LinkScope::for_file(base + i, file, visible.as_ref());
             for svc in &file.service {
                 self.link_service(pkg, svc, scope)?;
@@ -1695,53 +1728,52 @@ impl DescriptorPool {
     ///
     /// A `dependency` name that is not in the pool contributes nothing; a
     /// reference into it then fails as `UnresolvedTypeName`.
-    /// `public_dependency` indices were validated against the `dependency`
-    /// list before this runs.
-    fn visible_files(
+    fn visible_files<'a>(
         &self,
         file_idx: usize,
         file: &FileDescriptorProto,
-        base: usize,
-        new_files: &[FileDescriptorProto],
-    ) -> Option<BTreeSet<usize>> {
+        public_imports: &'a [Vec<usize>],
+    ) -> Option<VisibleFiles<'a>> {
         if !self.link_options.import_visibility {
             return None;
         }
-        let proto_at = |idx: usize| -> &FileDescriptorProto {
-            if idx >= base {
-                &new_files[idx - base]
-            } else {
-                &self.files[idx]
-            }
-        };
-        let mut visible = BTreeSet::new();
-        visible.insert(file_idx);
-        // Direct dependencies seed the walk; from there only `import public`
-        // edges are followed, which is protoc's rule (an ordinary import is
-        // not re-exported to the importer's importers).
-        let mut frontier: Vec<usize> = file
+        let mut direct: BTreeSet<usize> = file
             .dependency
             .iter()
             .filter_map(|dep| self.file_by_name.get(dep.as_str()).copied())
-            .filter(|&idx| visible.insert(idx))
             .collect();
-        while let Some(idx) = frontier.pop() {
-            let dep_file = proto_at(idx);
-            for &pub_i in &dep_file.public_dependency {
-                let reexported = usize::try_from(pub_i)
-                    .ok()
-                    .and_then(|i| dep_file.dependency.get(i))
-                    .and_then(|name| self.file_by_name.get(name.as_str()));
-                // An out-of-range index was rejected in pass 0 (or when the
-                // pooled file was added); an absent file contributes nothing.
-                if let Some(&next) = reexported {
-                    if visible.insert(next) {
-                        frontier.push(next);
-                    }
-                }
-            }
+        direct.insert(file_idx);
+        Some(VisibleFiles {
+            direct,
+            public_imports,
+            reexported: OnceCell::new(),
+        })
+    }
+
+    /// For each file of the pool and then of `new_files`, the files it
+    /// re-exports. An ordinary import is not re-exported to the importer's
+    /// importers, which is protoc's rule.
+    fn public_imports(&self, new_files: &[FileDescriptorProto]) -> Vec<Vec<usize>> {
+        if !self.link_options.import_visibility {
+            return Vec::new();
         }
-        Some(visible)
+        // Pooled files too, because one can re-export a file that was absent
+        // when it was added. An absent file contributes nothing.
+        self.files
+            .iter()
+            .chain(new_files)
+            .map(|file| {
+                let mut public: Vec<usize> = file
+                    .public_dependency
+                    .iter()
+                    .filter_map(|&i| file.dependency.get(usize::try_from(i).ok()?))
+                    .filter_map(|name| self.file_by_name.get(name.as_str()).copied())
+                    .collect();
+                public.sort_unstable();
+                public.dedup();
+                public
+            })
+            .collect()
     }
 
     /// Name of the file at `idx`, for error messages. Unnamed files render
@@ -1764,7 +1796,7 @@ impl DescriptorPool {
         referrer: &str,
     ) -> Result<(), PoolError> {
         match scope.visible {
-            Some(visible) if !visible.contains(&def_file) => Err(PoolError::TypeNotImported {
+            Some(visible) if !visible.contains(def_file) => Err(PoolError::TypeNotImported {
                 file: self.file_name_of(scope.file).to_string(),
                 field: referrer.to_string(),
                 type_name: type_name.to_string(),
