@@ -87,6 +87,9 @@ impl Config {
 
     /// Add `.proto` files to compile.
     ///
+    /// An input found only under a protoc include directory is watched
+    /// at its resolved path.
+    ///
     /// With protoc, [`compile()`](Self::compile) prints a
     /// `cargo:rerun-if-changed` line for each file and for each import found
     /// under [`includes()`](Self::includes), except for files that are in the
@@ -3013,7 +3016,17 @@ fn protoc_rerun_if_changed_paths(
     includes: &[PathBuf],
     script_out_dir: Option<&Path>,
 ) -> Vec<PathBuf> {
-    let mut paths: BTreeSet<PathBuf> = files.iter().cloned().collect();
+    // protoc accepts inputs relative to an include root. Watching that
+    // name in the crate directory makes Cargo rerun the script on every
+    // build if the file only exists under the include root.
+    let mut paths: BTreeSet<PathBuf> = files
+        .iter()
+        .map(|file| match (file.try_exists(), file.to_str()) {
+            (Ok(false), Some(name)) => resolve_descriptor_name_under_include(name, includes)
+                .unwrap_or_else(|| file.clone()),
+            _ => file.clone(),
+        })
+        .collect();
     for file in &fds.file {
         if let Some(name) = file.name.as_deref() {
             if let Some(path) = resolve_descriptor_name_under_include(name, includes) {
@@ -3857,6 +3870,15 @@ mod tests {
         .into_iter()
         .collect();
         assert_eq!(got, expected);
+
+        // protoc also accepts the same input relative to its include root.
+        // Watching the nonexistent crate-relative name would force a rebuild.
+        let virtual_input = [PathBuf::from("svc/service.proto")];
+        let fallback = dir.path().join("fallback");
+        std::fs::create_dir_all(fallback.join("svc")).unwrap();
+        std::fs::write(fallback.join("svc/service.proto"), b"").unwrap();
+        let got = protoc_rerun_if_changed_paths(&fds, &virtual_input, &[include, fallback], None);
+        assert_eq!(got.into_iter().collect::<BTreeSet<_>>(), expected);
     }
 
     #[test]
@@ -3929,6 +3951,11 @@ mod tests {
             .into_iter()
             .collect();
         assert_eq!(got, expected);
+
+        // The same exclusion applies when protoc resolves the input in OUT_DIR.
+        let virtual_input = [PathBuf::from("generated.proto")];
+        let got = protoc_rerun_if_changed_paths(&fds, &virtual_input, &includes, Some(&out_dir));
+        assert_eq!(got.into_iter().collect::<BTreeSet<_>>(), expected);
 
         // Without OUT_DIR, every file is watched.
         assert_eq!(
