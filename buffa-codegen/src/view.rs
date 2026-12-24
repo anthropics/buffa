@@ -1073,7 +1073,7 @@ fn generate_oneof_view_enum(
     scope: MessageScope<'_>,
     msg: &DescriptorProto,
     idx: usize,
-    _oneof: &OneofDescriptorProto,
+    oneof: &OneofDescriptorProto,
     oneof_idents: &std::collections::HashMap<usize, proc_macro2::Ident>,
 ) -> Result<TokenStream, CodeGenError> {
     let MessageScope { ctx, features, .. } = scope;
@@ -1128,7 +1128,11 @@ fn generate_oneof_view_enum(
                 }
                 _ => scalar_ty(ty),
             };
-            Ok(quote! { #variant(#vty) })
+            let oneof_name = oneof.name.as_deref().unwrap_or_default();
+            let deprecated_attr =
+                crate::message::oneof_member_is_deprecated(ctx, f, scope.proto_fqn, oneof_name)
+                    .then(|| quote! { #[deprecated] });
+            Ok(quote! { #deprecated_attr #variant(#vty) })
         })
         .collect::<Result<Vec<_>, CodeGenError>>()?;
 

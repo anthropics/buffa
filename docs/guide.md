@@ -1070,13 +1070,13 @@ serialization are unchanged.
 
 ### `[deprecated = true]` and `#[deprecated]`
 
-Fields and enum values annotated with the standard `[deprecated = true]` option
-get `#[deprecated]` on their generated declaration, the way `prost-build` emits
-it: reading `method.syntax` from your code warns, which is how a deprecated proto
-field stays visible after migration. Encoding, decoding, JSON and text output are
-unaffected — the value still round-trips, and a deprecated enum value stays in
-`Enumeration::values()`, `from_i32` and `from_proto_name`, because the wire and
-JSON formats still have to accept it.
+Fields, oneof members and enum values annotated with the standard
+`[deprecated = true]` option get `#[deprecated]` on their generated declaration,
+the way `prost-build` emits it: reading `method.syntax` from your code warns,
+which is how a deprecated proto field stays visible after migration. Encoding,
+decoding, JSON and text output are unaffected — the value still round-trips, and
+a deprecated enum value stays in `Enumeration::values()`, `from_i32` and
+`from_proto_name`, because the wire and JSON formats still have to accept it.
 
 The generated items that must visit every field carry `#[allow(deprecated)]`
 themselves, so one deprecated field does not flood the build with warnings from
@@ -1085,15 +1085,17 @@ generated code. These include the `Message` codec and `TextFormat` impls,
 `Deserialize` impl, the reflection vtable and a table message's static. On the
 views they include the decode, encode, `to_owned`, `Debug`, JSON and reflection
 impls. On the enum side they include `Enumeration`, `Default`, the `allow_alias`
-consts and the idiomatic consts. A
-message whose field declares `[default = DEPRECATED_VALUE]` needs the same guard
-even though no field of its own is deprecated, and so does an extension's default
-getter.
+consts and the idiomatic consts. For a oneof enum with a deprecated variant, the
+generated module that holds the enum carries the guard, which covers the impls
+and derives in it. A message whose field declares `[default = DEPRECATED_VALUE]`
+needs the same guard even though no field of its own is deprecated, and so does
+an extension's default getter.
 
 `derive(Arbitrary)` takes no such guard on an enum, so under `generate_arbitrary`
 an enum with a deprecated variant gets a generated `Arbitrary` impl in place of
 the derive. The impl maps input to variants as the derive does, so marking a
-value deprecated does not change what a fuzz input builds.
+value deprecated does not change what a fuzz input builds. A oneof enum keeps the
+derive, inside its guarded module.
 
 Writes are covered too: the `with_legacy_name(…)` setter for a deprecated field
 is itself `#[deprecated]`, so the builder API is not a quieter way to set it.
@@ -1101,7 +1103,12 @@ is itself `#[deprecated]`, so the builder API is not a quieter way to set it.
 Views are also covered. The field on `FooView` and on `FooLazyView` carries
 `#[deprecated]`, and so do its accessor on `FooOwnedView` and a `required`
 field's `has_*` method. So reading a deprecated field after `decode_view` warns,
-as reading the owned field does.
+as reading the owned field does. A deprecated oneof member marks its variant on
+both the owned oneof enum and the view's.
+
+One way to write a deprecated oneof variant stays quiet. For a message or group
+member, the generated `From` impls of the oneof enum and of its `Option` build
+the variant without your code naming it, so `kind: msg.into()` does not warn.
 
 The setter and the view markers are there whether the field's deprecation comes
 from the option or from your own `field_attribute`.
@@ -1115,26 +1122,22 @@ primary is live marks only the alias and the alias's own idiomatic const.
 
 Two things are not marked:
 
-- **Oneof variants are not marked.** `[deprecated = true]` on a `oneof` member
-  does not add `#[deprecated]`. `prost-build` marks these, so a deprecated oneof
-  member that warned under prost is silent here. A `#[deprecated]` that you
-  attach to the variant with `field_attribute` goes on the owned oneof enum only.
-  The generated impls that match on it are not guarded, so
-  `examples/addressbook` keeps a module-level `#[allow(deprecated)]`.
-  The struct field holding the oneof is a separate item. A `#[deprecated]` that
-  you attach to it with `oneof_struct_field_attribute` goes on the owned struct's
-  field only (the view's field stays unmarked), and the generated impls that
-  visit the field are guarded.
+- **The struct field holding a oneof is not marked** when a member is
+  deprecated. A `#[deprecated]` that you attach to it with
+  `oneof_struct_field_attribute` goes on the owned struct's field only (the
+  view's field stays unmarked), and the generated impls that visit the field are
+  guarded.
 - **Whole-message and whole-enum deprecation is not emitted**, matching prost.
 
 A derive that you attach with `enum_attribute` or `type_attribute` can name a
 deprecated variant or field in code that the lint reports against your crate, as
 `derive(Arbitrary)` does for enum variants. If one warns, put
-`#[allow(deprecated)]` on the `mod` that includes the generated file.
+`#[allow(deprecated)]` on the `mod` that includes the generated file. A derive on
+a oneof enum needs nothing: the enum's module is guarded.
 
 **Upgrading.** Code generated from your own `.proto` files, and from vendored
-ones, warns wherever your crate uses a deprecated field or enum value. Buffa's
-published types carry the marker too:
+ones, warns wherever your crate uses a deprecated field, oneof variant or enum
+value. Buffa's published types carry the marker too:
 `google.protobuf.Method::{syntax,edition}` and the deprecated option fields of
 `descriptor.proto` (`FieldOptions::weak`, `FileOptions::java_generate_equals_and_hash`,
 `{Message,Enum}Options::deprecated_legacy_json_field_conflicts`), on the owned
@@ -1145,7 +1148,8 @@ put `#[allow(deprecated)]` on the uses that it keeps. Codegen has no option that
 turns the markers off; pin the version if you cannot absorb the diagnostics.
 
 To attach your own note (prost's marker is bare too), use `field_attribute`. On
-the owned struct's field it wins over the option-derived marker, since rustc
+the owned struct's field, or on the owned oneof enum's variant
+(`.pkg.Msg.my_oneof.member`), it wins over the option-derived marker, since rustc
 permits only one `deprecated` attribute per item:
 
 ```rust,ignore
@@ -1160,7 +1164,9 @@ buffa_build::Config::new()
 A message field deprecated only through this hook still gets the generated-code
 guard. It also gets the same markers as a field deprecated by the option: on the
 setter, the view fields, the `FooOwnedView` accessor and `has_*`. Those markers
-are bare. Your attribute, with its note, is on the owned struct's field only.
+are bare. Your attribute, with its note, is on the owned struct's field only. The
+same holds for a oneof variant: the generated code is guarded, and the view
+enum's variant gets a bare marker.
 
 ### `skip_debug` and hand-written `Debug`
 

@@ -321,6 +321,9 @@ struct VariantInfo {
     /// Custom attributes matched via `CodeGenConfig::field_attributes` on the
     /// variant's fully-qualified path (`{oneof_fqn}.{variant_proto_name}`).
     custom_attrs: TokenStream,
+    /// `#[deprecated]` from the member's `[deprecated = true]`, unless
+    /// `custom_attrs` has one: rustc permits only one per item.
+    deprecated_attr: Option<TokenStream>,
     /// Owned bytes representation for a `bytes` variant (default `Vec<u8>`).
     /// Drives both the variant type and the `arbitrary` shim selection.
     bytes_repr: crate::BytesRepr,
@@ -410,6 +413,9 @@ fn collect_variant_info(
             let variant_fqn = format!("{proto_fqn}.{oneof_name}.{proto_name}");
             let custom_attrs =
                 CodeGenContext::matching_attributes(&ctx.config.field_attributes, &variant_fqn)?;
+            let deprecated_attr = (crate::message::is_deprecated(field)
+                && !crate::message::caller_deprecated_attr(ctx, &variant_fqn))
+            .then(|| quote! { #[deprecated] });
             // Recursive variants never make it into the resolved unboxed set
             // (see `resolve_unboxed_variants`), so a variant that an
             // *exact-path* rule names but that is still boxed can only have
@@ -440,6 +446,7 @@ fn collect_variant_info(
                 is_boxed,
                 is_null_value: is_null_value_field(field),
                 custom_attrs,
+                deprecated_attr,
                 bytes_repr,
                 string_repr,
                 pointer_repr: ctx.pointer_repr(&dotted_fqn),
@@ -513,7 +520,9 @@ pub fn generate_oneof_enum(
         .map(|v| {
             let ident = &v.variant_ident;
             let ty = &v.rust_type;
-            let attrs = &v.custom_attrs;
+            let custom_attrs = &v.custom_attrs;
+            let deprecated_attr = &v.deprecated_attr;
+            let attrs = quote! { #deprecated_attr #custom_attrs };
             // The arbitrary crate does not support #[arbitrary(...)] on
             // enum variants — the attribute must be on the inner field.
             // A non-default `bytes`/`string` variant attaches a type-agnostic

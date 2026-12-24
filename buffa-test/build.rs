@@ -1022,9 +1022,9 @@ fn main() {
     // text, JSON, lazy views and vtable reflection are on so every guarded
     // surface is compiled. The proof is that this crate compiles clean under
     // `-D warnings`. `generate_arbitrary` adds the `Arbitrary` impls, which
-    // only a build with the `arbitrary` feature compiles. One field takes its
-    // `#[deprecated]` from `field_attribute`, which marks and guards the same
-    // items as the option. `HandMarkedGroup.body` takes one from
+    // only a build with the `arbitrary` feature compiles. One field and one
+    // oneof variant take their `#[deprecated]` from `field_attribute`, which
+    // marks and guards the same items as the option. `HandMarkedGroup.body` takes one from
     // `oneof_struct_field_attribute`, which guards the impls that visit the
     // oneof's struct field.
     let mut deprecated = buffa_build::Config::new()
@@ -1032,6 +1032,10 @@ fn main() {
         .includes(&["protos/"])
         .field_attribute(
             ".deprecated.LegacyProfile.hand_marked",
+            "#[deprecated(note = \"marked in build.rs\")]",
+        )
+        .field_attribute(
+            ".deprecated.LegacyContact.method.pager",
             "#[deprecated(note = \"marked in build.rs\")]",
         )
         .oneof_struct_field_attribute(
@@ -1045,10 +1049,12 @@ fn main() {
         .generate_reflection(true)
         .generate_arbitrary(true);
     // `Audit` takes the table codec, where the field offsets are taken inside
-    // a `static` rather than an impl.
+    // a `static` rather than an impl. `TableContact` takes it for its oneof.
     if table_codec {
-        deprecated =
-            deprecated.codec_strategy_in(buffa_build::CodecStrategy::Table, &[".deprecated.Audit"]);
+        deprecated = deprecated.codec_strategy_in(
+            buffa_build::CodecStrategy::Table,
+            &[".deprecated.Audit", ".deprecated.TableContact"],
+        );
     }
     deprecated
         .compile()

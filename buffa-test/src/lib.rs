@@ -16,8 +16,8 @@ pub mod debug_redact {
     buffa::include_proto!("debug_redact");
 }
 
-/// `[deprecated = true]` — generated fields and enum values carry
-/// `#[deprecated]`, and the impls that must visit them carry
+/// `[deprecated = true]` — generated fields, oneof variants and enum values
+/// carry `#[deprecated]`, and the items that must visit them carry
 /// `#[allow(deprecated)]`, so this module compiles without warnings.
 #[allow(clippy::derivable_impls, clippy::match_single_binding)]
 pub mod deprecated {

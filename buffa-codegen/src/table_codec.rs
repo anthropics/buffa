@@ -413,6 +413,9 @@ struct OneofArms {
     payload: Vec<TokenStream>,
     payload_mut: Vec<TokenStream>,
     with_default: Vec<TokenStream>,
+    /// One of the variants is `#[deprecated]`, so the implementation, which
+    /// names every variant, needs a guard.
+    deprecated: bool,
 }
 
 /// The oneofs of the message being generated: the table entries and aux items
@@ -586,6 +589,8 @@ impl Oneofs {
         })?;
 
         let arms = self.arms.entry(member.index).or_default();
+        arms.deprecated |=
+            crate::message::oneof_member_is_deprecated(ctx, field, scope.proto_fqn, member.name);
         arms.number.push(quote! { Self::#variant(_) => #number, });
         // The pointers come from references of the type `slot`, so a variant of
         // another type does not compile (a boxed message coerces to its
@@ -640,8 +645,11 @@ impl Oneofs {
                     payload,
                     payload_mut,
                     with_default,
+                    deprecated,
                 } = arms;
+                let deprecated_allow = deprecated.then(|| quote! { #[allow(deprecated)] });
                 quote! {
+                    #deprecated_allow
                     impl ::buffa::table::OneofEnum for #prefix #enum_ident {
                         fn number(&self) -> u32 {
                             match self {

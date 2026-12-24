@@ -1916,10 +1916,10 @@ impl Config {
     /// option-derived marker on the owned field, and the setter and view
     /// markers stay unconditional.
     ///
-    /// A oneof variant gets only the attribute given here. Its view variant is
-    /// unmarked and the generated impls that match on it are not guarded, so
-    /// put `#[allow(deprecated)]` on the `mod` that includes the generated
-    /// file.
+    /// A oneof variant follows the same rule: the attribute given here, with
+    /// its note, stays on the owned oneof enum's variant, the view enum's
+    /// variant carries a bare `#[deprecated]`, and the generated items that
+    /// name the variant are guarded.
     ///
     /// # Example
     ///
