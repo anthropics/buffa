@@ -45,6 +45,12 @@ use buffa::editions::{
 };
 use buffa::MessageField;
 
+/// Name-keyed lookup table of the pool. Lookups by full name are the hot
+/// path of reflection and JSON/text decoding, and nothing iterates these
+/// tables in key order, so a hash table serves them better than a
+/// `BTreeMap`'s string comparisons down the tree.
+type NameMap<V> = hashbrown::HashMap<String, V>;
+
 /// Clone a descriptor's raw `*Options` into a boxed `Option`, the form the
 /// linked descriptors store. `None` for the common no-options case; one
 /// allocation only when options are present. Generic over the source field's
@@ -1323,28 +1329,28 @@ pub struct DescriptorPool {
     /// Linked extension descriptors, indexed by [`ExtensionIndex`].
     extensions: Vec<ExtensionDescriptor>,
     /// FQN (no leading dot) → definition lookup.
-    by_name: BTreeMap<String, Definition>,
+    by_name: NameMap<Definition>,
     /// Every registered symbol FQN, including methods and enum values.
-    symbols: BTreeMap<String, SymbolKind>,
+    symbols: NameMap<SymbolKind>,
     /// Service FQN (no leading dot) → index. Separate from `by_name`
     /// because `Definition` is `MessageIndex`-or-`EnumIndex` and services
     /// are linked in a single pass after types resolve.
-    service_by_name: BTreeMap<String, ServiceIndex>,
+    service_by_name: NameMap<ServiceIndex>,
     /// Extension FQN (no leading dot) → index. The JSON-parse lookup for
     /// `"[pkg.ext]"` keys.
-    extension_by_name: BTreeMap<String, ExtensionIndex>,
+    extension_by_name: NameMap<ExtensionIndex>,
     /// `(extendee, field number)` → index. The wire-decode and
     /// JSON-serialize lookup ("this number on this message is which
     /// extension?"), and the backing store for
     /// [`extensions_of`](Self::extensions_of) via a range scan.
     extension_by_extendee: BTreeMap<(MessageIndex, u32), ExtensionIndex>,
     /// Filename → index into `files`.
-    file_by_name: BTreeMap<String, usize>,
+    file_by_name: NameMap<usize>,
     /// Declared symbol FQN → index into `files`. Covers messages (including
     /// nested), enums (including nested), services, methods, and extensions
     /// — the symbols gRPC server reflection's `FindFileContainingSymbol`
     /// resolves.
-    symbol_file: BTreeMap<String, usize>,
+    symbol_file: NameMap<usize>,
     /// Defining file (index into `files`) of each message, parallel to
     /// `messages`.
     message_file: Vec<usize>,
@@ -3728,5 +3734,218 @@ mod reserved_ranges_tests {
         // Enclosing and enclosed.
         assert!(r.overlaps(0, 100));
         assert!(r.overlaps(22, 23));
+    }
+}
+
+#[cfg(test)]
+mod name_lookup_tests {
+    use super::{DescriptorPool, PoolError};
+    use crate::generated::descriptor::descriptor_proto::ExtensionRange;
+    use crate::generated::descriptor::field_descriptor_proto::{Label, Type};
+    use crate::generated::descriptor::{
+        DescriptorProto, EnumDescriptorProto, EnumValueDescriptorProto, FieldDescriptorProto,
+        FileDescriptorProto, FileDescriptorSet, MethodDescriptorProto, ServiceDescriptorProto,
+    };
+
+    fn field(name: &str, number: i32, ty: Type, type_name: Option<&str>) -> FieldDescriptorProto {
+        FieldDescriptorProto {
+            name: Some(name.into()),
+            number: Some(number),
+            label: Some(Label::LABEL_OPTIONAL),
+            r#type: Some(ty),
+            type_name: type_name.map(Into::into),
+            ..Default::default()
+        }
+    }
+
+    fn message(name: &str, field: Vec<FieldDescriptorProto>) -> DescriptorProto {
+        DescriptorProto {
+            name: Some(name.into()),
+            field,
+            ..Default::default()
+        }
+    }
+
+    fn enumeration(name: &str, values: &[&str]) -> EnumDescriptorProto {
+        EnumDescriptorProto {
+            name: Some(name.into()),
+            value: (0..)
+                .zip(values)
+                .map(|(number, value)| EnumValueDescriptorProto {
+                    name: Some((*value).into()),
+                    number: Some(number),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    /// `a.proto` (package `lk`) holds one of each kind of named definition.
+    /// `b.proto` (package `lk.sub`) reuses the short names under a package
+    /// that extends `lk`, so a name that is a prefix of another is also a
+    /// candidate key.
+    fn files() -> Vec<FileDescriptorProto> {
+        let mut outer = message("Outer", vec![field("id", 1, Type::TYPE_INT32, None)]);
+        outer.nested_type.push(message("Inner", Vec::new()));
+        outer
+            .enum_type
+            .push(enumeration("Kind", &["KIND_UNSPECIFIED"]));
+        let mut ext_holder = message("Holder", Vec::new());
+        ext_holder.extension_range.push(ExtensionRange {
+            start: Some(100),
+            end: Some(200),
+            ..Default::default()
+        });
+        let a = FileDescriptorProto {
+            name: Some("a.proto".into()),
+            package: Some("lk".into()),
+            syntax: Some("proto2".into()),
+            message_type: vec![outer, ext_holder],
+            enum_type: vec![enumeration("Color", &["RED", "GREEN"])],
+            service: vec![ServiceDescriptorProto {
+                name: Some("Svc".into()),
+                method: vec![MethodDescriptorProto {
+                    name: Some("Call".into()),
+                    input_type: Some(".lk.Outer".into()),
+                    output_type: Some(".lk.Outer".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            extension: vec![FieldDescriptorProto {
+                extendee: Some(".lk.Holder".into()),
+                ..field("tag", 100, Type::TYPE_INT32, None)
+            }],
+            ..Default::default()
+        };
+        let b = FileDescriptorProto {
+            name: Some("b.proto".into()),
+            package: Some("lk.sub".into()),
+            syntax: Some("proto3".into()),
+            dependency: vec!["a.proto".into()],
+            message_type: vec![message(
+                "Outer",
+                vec![field("parent", 1, Type::TYPE_MESSAGE, Some(".lk.Outer"))],
+            )],
+            ..Default::default()
+        };
+        vec![a, b]
+    }
+
+    fn pool() -> DescriptorPool {
+        DescriptorPool::new(FileDescriptorSet {
+            file: files(),
+            ..Default::default()
+        })
+        .expect("the fixture links")
+    }
+
+    #[test]
+    fn every_declared_name_resolves_to_its_own_definition() {
+        let pool = pool();
+        for (lookup, expected) in [
+            ("lk.Outer", "lk.Outer"),
+            (".lk.Outer", "lk.Outer"),
+            ("lk.Outer.Inner", "lk.Outer.Inner"),
+            ("lk.Holder", "lk.Holder"),
+            ("lk.sub.Outer", "lk.sub.Outer"),
+        ] {
+            let msg = pool.message_by_name(lookup).expect(lookup);
+            assert_eq!(msg.full_name, expected);
+            let idx = pool.message_index(lookup).expect(lookup);
+            assert_eq!(pool.message(idx).full_name, expected);
+        }
+        for (lookup, expected) in [("lk.Color", "lk.Color"), ("lk.Outer.Kind", "lk.Outer.Kind")] {
+            assert_eq!(pool.enum_by_name(lookup).expect(lookup).full_name, expected);
+            let idx = pool.enum_index(lookup).expect(lookup);
+            assert_eq!(pool.enumeration(idx).full_name, expected);
+        }
+        assert_eq!(pool.service_by_name("lk.Svc").unwrap().full_name, "lk.Svc");
+        assert_eq!(
+            pool.extension_by_name("lk.tag").unwrap().full_name,
+            "lk.tag"
+        );
+        assert!(pool.extension_index("lk.tag").is_some());
+        for (name, file) in [("a.proto", "a.proto"), ("b.proto", "b.proto")] {
+            assert_eq!(pool.file_by_name(name).unwrap().name.as_deref(), Some(file));
+        }
+        for (symbol, file) in [
+            ("lk.Outer", "a.proto"),
+            ("lk.Outer.Inner", "a.proto"),
+            ("lk.Outer.Kind", "a.proto"),
+            ("lk.Svc", "a.proto"),
+            ("lk.Svc.Call", "a.proto"),
+            ("lk.tag", "a.proto"),
+            ("lk.sub.Outer", "b.proto"),
+        ] {
+            let found = pool.file_containing_symbol(symbol).expect(symbol);
+            assert_eq!(found.name.as_deref(), Some(file), "{symbol}");
+        }
+    }
+
+    #[test]
+    fn near_misses_and_wrong_kinds_resolve_to_nothing() {
+        let pool = pool();
+        for name in [
+            "",
+            "lk",
+            "lk.Out",
+            "lk.Outer.",
+            "lk.outer",
+            "Outer",
+            "lk.sub",
+            "lk.Outer.Inner.id",
+            "..lk.Outer",
+        ] {
+            assert!(pool.message_by_name(name).is_none(), "message {name:?}");
+            assert!(pool.enum_by_name(name).is_none(), "enum {name:?}");
+            assert!(pool.service_by_name(name).is_none(), "service {name:?}");
+            assert!(pool.extension_by_name(name).is_none(), "extension {name:?}");
+            assert!(
+                pool.file_containing_symbol(name).is_none(),
+                "symbol {name:?}"
+            );
+        }
+        // A name that exists, asked for as the wrong kind.
+        assert!(pool.message_by_name("lk.Color").is_none());
+        assert!(pool.enum_by_name("lk.Outer").is_none());
+        assert!(pool.service_by_name("lk.Outer").is_none());
+        assert!(pool.extension_by_name("lk.Outer").is_none());
+        assert!(pool.file_by_name("a").is_none());
+        assert!(pool.file_by_name("lk.Outer").is_none());
+    }
+
+    #[test]
+    fn an_import_error_names_both_files() {
+        // `c.proto` uses `lk.sub.Outer` without importing `b.proto`. The
+        // error names the files by looking their indices up in the
+        // filename table, which must find the one entry for each index.
+        let c = FileDescriptorProto {
+            name: Some("c.proto".into()),
+            package: Some("lk.other".into()),
+            syntax: Some("proto3".into()),
+            message_type: vec![message(
+                "User",
+                vec![field("outer", 1, Type::TYPE_MESSAGE, Some(".lk.sub.Outer"))],
+            )],
+            ..Default::default()
+        };
+        let mut file = files();
+        file.push(c);
+        let err = DescriptorPool::new(FileDescriptorSet {
+            file,
+            ..Default::default()
+        })
+        .unwrap_err();
+        match err {
+            PoolError::TypeNotImported {
+                file, defined_in, ..
+            } => {
+                assert_eq!(file, "c.proto");
+                assert_eq!(defined_in, "b.proto");
+            }
+            other => panic!("expected TypeNotImported, got {other:?}"),
+        }
     }
 }
