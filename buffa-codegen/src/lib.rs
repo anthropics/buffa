@@ -1099,6 +1099,8 @@ pub enum CodecStrategy {
     /// - a message that uses the `MessageSet` wire format;
     /// - a message with extension ranges, when JSON code is generated and
     ///   unknown fields are preserved;
+    /// - a message with a `map` field, when `map_entries_omit_defaults` is
+    ///   set: the table writes both fields of every entry;
     /// - a message with a field of a non-default string, bytes, or collection
     ///   type, such as `use_bytes_type`, `string_type`, `bytes_type`,
     ///   `repeated_type`, and a custom `map_type` select. `HashMap` and
@@ -1641,6 +1643,27 @@ pub struct CodeGenConfig {
     ///
     /// Defaults to `true`.
     pub generate_with_setters: bool,
+    /// Encode map entries as prost does: leave an entry's key or value out
+    /// when it holds what a missing field decodes to, and a message value when
+    /// it encodes to nothing.
+    ///
+    /// Off, every entry carries both fields, as the C++ and Java runtimes
+    /// write them. Decoding reads either; a `-0.0` float value is left out
+    /// and so decodes as `0.0`. prost leaves out a message value equal to its
+    /// default, so a value that still encodes a field, such as one with a
+    /// `required` field at its default, is written here and not by prost.
+    ///
+    /// Applies to the owned, view and lazy view encoders of the messages
+    /// generated in this run: types generated without it, the well-known
+    /// types and `DynamicMessage` write both fields. With
+    /// [`CodecStrategy::Table`], messages with a map field keep the unrolled
+    /// codec, and a [`codec_strategy_in`](Self::codec_strategy_in) rule that
+    /// selects the table for such a message by its exact path is a
+    /// [`CodeGenError`]. `buffa_build::Config::map_entries_omit_defaults` has
+    /// the details.
+    ///
+    /// Defaults to `false`.
+    pub map_entries_omit_defaults: bool,
     /// Generate `impl Reflectable` for owned message types (bridge mode).
     ///
     /// When enabled, each generated message gets an
@@ -2034,6 +2057,7 @@ impl Default for CodeGenConfig {
             oneof_struct_field_attributes: Vec::new(),
             gate_impls_on_crate_features: false,
             generate_with_setters: true,
+            map_entries_omit_defaults: false,
             generate_reflection: false,
             generate_reflection_vtable: false,
             shared_descriptor_pool: false,
@@ -3331,6 +3355,9 @@ fn warn_excluded_refs_msg(
 ///   [`CodeGenError::ModuleNameConflict`],
 ///   [`CodeGenError::ReservedFieldName`] or
 ///   [`CodeGenError::ReservedModuleName`].
+/// - [`CodeGenError::DuplicateFieldNumber`] if a message of a file in
+///   `files_to_generate` has two fields with one field number, which protoc
+///   rejects.
 /// - Other [`CodeGenError`] variants for a schema that generation does not
 ///   support or a malformed descriptor, such as
 ///   [`CodeGenError::MissingField`].
@@ -3561,6 +3588,13 @@ pub fn generate_with_diagnostics(
         if !rule_matches_generated_message(rule, file_descriptors, files_to_generate) {
             ctx.warn(CodeGenWarning::CodecStrategyRuleMatchedNothing { rule: rule.clone() });
         }
+    }
+    // Two fields with one number make the generated code wrong under either
+    // codec. Checked before the table plan: a message that also cannot use
+    // the table would otherwise get the plan's advice to select the unrolled
+    // codec, which fails here too.
+    for (file, _) in generated_files(file_descriptors, files_to_generate) {
+        check_field_numbers(&file.message_type, file.package.as_deref().unwrap_or(""))?;
     }
     if ctx.table_codec_requested() {
         ctx.plan_table_codec(file_descriptors, files_to_generate)?;
@@ -4218,6 +4252,46 @@ fn check_type_names<'a>(
                 rust_name,
             });
         }
+    }
+    Ok(())
+}
+
+/// Returns [`CodeGenError::DuplicateFieldNumber`] for the first message of
+/// `messages`, or nested in one, that has two fields with one number.
+/// `scope` is the full name of what contains `messages`: the package, or the
+/// enclosing message.
+///
+/// A oneof member is a field of the message, so it is compared with every
+/// other field. An extension declared in the message is a field of its
+/// extendee, so it is not compared with the message's own fields, and an
+/// extension's number is not checked against its extendee here.
+fn check_field_numbers(
+    messages: &[crate::generated::descriptor::DescriptorProto],
+    scope: &str,
+) -> Result<(), CodeGenError> {
+    for msg in messages {
+        let name = msg.name.as_deref().unwrap_or("");
+        let fqn = if scope.is_empty() {
+            name.to_string()
+        } else {
+            format!("{scope}.{name}")
+        };
+        let mut seen: std::collections::HashMap<i32, &str> = std::collections::HashMap::new();
+        for field in &msg.field {
+            let Some(number) = field.number else {
+                continue;
+            };
+            let field_name = field.name.as_deref().unwrap_or("");
+            if let Some(first) = seen.insert(number, field_name) {
+                return Err(CodeGenError::DuplicateFieldNumber {
+                    message_name: fqn,
+                    first_field: first.to_string(),
+                    second_field: field_name.to_string(),
+                    number,
+                });
+            }
+        }
+        check_field_numbers(&msg.nested_type, &fqn)?;
     }
     Ok(())
 }
@@ -5398,32 +5472,48 @@ pub fn proto_path_to_stem(proto_path: &str) -> String {
 ///
 /// `name` must be a bare-sibling filename — the same convention buffa uses
 /// for its own `include!` calls, so it resolves relative to the stitcher
-/// without any `OUT_DIR` prefix. Names must not contain `"`, `\`, `/`, or
-/// newlines (the function `debug_assert!`s this in debug builds), and must
-/// not collide with any of buffa's own generated filenames for the same
-/// package (`<stem>.rs`, `<stem>.__view.rs`, etc.) — pick an unused suffix
-/// such as `<stem>.__myplugin.rs`.
+/// without any `OUT_DIR` prefix. Names must not contain `/` or `\`, must not
+/// be empty, `.` or `..`, and must not collide with any of buffa's own
+/// generated filenames for the same package (`<stem>.rs`, `<stem>.__view.rs`,
+/// etc.) — pick an unused suffix such as `<stem>.__myplugin.rs`. The name is
+/// written into the `include!` as an escaped string literal, as buffa's own
+/// include paths are.
 ///
 /// Companion files with no matching `PackageMod` (e.g. for a package buffa
 /// did not generate any output for) are still appended to `files` but no
 /// `include!` is emitted; the caller is responsible for wiring them up. If
 /// you don't expect orphans, check that every companion's `package` appears
 /// in `files` as a `PackageMod` after calling.
+///
+/// # Panics
+///
+/// Panics if a companion's `name` contains `/` or `\`, or is empty, `.` or
+/// `..`. Every name is checked before `files` is changed.
+#[track_caller]
 pub fn apply_companions(files: &mut Vec<GeneratedFile>, companions: Vec<GeneratedFile>) {
     for comp in &companions {
-        debug_assert!(
-            !comp.name.contains(['"', '\\', '/', '\n']),
-            "companion file name {:?} contains a character that would break \
-             the generated include!() literal or its bare-sibling resolution",
+        assert!(
+            !comp.name.contains(['/', '\\']),
+            "companion file name {:?} contains a path separator ('/' or '\\'); use a \
+             bare file name such as `<stem>.__myplugin.rs`, which include!() resolves \
+             next to the stitcher",
             comp.name
         );
+        assert!(
+            !matches!(comp.name.as_str(), "" | "." | ".."),
+            "companion file name {:?} is empty, `.` or `..`, which names a directory, \
+             not a file; use a bare file name such as `<stem>.__myplugin.rs`",
+            comp.name
+        );
+    }
+    for comp in &companions {
         if let Some(pkg_mod) = files
             .iter_mut()
             .find(|f| f.kind == GeneratedFileKind::PackageMod && f.package == comp.package)
         {
             pkg_mod
                 .content
-                .push_str(&format!("include!(\"{}\");\n", comp.name));
+                .push_str(&format!("include!({:?});\n", comp.name));
         }
     }
     files.extend(companions);
@@ -5662,6 +5752,29 @@ pub enum CodeGenError {
          and digits only)"
     )]
     InvalidTypeNamePrefix { prefix: String },
+    /// Two fields of one message, in a file being generated, have the same
+    /// field number. protoc rejects such a message, so the descriptor was
+    /// built in code or changed after protoc wrote it.
+    ///
+    /// Generated code for it would write both fields with one field number
+    /// and decode every record with that number into one of them, so the
+    /// error is returned whichever codec is selected.
+    #[error(
+        "duplicate field number in message '{message_name}': fields '{first_field}' and \
+         '{second_field}' are both numbered {number}; protoc rejects this, so renumber one of \
+         them in the code or tool that built the descriptor"
+    )]
+    DuplicateFieldNumber {
+        /// The message's full name, without a leading dot.
+        message_name: String,
+        /// The name of the field declared first.
+        first_field: String,
+        /// The name of the field declared second.
+        second_field: String,
+        /// The number both fields have, as the descriptor gives it. It may be
+        /// outside the valid range for a field number.
+        number: i32,
+    },
 }
 
 #[cfg(test)]
