@@ -226,26 +226,22 @@ pub fn decode_request(input: &[u8]) -> Result<generated::compiler::CodeGenerator
         .map_err(|e| decode_failure("CodeGeneratorRequest", &e, options.element_memory_limit()))
 }
 
-/// A `CodeGeneratorResponse` carrying only the plugin capability fields:
-/// `supported_features` (proto3 `optional` and editions) and the edition
-/// range this crate's code generation supports, currently `EDITION_PROTO2`
-/// through `EDITION_2024`. The range widens when buffa-codegen gains support
-/// for a newer edition.
+/// An empty `CodeGeneratorResponse` that declares what buffa's plugins
+/// support: proto3 `optional`, and editions from proto2 through 2024.
 ///
-/// Attach these to every response a plugin writes, success or error, with
-/// struct-update syntax:
-/// `CodeGeneratorResponse { error: Some(msg), ..plugin_response_metadata() }`.
-/// Buf validates them even on an error response: when editions support is
-/// advertised without an edition range, it reports a protocol error in place
-/// of the plugin's own message. A plugin whose output supports a narrower
-/// range should override `maximum_edition` (or `supported_features`) in the
-/// same struct expression.
-// Both buffa plugin binaries build every response from this, so their
-// advertisements cannot drift apart.
-#[must_use]
-pub fn plugin_response_metadata() -> generated::compiler::CodeGeneratorResponse {
+/// Build every plugin response from it, the error response included, as
+/// `CodeGeneratorResponse { file, ..plugin_response() }`. A response that
+/// sets `FEATURE_SUPPORTS_EDITIONS` must also set `minimum_edition` and
+/// `maximum_edition`. buf checks this before it reads `error`, so an error
+/// response without the range is rejected and the plugin's message is not
+/// shown.
+///
+/// Both plugins compose exactly this, so it lives here, next to
+/// [`decode_request`].
+pub fn plugin_response() -> generated::compiler::CodeGeneratorResponse {
     use generated::compiler::code_generator_response::Feature;
     use generated::descriptor::Edition;
+
     generated::compiler::CodeGeneratorResponse {
         supported_features: Some(
             Feature::FEATURE_PROTO3_OPTIONAL as u64 | Feature::FEATURE_SUPPORTS_EDITIONS as u64,

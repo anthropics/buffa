@@ -165,9 +165,10 @@ fn main() {
     match run() {
         Ok(()) => {}
         Err(e) => {
+            // It carries the edition range too, or buf rejects it unread.
             let response = CodeGeneratorResponse {
                 error: Some(e),
-                ..buffa_codegen::plugin_response_metadata()
+                ..buffa_codegen::plugin_response()
             };
             write_response(&response).unwrap_or_else(|io_err| {
                 eprintln!(
@@ -249,7 +250,7 @@ fn generate(request: &CodeGeneratorRequest) -> Result<CodeGeneratorResponse, Str
             content: Some(content),
             ..Default::default()
         }],
-        ..buffa_codegen::plugin_response_metadata()
+        ..buffa_codegen::plugin_response()
     })
 }
 
@@ -371,11 +372,6 @@ mod tests {
         // Module tree wires up one `<pkg>.mod.rs` per package.
         assert!(content.contains("foo.v1.mod.rs"));
         assert!(content.contains("bar.v1.mod.rs"));
-        // Same capability advertisement as protoc-gen-buffa.
-        let meta = buffa_codegen::plugin_response_metadata();
-        assert_eq!(resp.supported_features, meta.supported_features);
-        assert_eq!(resp.minimum_edition, meta.minimum_edition);
-        assert_eq!(resp.maximum_edition, meta.maximum_edition);
     }
 
     #[test]

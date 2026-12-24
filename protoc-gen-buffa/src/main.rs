@@ -81,9 +81,10 @@ fn main() {
         Ok(()) => {}
         Err(e) => {
             // Protocol: write a response with an error string, don't just crash.
+            // It carries the edition range too, or buf rejects it unread.
             let response = CodeGeneratorResponse {
                 error: Some(format!("{}", e)),
-                ..buffa_codegen::plugin_response_metadata()
+                ..buffa_codegen::plugin_response()
             };
             write_response(&response).unwrap_or_else(|io_err| {
                 eprintln!(
@@ -135,7 +136,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let response = CodeGeneratorResponse {
         file: files,
-        ..buffa_codegen::plugin_response_metadata()
+        ..buffa_codegen::plugin_response()
     };
 
     write_response(&response)?;
