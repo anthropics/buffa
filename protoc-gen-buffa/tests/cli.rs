@@ -2,7 +2,9 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use buffa::Message;
+use buffa_codegen::generated::compiler::code_generator_response::Feature;
 use buffa_codegen::generated::compiler::{CodeGeneratorRequest, CodeGeneratorResponse};
+use buffa_codegen::generated::descriptor::Edition;
 
 const BIN: &str = env!("CARGO_BIN_EXE_protoc-gen-buffa");
 
@@ -46,25 +48,30 @@ fn unrecognized_arg_exits_2() {
 
 #[test]
 fn invalid_plugin_option_returns_response_error() {
-    let request = CodeGeneratorRequest {
+    let (response, _) = run_plugin(&CodeGeneratorRequest {
         parameter: Some("unknown_key=value".into()),
         ..Default::default()
-    };
-    let mut input = Vec::new();
-    request.encode(&mut input);
-
-    let mut child = Command::new(BIN)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.as_mut().unwrap().write_all(&input).unwrap();
-    let out = child.wait_with_output().unwrap();
-
-    assert!(out.status.success());
-    let response = CodeGeneratorResponse::decode_from_slice(&out.stdout).unwrap();
+    });
     let error = response.error.as_deref().unwrap_or_default();
     assert!(error.contains("unknown_key"), "error response: {error}");
+}
+
+#[test]
+fn error_response_declares_the_edition_range() {
+    // FEATURE_SUPPORTS_EDITIONS without the range is rejected by buf before
+    // it reads `error`, which would hide the message.
+    let (response, _) = run_plugin(&CodeGeneratorRequest {
+        parameter: Some("unknown_key=value".into()),
+        ..Default::default()
+    });
+    assert!(response.error.is_some());
+    let features = response.supported_features.unwrap_or_default();
+    assert_ne!(features & Feature::FEATURE_SUPPORTS_EDITIONS as u64, 0);
+    assert_eq!(
+        response.minimum_edition,
+        Some(Edition::EDITION_PROTO2 as i32)
+    );
+    assert_eq!(response.maximum_edition, Some(Edition::EDITION_2024 as i32));
 }
 
 #[test]
@@ -114,20 +121,7 @@ fn custom_field_options_reach_generated_output_without_changing_other_fields() {
         }],
         ..Default::default()
     };
-    let mut child = Command::new(BIN)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .as_mut()
-        .unwrap()
-        .write_all(&request.encode_to_vec())
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success());
-    let response = CodeGeneratorResponse::decode_from_slice(&output.stdout).unwrap();
+    let (response, _) = run_plugin(&request);
     assert!(response.error.is_none(), "{:?}", response.error);
     let content = response
         .file
