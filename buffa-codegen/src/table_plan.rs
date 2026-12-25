@@ -174,6 +174,10 @@ pub(crate) fn table_fields<'a>(
     {
         return Err(same("uses the MessageSet wire format"));
     }
+    // The table reads a field with an unexpected wire type as an unknown field.
+    if ctx.config.reject_wire_type_mismatch {
+        return Err(same("is generated with reject_wire_type_mismatch"));
+    }
     // With JSON and extension ranges the unknown fields sit in a wrapper
     // struct that the table cannot address as `UnknownFields`.
     if ctx.config.generate_json
@@ -262,7 +266,10 @@ pub(crate) fn table_fields<'a>(
             }),
         });
     }
+    // The numbers are distinct: `generate` rejects a message with two fields
+    // of one number before the plan (`CodeGenError::DuplicateFieldNumber`).
     fields.sort_by_key(|f| f.number);
+    debug_assert!(fields.windows(2).all(|w| w[0].number < w[1].number));
     Ok(fields)
 }
 
@@ -276,6 +283,13 @@ fn map_field<'a>(
     features: &ResolvedFeatures,
 ) -> Result<TableField<'a>, Ineligible> {
     let name = f.name.as_deref().unwrap_or("");
+    // The table writes both fields of every entry.
+    if ctx.config.map_entries_omit_defaults {
+        return Err(ineligible(
+            "has a map field and map_entries_omit_defaults is set",
+            format!("map_entries_omit_defaults is set and it has map field `{name}`"),
+        ));
+    }
     let field_fqn = format!("{fqn}.{name}");
     if matches!(ctx.map_repr(&field_fqn), crate::MapRepr::Custom(_)) {
         return Err(ineligible(

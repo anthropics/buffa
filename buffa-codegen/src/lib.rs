@@ -45,9 +45,11 @@ pub(crate) mod reflect_owned;
 pub(crate) mod reflect_view;
 pub(crate) mod table_codec;
 pub(crate) mod table_plan;
+pub(crate) mod type_inference;
 pub(crate) mod view;
 
 use crate::generated::descriptor::{DescriptorProto, EnumDescriptorProto, FileDescriptorProto};
+use crate::idents::is_proto_identifier;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
@@ -225,6 +227,32 @@ pub fn decode_request(input: &[u8]) -> Result<generated::compiler::CodeGenerator
         .map_err(|e| decode_failure("CodeGeneratorRequest", &e, options.element_memory_limit()))
 }
 
+/// An empty `CodeGeneratorResponse` that declares what buffa's plugins
+/// support: proto3 `optional`, and editions from proto2 through 2024.
+///
+/// Build every plugin response from it, the error response included, as
+/// `CodeGeneratorResponse { file, ..plugin_response() }`. A response that
+/// sets `FEATURE_SUPPORTS_EDITIONS` must also set `minimum_edition` and
+/// `maximum_edition`. buf checks this before it reads `error`, so an error
+/// response without the range is rejected and the plugin's message is not
+/// shown.
+///
+/// Both plugins compose exactly this, so it lives here, next to
+/// [`decode_request`].
+pub fn plugin_response() -> generated::compiler::CodeGeneratorResponse {
+    use generated::compiler::code_generator_response::Feature;
+    use generated::descriptor::Edition;
+
+    generated::compiler::CodeGeneratorResponse {
+        supported_features: Some(
+            Feature::FEATURE_PROTO3_OPTIONAL as u64 | Feature::FEATURE_SUPPORTS_EDITIONS as u64,
+        ),
+        minimum_edition: Some(Edition::EDITION_PROTO2 as i32),
+        maximum_edition: Some(Edition::EDITION_2024 as i32),
+        ..Default::default()
+    }
+}
+
 /// Resolve [`ELEMENT_MEMORY_LIMIT_ENV`]'s value to a byte count.
 ///
 /// `None` and an all-whitespace value both mean "unset", yielding
@@ -269,6 +297,9 @@ pub const ALLOW_LINTS: &[&str] = &[
     // A user `message View { message Inner }` produces
     // `__buffa::view::view::InnerView`; harmless but trips this lint.
     "clippy::module_inception",
+    // A link in a proto comment has an explicit target, even if its label
+    // happens to be in scope.
+    "rustdoc::redundant_explicit_links",
 ];
 
 /// Render [`ALLOW_LINTS`] as a `#[allow(…)]` attribute token stream.
@@ -568,10 +599,15 @@ pub enum BytesRepr {
     ///
     /// # Limitations
     ///
-    /// - A *foreign* custom type used as a `repeated` element fails to compile
-    ///   (the emitted `ReflectElement` / `ProtoElemJson` impls violate the
-    ///   orphan rule). Wrap it in a crate-local newtype for that case; singular
-    ///   / optional / oneof uses work with a foreign type directly.
+    /// - With [`generate_json`](CodeGenConfig::generate_json) or
+    ///   [`generate_reflection_vtable`](CodeGenConfig::generate_reflection_vtable)
+    ///   (vtable reflection, which `buffa_build`'s `generate_reflection(true)`
+    ///   selects), a *foreign* custom type used as a `repeated` element fails
+    ///   to compile (the emitted `ProtoElemJson` / `ReflectElement` impls
+    ///   violate the orphan rule). Wrap it in a crate-local newtype for that
+    ///   case. Singular / optional / oneof uses work with a foreign type
+    ///   directly, and with neither setting (bridge reflection included), a
+    ///   foreign type works as a `repeated` element too.
     /// - A `Custom` rule applies to `map<K, bytes>` values, as
     ///   [`Bytes`](BytesRepr::Bytes) does. With `generate_json` or
     ///   `generate_reflection_vtable`, codegen emits `ProtoElemJson` /
@@ -670,7 +706,14 @@ pub enum MapRepr {
     ///   listed on that trait's docs (the canonical list). JSON and `arbitrary`
     ///   now work for every proto map key/value type regardless of the container.
     ///   The buffa-provided [`BTreeMap`](MapRepr::BTreeMap) already satisfies every
-    ///   bound, so prefer it unless you need a specific foreign map.
+    ///   bound, so prefer it unless you need a specific foreign map. A
+    ///   `buffa-remote-derive` newtype over a foreign map gets the serde impls
+    ///   from `#[buffa(remote = ..., serde)]`, which forward to the remote
+    ///   map's own (so it must implement serde, usually through its crate's
+    ///   `serde` feature), and the `Arbitrary` impl from the `arbitrary` key,
+    ///   which needs nothing from the remote map. The `MapStorage` derive does
+    ///   not generate `Default`, `FromIterator<(K, V)>` or `ReflectMap`; write
+    ///   those by hand.
     Custom(String),
 }
 
@@ -930,7 +973,14 @@ pub enum RepeatedRepr {
     ///   `buffa_descriptor`'s `ReflectList` (a `Vec`-backed newtype can delegate
     ///   to the inner `Vec<T>: ReflectList`). Under JSON it must implement
     ///   `serde::Serialize` / `Deserialize`; under the `arbitrary` feature,
-    ///   `arbitrary::Arbitrary` (derivable on a newtype).
+    ///   `arbitrary::Arbitrary` (derivable on a newtype). A
+    ///   `buffa-remote-derive` newtype gets the serde impls from
+    ///   `#[buffa(remote = ..., serde)]`, which forward to the remote
+    ///   collection's own (so it must implement serde, usually through its
+    ///   crate's `serde` feature), and the `Arbitrary` impl from the
+    ///   `arbitrary` key, which needs nothing from the remote collection. The
+    ///   `ProtoList` derive does not generate `Default` or `ReflectList`; write
+    ///   those by hand.
     /// - A `repeated <self-type>` field becomes `Collection<Self>`, so the
     ///   collection must be heap-backed; an inline collection (`SmallVec<[Self;
     ///   N]>`) would be infinitely sized and fail to compile.
@@ -1097,8 +1147,11 @@ pub enum CodecStrategy {
     /// - a message with a group field;
     /// - the message type of a group field;
     /// - a message that uses the `MessageSet` wire format;
+    /// - every message, when `reject_wire_type_mismatch` is set;
     /// - a message with extension ranges, when JSON code is generated and
     ///   unknown fields are preserved;
+    /// - a message with a `map` field, when `map_entries_omit_defaults` is
+    ///   set: the table writes both fields of every entry;
     /// - a message with a field of a non-default string, bytes, or collection
     ///   type, such as `use_bytes_type`, `string_type`, `bytes_type`,
     ///   `repeated_type`, and a custom `map_type` select. `HashMap` and
@@ -1180,9 +1233,9 @@ pub struct CodeGenConfig {
     ///
     /// Lazy views implement `buffa::LazyMessageView`: `decode_lazy` performs
     /// a single non-recursive scan, recording singular/repeated message
-    /// fields as undecoded byte ranges (`LazyMessageFieldView` /
-    /// `LazyRepeatedView`) that decode on access — reading a few fields of
-    /// many sub-messages no longer allocates or recurses into untouched
+    /// fields and oneof message variants as undecoded byte ranges
+    /// (`LazyMessageFieldView` / `LazyRepeatedView`) that decode on access —
+    /// reading a few fields of many sub-messages no longer allocates or recurses into untouched
     /// sub-trees. The eager `MyMessageView` family is unchanged (output is
     /// byte-identical with or without this flag), so eager and lazy views
     /// coexist and generic `MessageView` consumers never silently inherit
@@ -1191,8 +1244,8 @@ pub struct CodeGenConfig {
     /// Semantics of the lazy family:
     ///
     /// - **Eager carve-outs**: groups / editions `DELIMITED` fields (no
-    ///   length prefix to defer), oneof message variants, and map message
-    ///   values use the eager view types.
+    ///   length prefix to defer) and map message values use the eager view
+    ///   types.
     /// - **Merge preserved**: a singular message field split across wire
     ///   occurrences is recorded as fragments and merged on access.
     /// - **Budgets flow**: the recursion depth, unknown-field allowance, and
@@ -1207,7 +1260,7 @@ pub struct CodeGenConfig {
     ///   eager family for those.
     ///
     /// Requires [`generate_views`](Self::generate_views) (the lazy family
-    /// reuses the eager view-oneof enums and eager sub-view types); with
+    /// reuses eager view-oneof enums and eager sub-view types); with
     /// views disabled the flag is ignored with a warning.
     pub lazy_views: bool,
     /// Whether to preserve unknown fields (default: true).
@@ -1239,6 +1292,17 @@ pub struct CodeGenConfig {
     /// A rule that matches no generated message produces a
     /// [`CodeGenWarning::PreserveUnknownFieldsRuleMatchedNothing`].
     pub preserve_unknown_fields_in: Vec<(String, bool)>,
+    /// Return an error for a field that arrives with an unexpected wire type,
+    /// rather than treat it as an unknown field (default: false).
+    ///
+    /// As an unknown field, it leaves the real field at its default or an earlier
+    /// value. If unknown fields aren't preserved, nothing shows that another
+    /// value was sent.
+    ///
+    /// Applies to the messages, views and lazy views generated in this run,
+    /// which all keep [`CodecStrategy::Unrolled`]. Extensions aren't checked, and
+    /// neither are the well-known types and `DynamicMessage`.
+    pub reject_wire_type_mismatch: bool,
     /// Whether generated JSON deserializers reject unknown fields
     /// (default: `false`, lenient).
     ///
@@ -1311,7 +1375,8 @@ pub struct CodeGenConfig {
     /// matches every message in the package and its sub-packages, and `"."`
     /// matches every message. The oneof enums of a matched message lose
     /// their `Debug` with it. An enum loses its `Debug` only when a rule is
-    /// its exact name, such as `".pkg.Level"`. View types keep theirs.
+    /// its exact name, such as `".pkg.Level"`. Matched views and view oneofs
+    /// implement `Debug` with fully redacted output.
     ///
     /// A matched enum does not compile until the crate implements `Debug`
     /// for it, because `buffa::Enumeration` requires `Debug`. A matched
@@ -1334,13 +1399,13 @@ pub struct CodeGenConfig {
     /// exact type-FQN entry wins over a covering package prefix; otherwise
     /// the longest matching prefix wins.
     ///
-    /// The proto side must be `"."` (every type) or a fully-qualified name:
-    /// a leading dot, then protobuf identifiers separated by single dots,
-    /// with no trailing dot. [`generate`] does not validate entries, and an
-    /// entry in another form matches no type; a caller that fills this field
-    /// directly should pass each name through
-    /// [`normalize_extern_path_proto_name`], as `protoc-gen-buffa` and
-    /// `buffa-build` do.
+    /// The proto side must be `"."` (every type) or a dotted protobuf package
+    /// or type name (e.g. `".my.common"` or `"my.common"`). [`generate`] and
+    /// [`generate_with_diagnostics`] normalize and validate each entry with
+    /// [`normalize_extern_path_proto_name`], returning
+    /// [`CodeGenError::Other`] for a malformed proto name. `protoc-gen-buffa`
+    /// and `buffa-build` also run the same check up front so errors surface
+    /// before `protoc` runs.
     ///
     /// Well-known types (`google.protobuf.*`) are automatically mapped to
     /// `::buffa_types::google::protobuf::*` without needing an explicit
@@ -1397,8 +1462,11 @@ pub struct CodeGenConfig {
     /// matching as [`bytes_fields`](Self::bytes_fields). Fields matching no rule
     /// use `Box<T>`.
     ///
-    /// Applies to singular (and proto2 optional/required) message fields only —
-    /// not repeated message fields (a collection) or oneof message variants.
+    /// Applies to singular (and proto2 optional/required) message fields and to
+    /// boxed oneof message/group variants, which are matched by the variant's
+    /// path (`.my.pkg.Msg.oneof.member`) — not to repeated message fields (a
+    /// collection). A rule that matches no field or oneof variant path of a
+    /// generated message produces [`CodeGenWarning::FieldTypeRuleMatchedNothing`].
     pub pointer_fields: Vec<(String, PointerRepr)>,
     /// Ordered (proto-path-prefix, [`RepeatedRepr`]) rules selecting the owned
     /// Rust collection for `repeated` fields. Later rules win, with the same
@@ -1444,7 +1512,9 @@ pub struct CodeGenConfig {
     /// (`"."` matches every variant). Recursive variants cannot be stored
     /// inline (the type would be unsized): an entry naming one *exactly* is
     /// rejected at codegen time, while a broader prefix entry silently keeps
-    /// recursive variants boxed and inlines the rest.
+    /// recursive variants boxed and inlines the rest. An entry that matches no
+    /// oneof variant path (`.my.pkg.Msg.oneof.member`) of a generated message
+    /// produces [`CodeGenWarning::FieldTypeRuleMatchedNothing`].
     pub unboxed_oneof_fields: Vec<String>,
     /// Honor `features.utf8_validation = NONE` by emitting `Vec<u8>` / `&[u8]`
     /// for such string fields instead of `String` / `&str`.
@@ -1470,6 +1540,11 @@ pub struct CodeGenConfig {
     /// When `false` (the default), encountering such a message is a codegen
     /// error — the flag exists to make MessageSet use explicit, since the
     /// format is obsolete outside of interop with very old Google protos.
+    ///
+    /// A MessageSet stores its items as unknown fields, so each MessageSet
+    /// message must also preserve them (see
+    /// [`preserve_unknown_fields`](Self::preserve_unknown_fields)); one that
+    /// does not is a codegen error.
     pub allow_message_set: bool,
     /// Whether to emit `impl buffa::text::TextFormat` on generated message
     /// structs for textproto (human-readable text format) encoding/decoding.
@@ -1477,6 +1552,26 @@ pub struct CodeGenConfig {
     /// When this is `true`, the downstream crate must enable the `buffa/text`
     /// feature for the runtime encoder/decoder.
     pub generate_text: bool,
+    /// Make generated text format parsers also accept the type names that
+    /// buffa 0.9 and earlier wrote for some editions `DELIMITED` fields.
+    ///
+    /// Text format names a `DELIMITED` field by its type (`Payload { ... }`)
+    /// only when the field name is the lowercased type name and the type is
+    /// nested in the field's own message. Earlier versions ignored where the
+    /// type was declared. A field of a type declared elsewhere is now written
+    /// and read as `payload { ... }`. This option makes the parser read both
+    /// names; the output stays the same.
+    ///
+    /// If another field of the message has the type name as its own name, the
+    /// name keeps selecting that field. A `reserved` name that is also the
+    /// type name selects the field instead of being skipped.
+    ///
+    /// With [`generate_text`](Self::generate_text) off the setting changes
+    /// nothing and produces a
+    /// [`CodeGenWarning::TextAcceptDelimitedTypeNamesRequiresText`].
+    ///
+    /// Defaults to `false`.
+    pub text_accept_delimited_type_names: bool,
     /// Whether the per-package `.mod.rs` stitcher emits
     /// `__buffa::register_types(&mut TypeRegistry)`.
     ///
@@ -1636,6 +1731,36 @@ pub struct CodeGenConfig {
     ///
     /// Defaults to `true`.
     pub generate_with_setters: bool,
+    /// Mark fields, oneof variants and enum values that have
+    /// `[deprecated = true]` with `#[deprecated]`.
+    ///
+    /// Turn this off where a build that denies warnings would otherwise fail
+    /// each time a `.proto` file deprecates something that is still in use. A
+    /// `#[deprecated]` given through `field_attributes` still applies.
+    ///
+    /// Defaults to `true`.
+    pub deprecated_markers: bool,
+    /// Encode map entries as prost does: leave an entry's key or value out
+    /// when it holds what a missing field decodes to, and a message value when
+    /// it encodes to nothing.
+    ///
+    /// Off, every entry carries both fields, as the C++ and Java runtimes
+    /// write them. Decoding reads either; a `-0.0` float value is left out
+    /// and so decodes as `0.0`. prost leaves out a message value equal to its
+    /// default, so a value that still encodes a field, such as one with a
+    /// `required` field at its default, is written here and not by prost.
+    ///
+    /// Applies to the owned, view and lazy view encoders of the messages
+    /// generated in this run: types generated without it, the well-known
+    /// types and `DynamicMessage` write both fields. With
+    /// [`CodecStrategy::Table`], messages with a map field keep the unrolled
+    /// codec, and a [`codec_strategy_in`](Self::codec_strategy_in) rule that
+    /// selects the table for such a message by its exact path is a
+    /// [`CodeGenError`]. `buffa_build::Config::map_entries_omit_defaults` has
+    /// the details.
+    ///
+    /// Defaults to `false`.
+    pub map_entries_omit_defaults: bool,
     /// Generate `impl Reflectable` for owned message types (bridge mode).
     ///
     /// When enabled, each generated message gets an
@@ -2003,6 +2128,7 @@ impl Default for CodeGenConfig {
             lazy_views: false,
             preserve_unknown_fields: true,
             preserve_unknown_fields_in: Vec::new(),
+            reject_wire_type_mismatch: false,
             deny_unknown_json_fields: false,
             deny_unknown_json_fields_in: Vec::new(),
             generate_json: false,
@@ -2019,6 +2145,7 @@ impl Default for CodeGenConfig {
             strict_utf8_mapping: false,
             allow_message_set: false,
             generate_text: false,
+            text_accept_delimited_type_names: false,
             emit_register_fn: true,
             file_per_package: false,
             type_attributes: Vec::new(),
@@ -2029,6 +2156,8 @@ impl Default for CodeGenConfig {
             oneof_struct_field_attributes: Vec::new(),
             gate_impls_on_crate_features: false,
             generate_with_setters: true,
+            deprecated_markers: true,
+            map_entries_omit_defaults: false,
             generate_reflection: false,
             generate_reflection_vtable: false,
             shared_descriptor_pool: false,
@@ -2105,6 +2234,30 @@ impl CodeGenConfig {
             })
         }
     }
+}
+
+/// `config` with each proto name in `extern_paths` normalized by
+/// [`normalize_extern_path_proto_name`].
+pub(crate) fn normalize_extern_paths(
+    config: &CodeGenConfig,
+) -> Result<std::borrow::Cow<'_, CodeGenConfig>, CodeGenError> {
+    let extern_paths = config
+        .extern_paths
+        .iter()
+        .map(|(proto_path, rust_path)| {
+            normalize_extern_path_proto_name(proto_path)
+                .map(|norm| (norm, rust_path.clone()))
+                .map_err(CodeGenError::Other)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(if extern_paths == config.extern_paths {
+        std::borrow::Cow::Borrowed(config)
+    } else {
+        std::borrow::Cow::Owned(CodeGenConfig {
+            extern_paths,
+            ..config.clone()
+        })
+    })
 }
 
 /// Compute the effective extern path list by starting with user-provided
@@ -2293,6 +2446,12 @@ pub enum CodeGenWarning {
     /// inert. Emitted once per generation run.
     #[non_exhaustive]
     DenyUnknownJsonFieldsRequiresJson,
+    /// [`text_accept_delimited_type_names`](CodeGenConfig::text_accept_delimited_type_names)
+    /// was set with [`generate_text`](CodeGenConfig::generate_text) disabled.
+    /// There are no text format parsers to accept the names, so the setting
+    /// changed nothing. Emitted once per generation run.
+    #[non_exhaustive]
+    TextAcceptDelimitedTypeNamesRequiresText,
     /// `idiomatic_field_names` found two or more members of one message whose
     /// snake_case conversions collide, and adjusted the affected Rust names
     /// deterministically (`_f<number>` suffix for fields, verbatim fallback
@@ -2433,9 +2592,15 @@ pub enum CodeGenWarning {
     },
     /// A [`bytes_fields`](CodeGenConfig::bytes_fields),
     /// [`string_fields`](CodeGenConfig::string_fields),
-    /// [`map_fields`](CodeGenConfig::map_fields) or
-    /// [`repeated_fields`](CodeGenConfig::repeated_fields) rule matched no
-    /// field of a message generated by this call, so it changed nothing.
+    /// [`map_fields`](CodeGenConfig::map_fields),
+    /// [`repeated_fields`](CodeGenConfig::repeated_fields),
+    /// [`pointer_fields`](CodeGenConfig::pointer_fields) or
+    /// [`unboxed_oneof_fields`](CodeGenConfig::unboxed_oneof_fields) rule
+    /// matched no field of a message generated by this call, so it changed
+    /// nothing. Those last two lists address a oneof variant as
+    /// `.my.pkg.Msg.oneof.member`, so for them a oneof member's own field path
+    /// (`.my.pkg.Msg.member`) matches nothing; `unboxed_oneof_fields` rules
+    /// match oneof variants only.
     ///
     /// Usually a typo, a path without its leading dot or its package, a
     /// prost-style suffix path such as `"items"`, or a path into a map-entry
@@ -2452,7 +2617,8 @@ pub enum CodeGenWarning {
         /// (`buffa-build` has normalized it).
         rule: String,
         /// The [`CodeGenConfig`] list that contains the rule: `"bytes_fields"`,
-        /// `"string_fields"`, `"map_fields"` or `"repeated_fields"`.
+        /// `"string_fields"`, `"map_fields"`, `"repeated_fields"`,
+        /// `"pointer_fields"` or `"unboxed_oneof_fields"`.
         option: &'static str,
         /// Whether the rule matches a field of a message that this call does
         /// not generate: one in an imported file, or in a package under
@@ -2494,6 +2660,8 @@ fn field_type_rule_builders(option: &str) -> &'static str {
         "string_fields" => "string_type_in / string_type_custom_in",
         "map_fields" => "map_type_in / map_type_custom_in",
         "repeated_fields" => "repeated_type_in / repeated_type_custom_in",
+        "pointer_fields" => "box_type_in / box_type_custom_in",
+        "unboxed_oneof_fields" => "unbox_oneof_in",
         _ => "",
     }
 }
@@ -2544,6 +2712,15 @@ impl core::fmt::Display for CodeGenWarning {
                      generated JSON deserializers to make strict); unknown JSON keys \
                      are still ignored — enable generate_json (buffa-build: \
                      `.generate_json(true)`; plugin: `json=true`)"
+                )
+            }
+            Self::TextAcceptDelimitedTypeNamesRequiresText => {
+                write!(
+                    f,
+                    "text_accept_delimited_type_names requires generate_text (there are \
+                     no generated text format parsers to accept the names) — enable \
+                     generate_text (buffa-build: `.generate_text(true)`; plugin: \
+                     `text=true`)"
                 )
             }
             Self::LazyViewsRequireViews => {
@@ -2714,12 +2891,24 @@ impl core::fmt::Display for CodeGenWarning {
                          exclude_package), so it changed nothing here"
                     )
                 } else {
+                    let (target, paths) = match *option {
+                        "pointer_fields" => (
+                            "field or oneof variant",
+                            "'.my.pkg', '.my.pkg.Msg', '.my.pkg.Msg.field' or \
+                             '.my.pkg.Msg.oneof.member'",
+                        ),
+                        "unboxed_oneof_fields" => (
+                            "oneof variant",
+                            "'.my.pkg', '.my.pkg.Msg' or '.my.pkg.Msg.oneof.member', \
+                             with the oneof's name",
+                        ),
+                        _ => ("field", "'.my.pkg', '.my.pkg.Msg' or '.my.pkg.Msg.field'"),
+                    };
                     write!(
                         f,
-                        "matched no field of a generated message, so it changed nothing — \
+                        "matched no {target} of a generated message, so it changed nothing — \
                          a rule is a fully-qualified proto path with its leading dot \
-                         ('.my.pkg', '.my.pkg.Msg' or '.my.pkg.Msg.field'); a bare name \
-                         such as 'field' or 'Msg.field' does not match"
+                         ({paths}); a bare name such as 'field' or 'Msg.field' does not match"
                     )
                 }
             }
@@ -2827,6 +3016,62 @@ fn rule_matches_field_in(
     rule == "."
         || generated_files(file_descriptors, file_names)
             .any(|(fd, package_fqn)| any_field_matches(rule, &package_fqn, &fd.message_type))
+}
+
+/// Whether `rule` (a leading-dot proto path prefix) matches the path that
+/// [`CodeGenConfig::pointer_fields`] and [`CodeGenConfig::unboxed_oneof_fields`]
+/// look up for at least one field of a message, nested messages included,
+/// declared in the files named by `file_names`: `.<message>.<oneof>.<member>`
+/// for a real oneof member, and, when `plain_fields` is set, `.<message>.<field>`
+/// for any other field. The fields of a map-entry message do not count.
+fn rule_matches_member_in(
+    rule: &str,
+    file_descriptors: &[FileDescriptorProto],
+    file_names: &[String],
+    plain_fields: bool,
+) -> bool {
+    fn any_matches(
+        rule: &str,
+        parent_fqn: &str,
+        messages: &[DescriptorProto],
+        plain: bool,
+    ) -> bool {
+        messages.iter().any(|m| {
+            let is_map_entry = m
+                .options
+                .as_option()
+                .and_then(|o| o.map_entry)
+                .unwrap_or(false);
+            if is_map_entry {
+                return false;
+            }
+            let fqn = format!("{parent_fqn}.{}", m.name.as_deref().unwrap_or(""));
+            m.field.iter().any(|f| {
+                let name = f.name.as_deref().unwrap_or("");
+                let path = if impl_message::is_real_oneof_member(f) {
+                    let Some(oneof_name) = f
+                        .oneof_index
+                        .and_then(|i| usize::try_from(i).ok())
+                        .and_then(|i| m.oneof_decl.get(i))
+                        .and_then(|o| o.name.as_deref())
+                    else {
+                        return false;
+                    };
+                    format!("{fqn}.{oneof_name}.{name}")
+                } else if plain {
+                    format!("{fqn}.{name}")
+                } else {
+                    return false;
+                };
+                context::matches_proto_prefix(rule, &path)
+            }) || any_matches(rule, &fqn, &m.nested_type, plain)
+        })
+    }
+
+    rule == "."
+        || generated_files(file_descriptors, file_names).any(|(fd, package_fqn)| {
+            any_matches(rule, &package_fqn, &fd.message_type, plain_fields)
+        })
 }
 
 /// The paths of a field-type rule list such as
@@ -3316,6 +3561,10 @@ fn warn_excluded_refs_msg(
 ///   [`CodeGenConfig::feature_gate_names`] is not a valid Cargo feature name,
 ///   or if `shared_descriptor_pool_root` or an `exclude_packages` entry is
 ///   malformed.
+/// - [`CodeGenError::Other`] if a field or extension anywhere in
+///   `file_descriptors`, generated or not, has a non-empty `type_name` and
+///   no `type`, and `type_name` names no message or enum in the set. When
+///   it names one, the field takes `TYPE_MESSAGE` or `TYPE_ENUM` from it.
 /// - [`CodeGenError::SharedCorpusContextMismatch`] if
 ///   [`CodeGenConfig::shared_corpus_context`] was built from a different
 ///   corpus or different rules than this call uses.
@@ -3326,6 +3575,11 @@ fn warn_excluded_refs_msg(
 ///   [`CodeGenError::ModuleNameConflict`],
 ///   [`CodeGenError::ReservedFieldName`] or
 ///   [`CodeGenError::ReservedModuleName`].
+/// - [`CodeGenError::DuplicateFieldNumber`] if a message of a file in
+///   `files_to_generate` has two fields with one field number, which protoc
+///   rejects.
+/// - [`CodeGenError::InvalidName`] if a file in `file_descriptors`, generated
+///   or only imported, has a name that breaks protobuf's grammar.
 /// - Other [`CodeGenError`] variants for a schema that generation does not
 ///   support or a malformed descriptor, such as
 ///   [`CodeGenError::MissingField`].
@@ -3405,6 +3659,18 @@ pub fn generate_with_diagnostics(
     config.validate_type_name_prefix()?;
     context::validate_custom_attributes(config)?;
 
+    // A field with `type_name` set and `type` unset gets its type here,
+    // before the checks below, the feature overrides and every generation path
+    // read it, so none of them takes the unset `type` as `TYPE_DOUBLE`. Usually
+    // a borrow, since protoc always sets `type`.
+    let inferred = type_inference::infer_field_types(file_descriptors)?;
+    let file_descriptors: &[FileDescriptorProto] = inferred.as_deref().unwrap_or(file_descriptors);
+
+    // Imported files too, because generated code refers to their types by name.
+    for file in file_descriptors {
+        validate_names(file)?;
+    }
+
     // Normalize exclude_packages entries (optional leading dot stripped). The
     // plugin normalizes before it gets here and buffa-build validates in
     // `compile()`, so this is the one place a direct `CodeGenConfig` caller's
@@ -3417,6 +3683,11 @@ pub fn generate_with_diagnostics(
                 .map_err(|e| CodeGenError::Other(format!("exclude_package {entry:?}: {e}")))
         })
         .collect::<Result<_, _>>()?;
+    // Normalize and validate extern_paths proto names so direct `CodeGenConfig`
+    // callers get the same leading-dot normalization and error reporting as
+    // `protoc-gen-buffa` and `buffa-build`.
+    let effective_config = normalize_extern_paths(config)?;
+    let config: &CodeGenConfig = &effective_config;
     // Drop files whose proto package is listed in `config.exclude_packages`
     // BEFORE building the codegen context, so that context decisions that key
     // on `files_to_generate` membership (e.g. WKT auto-extern-path injection,
@@ -3500,6 +3771,10 @@ pub fn generate_with_diagnostics(
         ctx.warn(CodeGenWarning::DenyUnknownJsonFieldsRequiresJson);
     }
 
+    if config.text_accept_delimited_type_names && !config.generate_text {
+        ctx.warn(CodeGenWarning::TextAcceptDelimitedTypeNamesRequiresText);
+    }
+
     // Same treatment for `deny_unknown_json_fields_in`: an inert enabling rule
     // leaves its messages silently ignoring unknown JSON keys, which is the
     // exact failure the rule was added to stop.
@@ -3529,11 +3804,23 @@ pub fn generate_with_diagnostics(
         ("string_fields", rule_paths(&config.string_fields)),
         ("map_fields", rule_paths(&config.map_fields)),
         ("repeated_fields", rule_paths(&config.repeated_fields)),
+        ("pointer_fields", rule_paths(&config.pointer_fields)),
+        (
+            "unboxed_oneof_fields",
+            config.unboxed_oneof_fields.iter().collect(),
+        ),
     ];
+    // `pointer_fields` and `unboxed_oneof_fields` address a oneof variant as
+    // `.pkg.Msg.oneof.member`, not by the member's field path.
+    let matches = |option: &str, rule: &str, file_names: &[String]| match option {
+        "pointer_fields" => rule_matches_member_in(rule, file_descriptors, file_names, true),
+        "unboxed_oneof_fields" => rule_matches_member_in(rule, file_descriptors, file_names, false),
+        _ => rule_matches_field_in(rule, file_descriptors, file_names),
+    };
     let mut every_file: Option<Vec<String>> = None;
     for (option, rules) in field_type_rules {
         for rule in rules {
-            if rule_matches_field_in(rule, file_descriptors, files_to_generate) {
+            if matches(option, rule, files_to_generate) {
                 continue;
             }
             let every_file: &[String] = every_file.get_or_insert_with(|| {
@@ -3545,7 +3832,7 @@ pub fn generate_with_diagnostics(
             ctx.warn(CodeGenWarning::FieldTypeRuleMatchedNothing {
                 rule: rule.clone(),
                 option,
-                matches_ungenerated: rule_matches_field_in(rule, file_descriptors, every_file),
+                matches_ungenerated: matches(option, rule, every_file),
             });
         }
     }
@@ -3556,6 +3843,13 @@ pub fn generate_with_diagnostics(
         if !rule_matches_generated_message(rule, file_descriptors, files_to_generate) {
             ctx.warn(CodeGenWarning::CodecStrategyRuleMatchedNothing { rule: rule.clone() });
         }
+    }
+    // Two fields with one number make the generated code wrong under either
+    // codec. Checked before the table plan: a message that also cannot use
+    // the table would otherwise get the plan's advice to select the unrolled
+    // codec, which fails here too.
+    for (file, _) in generated_files(file_descriptors, files_to_generate) {
+        check_field_numbers(&file.message_type, file.package.as_deref().unwrap_or(""))?;
     }
     if ctx.table_codec_requested() {
         ctx.plan_table_codec(file_descriptors, files_to_generate)?;
@@ -3674,10 +3968,10 @@ pub fn generate_with_diagnostics(
         validate_shared_root_name(file_descriptors, files_to_generate)?;
     }
 
-    // `file_descriptors` is the override-applied set (rebound above). The
-    // default path embeds it directly; shared mode embeds nothing here and
-    // leaves the single copy to the front-end, which must reproduce the same
-    // overrides via `encode_descriptor_set`. On the plugin path — where the
+    // `file_descriptors` is the type-inferred, override-applied set (rebound
+    // above). The default path embeds it directly; shared mode embeds nothing
+    // here and leaves the single copy to the front-end, which must reproduce
+    // the same transforms via `encode_descriptor_set`. On the plugin path — where the
     // packaging plugin can't see the override options — that combination is
     // rejected up front (see `protoc-gen-buffa`).
     let fds_bytes = if config.generate_reflection && !config.shared_descriptor_pool {
@@ -3762,6 +4056,11 @@ impl OutputNames {
 /// `emit_inner_allow` adds a `#![allow(...)]` inner attribute at the top —
 /// valid when the output is used directly as a module file (`mod.rs`),
 /// invalid when consumed via `include!`.
+///
+/// # Panics
+///
+/// Panics if a segment of a `package` is not an identifier. Every segment that
+/// [`idents::is_proto_identifier`] accepts is one.
 pub fn generate_module_tree<F: AsRef<str>, P: AsRef<str>>(
     entries: &[(F, P)],
     include_mode: IncludeMode<'_>,
@@ -3903,7 +4202,15 @@ impl SharedCorpusContext {
         files: &[generated::descriptor::FileDescriptorProto],
         config: &CodeGenConfig,
     ) -> Self {
-        let msg_index = oneof::message_index(files);
+        // `generate` reads the descriptors with every field type it can infer
+        // filled in, so the corpus is kept and compared in that form. A set
+        // that cannot be inferred is kept as given; `generate` rejects it
+        // before it compares.
+        let files = type_inference::infer_field_types(files)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| files.to_vec());
+        let msg_index = oneof::message_index(&files);
         let unboxed_oneof_variants = oneof::resolve_unboxed_variants(
             &msg_index,
             &config.unboxed_oneof_fields,
@@ -3916,7 +4223,7 @@ impl SharedCorpusContext {
         );
         let comment_map = files.iter().flat_map(comments::fqn_comments).collect();
         Self {
-            files: std::sync::Arc::new(files.to_vec()),
+            files: std::sync::Arc::new(files),
             unboxed_oneof_fields: std::sync::Arc::new(config.unboxed_oneof_fields.clone()),
             pointer_fields: std::sync::Arc::new(config.pointer_fields.clone()),
             unboxed_oneof_variants: std::sync::Arc::new(unboxed_oneof_variants),
@@ -3994,15 +4301,20 @@ pub fn encode_descriptor_set(
     file_descriptors: &[generated::descriptor::FileDescriptorProto],
     feature_overrides: &[(String, FeatureOverride)],
 ) -> Vec<u8> {
-    // `generate` applies feature overrides to the descriptors up front and the
-    // default (non-shared) path embeds *that* override-applied set, so the
-    // embedded reflection descriptors match the generated code. Shared mode
-    // skips `generate`'s encode, so any front-end computing the shared copy
-    // here must apply the same transform — otherwise the shared pool reports
-    // un-overridden features (e.g. an `open_enums_in` enum still closed) and
-    // disagrees with the code. Pass the same `feature_overrides` the codegen
-    // config carries; `&[]` when none are configured (the common case, a
-    // borrow with no clone).
+    // `generate` infers missing field types and applies feature overrides to
+    // the descriptors up front, and the default (non-shared) path embeds
+    // *that* set, so the embedded reflection descriptors match the generated
+    // code. Shared mode skips `generate`'s encode, so any front-end computing
+    // the shared copy here must apply the same transforms — otherwise the
+    // shared pool reports un-overridden features (e.g. an `open_enums_in`
+    // enum still closed) and disagrees with the code. Pass the same
+    // `feature_overrides` the codegen config carries; `&[]` when none are
+    // configured (the common case, a borrow with no clone). A set whose types
+    // cannot be inferred is encoded as given: `generate` rejects it.
+    let inferred = type_inference::infer_field_types(file_descriptors)
+        .ok()
+        .flatten();
+    let file_descriptors = inferred.as_deref().unwrap_or(file_descriptors);
     let overridden =
         feature_overrides::apply_feature_overrides(file_descriptors, feature_overrides);
     let files = overridden.as_ref().map_or(file_descriptors, |o| &o.files);
@@ -4217,6 +4529,141 @@ fn check_type_names<'a>(
     Ok(())
 }
 
+/// Returns [`CodeGenError::DuplicateFieldNumber`] for the first message of
+/// `messages`, or nested in one, that has two fields with one number.
+/// `scope` is the full name of what contains `messages`: the package, or the
+/// enclosing message.
+///
+/// A oneof member is a field of the message, so it is compared with every
+/// other field. An extension declared in the message is a field of its
+/// extendee, so it is not compared with the message's own fields, and an
+/// extension's number is not checked against its extendee here.
+fn check_field_numbers(
+    messages: &[crate::generated::descriptor::DescriptorProto],
+    scope: &str,
+) -> Result<(), CodeGenError> {
+    for msg in messages {
+        let name = msg.name.as_deref().unwrap_or("");
+        let fqn = if scope.is_empty() {
+            name.to_string()
+        } else {
+            format!("{scope}.{name}")
+        };
+        let mut seen: std::collections::HashMap<i32, &str> = std::collections::HashMap::new();
+        for field in &msg.field {
+            let Some(number) = field.number else {
+                continue;
+            };
+            let field_name = field.name.as_deref().unwrap_or("");
+            if let Some(first) = seen.insert(number, field_name) {
+                return Err(CodeGenError::DuplicateFieldNumber {
+                    message_name: fqn,
+                    first_field: first.to_string(),
+                    second_field: field_name.to_string(),
+                    number,
+                });
+            }
+        }
+        check_field_numbers(&msg.nested_type, &fqn)?;
+    }
+    Ok(())
+}
+
+/// Returns [`CodeGenError::InvalidName`] if a name in `file` breaks protobuf's
+/// grammar.
+///
+/// Generated code uses the names as identifiers, module names and type paths.
+/// An absent name is reported where it is used.
+fn validate_names(file: &FileDescriptorProto) -> Result<(), CodeGenError> {
+    use crate::generated::descriptor::field_descriptor_proto::{Label, Type};
+
+    // For a message or enum, `required_type_name` reports an empty name. An
+    // empty default value means that there is none.
+    fn is_empty_or_ident(name: &str) -> bool {
+        name.is_empty() || is_proto_identifier(name)
+    }
+    // The unnamed package has an empty name.
+    fn is_package(name: &str) -> bool {
+        name.is_empty() || name.split('.').all(is_proto_identifier)
+    }
+    fn is_type_reference(name: &str) -> bool {
+        is_package(name.strip_prefix('.').unwrap_or(name))
+    }
+    // protoc names the entry of the map field `_1password` `1passwordEntry`.
+    // Generated code has no item for it, so it needn't be an identifier.
+    fn is_map_entry(name: &str) -> bool {
+        is_proto_identifier(&format!("_{name}"))
+    }
+    fn is_map_entry_reference(name: &str) -> bool {
+        name.rsplit_once('.')
+            .is_some_and(|(parent, entry)| is_type_reference(parent) && is_map_entry(entry))
+    }
+    let check = |element, name: &Option<String>, valid: fn(&str) -> bool| match name {
+        Some(name) if !valid(name) => Err(CodeGenError::InvalidName {
+            file: file.name.clone().unwrap_or_default(),
+            element,
+            name: name.clone(),
+        }),
+        _ => Ok(()),
+    };
+
+    // A filename is free text, but generated code has it in a line comment.
+    check("file", &file.name, |name| !name.contains(['\n', '\r']))?;
+    check("package", &file.package, is_package)?;
+
+    let mut messages: Vec<_> = file.message_type.iter().map(|m| (m, false)).collect();
+    let mut enums: Vec<_> = file.enum_type.iter().collect();
+    let mut fields: Vec<_> = file.extension.iter().collect();
+    while let Some((message, nested)) = messages.pop() {
+        let valid = if nested && message.options.map_entry == Some(true) {
+            is_map_entry
+        } else {
+            is_empty_or_ident
+        };
+        check("message", &message.name, valid)?;
+        for oneof in &message.oneof_decl {
+            check("oneof", &oneof.name, is_proto_identifier)?;
+        }
+        messages.extend(message.nested_type.iter().map(|m| (m, true)));
+        enums.extend(&message.enum_type);
+        fields.extend(&message.extension);
+        for field in &message.field {
+            if field.label == Some(Label::LABEL_REPEATED)
+                && matches!(field.r#type, None | Some(Type::TYPE_MESSAGE))
+                && message::find_map_entry(message, field).is_some()
+            {
+                check("field", &field.name, is_proto_identifier)?;
+                check("type reference", &field.type_name, is_map_entry_reference)?;
+            } else {
+                fields.push(field);
+            }
+        }
+    }
+    for enum_type in enums {
+        check("enum", &enum_type.name, is_empty_or_ident)?;
+        for value in &enum_type.value {
+            check("enum value", &value.name, is_proto_identifier)?;
+        }
+    }
+    for field in fields {
+        check("field", &field.name, is_proto_identifier)?;
+        check("type reference", &field.type_name, is_type_reference)?;
+        check("type reference", &field.extendee, is_type_reference)?;
+        if field.r#type == Some(Type::TYPE_ENUM) {
+            check("default value", &field.default_value, is_empty_or_ident)?;
+        }
+    }
+    for service in &file.service {
+        check("service", &service.name, is_proto_identifier)?;
+        for method in &service.method {
+            check("method", &method.name, is_proto_identifier)?;
+            check("type reference", &method.input_type, is_type_reference)?;
+            check("type reference", &method.output_type, is_type_reference)?;
+        }
+    }
+    Ok(())
+}
+
 /// Validate one input descriptor before generating code for it.
 ///
 /// Checks, in one walk of the message tree:
@@ -4390,12 +4837,17 @@ fn generate_proto_content(
         } else {
             format!("{}.{}", current_package, enum_proto_name)
         };
-        owned.extend(enumeration::generate_enum(
+        let scope = context::MessageScope {
             ctx,
+            current_package,
+            proto_fqn: &enum_fqn,
+            features: &features,
+            nesting: 0,
+        };
+        owned.extend(enumeration::generate_enum(
+            scope,
             enum_type,
             &enum_rust_name,
-            &enum_fqn,
-            &features,
             &resolver,
         )?);
     }
@@ -4441,6 +4893,7 @@ fn generate_proto_content(
         if !owned_mod.is_empty() {
             owned.extend(quote! {
                 #mod_doc
+                #[allow(rustdoc::redundant_explicit_links)]
                 pub mod #mod_ident {
                     #[allow(unused_imports)]
                     use super::*;
@@ -4478,7 +4931,7 @@ fn generate_proto_content(
             });
             // The owned-view wrapper gets the same natural-path treatment as
             // the view struct, so `pkg::FooOwnedView` works out of the box.
-            let owned_view_ident = format_ident!("{rust_name}OwnedView");
+            let owned_view_ident = ctx.owned_view_ident(&proto_fqn, &rust_name);
             root_reexports.push(message::ReexportCandidate {
                 name: owned_view_ident.to_string(),
                 tokens: feature_gates::cfg_block(
@@ -5209,12 +5662,7 @@ pub fn normalize_extern_path_proto_name(value: &str) -> Result<String, String> {
                 "'extern_path' proto name '{given}' has an empty segment; {EXPECTED}"
             ));
         }
-        // protoc's identifier rule: a letter or `_`, then letters, digits or `_`.
-        let mut chars = segment.chars();
-        let starts_ok = chars
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
-        if !(starts_ok && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+        if !is_proto_identifier(segment) {
             return Err(format!(
                 "'extern_path' proto name '{given}': segment '{segment}' is not a \
                  protobuf identifier; {EXPECTED}"
@@ -5272,6 +5720,92 @@ mod extern_path_proto_name_tests {
                 err.contains(&format!("proto name '{given}': segment '{segment}'")),
                 "{given:?}: {err}"
             );
+        }
+    }
+
+    fn common_and_app_descriptors() -> (Vec<super::FileDescriptorProto>, Vec<String>) {
+        use super::generated::descriptor::{
+            field_descriptor_proto, DescriptorProto, FieldDescriptorProto, FileDescriptorProto,
+        };
+        let common = FileDescriptorProto {
+            name: Some("common.proto".into()),
+            package: Some("my.common".into()),
+            syntax: Some("proto3".into()),
+            message_type: vec![DescriptorProto {
+                name: Some("Shared".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let app = FileDescriptorProto {
+            name: Some("app.proto".into()),
+            package: Some("my.app".into()),
+            syntax: Some("proto3".into()),
+            dependency: vec!["common.proto".into()],
+            message_type: vec![DescriptorProto {
+                name: Some("UsesShared".into()),
+                field: vec![FieldDescriptorProto {
+                    name: Some("shared".into()),
+                    number: Some(1),
+                    label: Some(field_descriptor_proto::Label::LABEL_OPTIONAL),
+                    r#type: Some(field_descriptor_proto::Type::TYPE_MESSAGE),
+                    type_name: Some(".my.common.Shared".into()),
+                    json_name: Some("shared".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        (vec![common, app], vec!["app.proto".into()])
+    }
+
+    #[test]
+    fn generate_normalizes_extern_paths_for_direct_callers() {
+        let (files, to_gen) = common_and_app_descriptors();
+        for given in ["my.common", ".my.common.", " my.common "] {
+            let mut config = super::CodeGenConfig::default();
+            config
+                .extern_paths
+                .push((given.into(), "::common_protos".into()));
+            let out = super::generate(&files, &to_gen, &config)
+                .unwrap_or_else(|e| panic!("expected {given:?} to succeed, got {e}"));
+            let app_file = out
+                .iter()
+                .find(|f| f.name.ends_with("app.rs"))
+                .unwrap_or_else(|| {
+                    panic!(
+                        "missing app.rs in {:?}",
+                        out.iter().map(|f| &f.name).collect::<Vec<_>>()
+                    )
+                });
+            assert!(
+                app_file.content.contains("::common_protos::Shared"),
+                "{given:?} should map to ::common_protos::Shared, got:\n{}",
+                app_file.content
+            );
+        }
+    }
+
+    #[test]
+    fn generate_rejects_malformed_extern_paths_for_direct_callers() {
+        let (files, to_gen) = common_and_app_descriptors();
+        for given in [".my..common", "", "my.123"] {
+            let mut config = super::CodeGenConfig::default();
+            config
+                .extern_paths
+                .push((given.into(), "::common_protos".into()));
+            let err = super::generate_with_diagnostics(&files, &to_gen, &config)
+                .expect_err(&format!("expected {given:?} to fail"));
+            match err {
+                super::CodeGenError::Other(msg) => {
+                    assert!(
+                        msg.contains(&format!("'{given}'")),
+                        "{given:?}: error should quote entry, got {msg}"
+                    );
+                }
+                other => panic!("expected CodeGenError::Other for {given:?}, got {other:?}"),
+            }
         }
     }
 }
@@ -5373,7 +5907,8 @@ pub fn package_to_filename(package: &str) -> String {
 /// kinds with non-empty content.
 pub fn proto_path_to_stem(proto_path: &str) -> String {
     let without_ext = proto_path.strip_suffix(".proto").unwrap_or(proto_path);
-    without_ext.replace('/', ".")
+    // On Windows, a backslash or a drive letter would leave the output directory.
+    without_ext.replace(['/', '\\', ':'], ".")
 }
 
 /// Merge downstream [`Companion`](GeneratedFileKind::Companion) files into
@@ -5393,32 +5928,48 @@ pub fn proto_path_to_stem(proto_path: &str) -> String {
 ///
 /// `name` must be a bare-sibling filename — the same convention buffa uses
 /// for its own `include!` calls, so it resolves relative to the stitcher
-/// without any `OUT_DIR` prefix. Names must not contain `"`, `\`, `/`, or
-/// newlines (the function `debug_assert!`s this in debug builds), and must
-/// not collide with any of buffa's own generated filenames for the same
-/// package (`<stem>.rs`, `<stem>.__view.rs`, etc.) — pick an unused suffix
-/// such as `<stem>.__myplugin.rs`.
+/// without any `OUT_DIR` prefix. Names must not contain `/` or `\`, must not
+/// be empty, `.` or `..`, and must not collide with any of buffa's own
+/// generated filenames for the same package (`<stem>.rs`, `<stem>.__view.rs`,
+/// etc.) — pick an unused suffix such as `<stem>.__myplugin.rs`. The name is
+/// written into the `include!` as an escaped string literal, as buffa's own
+/// include paths are.
 ///
 /// Companion files with no matching `PackageMod` (e.g. for a package buffa
 /// did not generate any output for) are still appended to `files` but no
 /// `include!` is emitted; the caller is responsible for wiring them up. If
 /// you don't expect orphans, check that every companion's `package` appears
 /// in `files` as a `PackageMod` after calling.
+///
+/// # Panics
+///
+/// Panics if a companion's `name` contains `/` or `\`, or is empty, `.` or
+/// `..`. Every name is checked before `files` is changed.
+#[track_caller]
 pub fn apply_companions(files: &mut Vec<GeneratedFile>, companions: Vec<GeneratedFile>) {
     for comp in &companions {
-        debug_assert!(
-            !comp.name.contains(['"', '\\', '/', '\n']),
-            "companion file name {:?} contains a character that would break \
-             the generated include!() literal or its bare-sibling resolution",
+        assert!(
+            !comp.name.contains(['/', '\\']),
+            "companion file name {:?} contains a path separator ('/' or '\\'); use a \
+             bare file name such as `<stem>.__myplugin.rs`, which include!() resolves \
+             next to the stitcher",
             comp.name
         );
+        assert!(
+            !matches!(comp.name.as_str(), "" | "." | ".."),
+            "companion file name {:?} is empty, `.` or `..`, which names a directory, \
+             not a file; use a bare file name such as `<stem>.__myplugin.rs`",
+            comp.name
+        );
+    }
+    for comp in &companions {
         if let Some(pkg_mod) = files
             .iter_mut()
             .find(|f| f.kind == GeneratedFileKind::PackageMod && f.package == comp.package)
         {
             pkg_mod
                 .content
-                .push_str(&format!("include!(\"{}\");\n", comp.name));
+                .push_str(&format!("include!({:?});\n", comp.name));
         }
     }
     files.extend(companions);
@@ -5618,6 +6169,20 @@ pub enum CodeGenError {
          wire format — set allow_message_set(true) if this is intentional"
     )]
     MessageSetNotSupported { message_name: String },
+    /// The input contains a message with `option message_set_wire_format = true`
+    /// that does not preserve unknown fields
+    /// ([`CodeGenConfig::preserve_unknown_fields`] and
+    /// [`CodeGenConfig::preserve_unknown_fields_in`] resolve to `false` for it).
+    ///
+    /// A MessageSet has no regular fields: its items are stored only as
+    /// unknown fields, so without that store the type could hold no data.
+    #[error(
+        "message '{message_name}' uses `option message_set_wire_format = true` \
+         but does not preserve unknown fields; a MessageSet stores its items as \
+         unknown fields, so enable preserve_unknown_fields for it, for example \
+         with a preserve_unknown_fields_in rule for '.{message_name}'"
+    )]
+    MessageSetWithoutUnknownFields { message_name: String },
     /// A custom attribute string configured via [`CodeGenConfig::type_attributes`],
     /// [`CodeGenConfig::field_attributes`], [`CodeGenConfig::message_attributes`],
     /// [`CodeGenConfig::enum_attributes`], [`CodeGenConfig::oneof_attributes`],
@@ -5643,6 +6208,45 @@ pub enum CodeGenError {
          and digits only)"
     )]
     InvalidTypeNamePrefix { prefix: String },
+    /// Two fields of one message, in a file being generated, have the same
+    /// field number. protoc rejects such a message, so the descriptor was
+    /// built in code or changed after protoc wrote it.
+    ///
+    /// Generated code for it would write both fields with one field number
+    /// and decode every record with that number into one of them, so the
+    /// error is returned whichever codec is selected.
+    #[error(
+        "duplicate field number in message '{message_name}': fields '{first_field}' and \
+         '{second_field}' are both numbered {number}; protoc rejects this, so renumber one of \
+         them in the code or tool that built the descriptor"
+    )]
+    DuplicateFieldNumber {
+        /// The message's full name, without a leading dot.
+        message_name: String,
+        /// The name of the field declared first.
+        first_field: String,
+        /// The name of the field declared second.
+        second_field: String,
+        /// The number both fields have, as the descriptor gives it. It may be
+        /// outside the valid range for a field number.
+        number: i32,
+    },
+    /// A name in a descriptor breaks protobuf's grammar, such as a message named
+    /// `two words`. protoc rejects such a name, so the descriptor was built in
+    /// code or changed after protoc wrote it.
+    ///
+    /// Files that are only imported are checked too, because generated code
+    /// refers to their types by name. A filename that contains a line break also
+    /// returns this error.
+    #[error("{file:?}: {element} {name:?} is not a valid protobuf name")]
+    InvalidName {
+        /// The name of the file, as its descriptor gives it.
+        file: String,
+        /// What has the name, such as `message` or `type reference`.
+        element: &'static str,
+        /// The name, as the descriptor gives it.
+        name: String,
+    },
 }
 
 #[cfg(test)]

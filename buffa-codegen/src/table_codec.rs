@@ -13,6 +13,7 @@ use crate::context::{ancillary_prefix, AncillaryKind, MessageScope};
 use crate::generated::descriptor::field_descriptor_proto::Type;
 use crate::generated::descriptor::{DescriptorProto, FieldDescriptorProto};
 use crate::idents::rust_path_to_tokens;
+use crate::impl_message::field_pointer_repr;
 use crate::message::classify_field;
 use crate::table_plan::{
     table_fields, type_stem, Card, MapField, OneofMembership, PlainField, Shape, TableField,
@@ -173,6 +174,8 @@ pub(crate) fn generate_table_impl(
 ///
 /// Returns an error if the one-based index of a field numbered below 64 does
 /// not fit in `u8`, which takes a message whose field numbers repeat.
+/// `generate` rejects such a message before the table plan
+/// ([`CodeGenError::DuplicateFieldNumber`]), so this is a backstop.
 fn dense_lookup(fields: &[TableField<'_>], dotted_fqn: &str) -> Result<Vec<u8>, CodeGenError> {
     let top = fields
         .iter()
@@ -259,6 +262,10 @@ fn field_entry(
                 let vt = match &child_table {
                     Some(table) => quote! { ::buffa::table::MsgVt::new::<#slot>(&#table) },
                     None => quote! { ::buffa::table::MsgVt::new_via_message::<#slot>() },
+                };
+                let vt = match field_pointer_repr(ctx, scope.proto_fqn, field_name) {
+                    crate::PointerRepr::Inline => vt,
+                    _ => quote! { #vt.boxed::<#child_ty>() },
                 };
                 (slot, quote! { ::buffa::table::Aux::Msg(&#vt) })
             };
@@ -411,6 +418,9 @@ struct OneofArms {
     payload: Vec<TokenStream>,
     payload_mut: Vec<TokenStream>,
     with_default: Vec<TokenStream>,
+    /// One of the variants is `#[deprecated]`, so the implementation, which
+    /// names every variant, needs a guard.
+    deprecated: bool,
 }
 
 /// The oneofs of the message being generated: the table entries and aux items
@@ -544,7 +554,13 @@ impl Oneofs {
                 } else {
                     quote! { ::buffa::table::MsgVt::direct_via_message::<#child>() }
                 };
-                let new = if crate::oneof::variant_boxed(ctx, plain.ty, &variant_fqn) {
+                let boxed = crate::oneof::variant_boxed(ctx, plain.ty, &variant_fqn);
+                let msg_vt = if boxed {
+                    quote! { #msg_vt.boxed::<#child>() }
+                } else {
+                    msg_vt
+                };
+                let new = if boxed {
                     match ctx.pointer_repr(&variant_fqn) {
                         crate::PointerRepr::Box => quote! { ::buffa::alloc::boxed::Box::default() },
                         repr => repr.pointer_new(&child, &default)?,
@@ -584,6 +600,8 @@ impl Oneofs {
         })?;
 
         let arms = self.arms.entry(member.index).or_default();
+        arms.deprecated |=
+            crate::message::oneof_member_is_deprecated(ctx, field, scope.proto_fqn, member.name);
         arms.number.push(quote! { Self::#variant(_) => #number, });
         // The pointers come from references of the type `slot`, so a variant of
         // another type does not compile (a boxed message coerces to its
@@ -638,8 +656,11 @@ impl Oneofs {
                     payload,
                     payload_mut,
                     with_default,
+                    deprecated,
                 } = arms;
+                let deprecated_allow = deprecated.then(|| quote! { #[allow(deprecated)] });
                 quote! {
+                    #deprecated_allow
                     impl ::buffa::table::OneofEnum for #prefix #enum_ident {
                         fn number(&self) -> u32 {
                             match self {

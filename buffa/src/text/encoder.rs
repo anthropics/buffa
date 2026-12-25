@@ -11,6 +11,7 @@
 //! fields with a single space; pretty mode puts each field on its own line
 //! indented by two spaces per nesting level.
 
+use alloc::string::String;
 use core::fmt::Write;
 
 use super::string::{escape_bytes, escape_str};
@@ -53,10 +54,10 @@ enum Last {
 pub struct TextEncoder<'a> {
     w: &'a mut dyn Write,
     depth: u32,
-    /// Nesting depth of `Any` expansions on the current path, bounded by
-    /// [`MAX_ANY_EXPANSION_DEPTH`]. Separate from `depth`, which counts
+    /// Nesting depth of `Any` and extension expansions on the current path,
+    /// bounded by [`MAX_ANY_EXPANSION_DEPTH`]. Separate from `depth`, which counts
     /// textproto braces for indentation and is not a bound.
-    any_depth: u32,
+    expansion_depth: u32,
     pretty: bool,
     emit_unknown: bool,
     last: Last,
@@ -68,6 +69,10 @@ pub struct TextEncoder<'a> {
     /// [`write_repeated_extension`](Self::write_repeated_extension) writes it
     /// again before each element after the first.
     ext_name: Option<&'static str>,
+    /// The type URL of an `Any` that is being expanded, until the first write
+    /// of its `text_encode`, which writes it. An entry that writes nothing thus
+    /// leaves the output as it was.
+    any_name: Option<String>,
 }
 
 impl<'a> TextEncoder<'a> {
@@ -76,11 +81,12 @@ impl<'a> TextEncoder<'a> {
         Self {
             w,
             depth: 0,
-            any_depth: 0,
+            expansion_depth: 0,
             pretty: false,
             emit_unknown: false,
             last: Last::Open,
             ext_name: None,
+            any_name: None,
         }
     }
 
@@ -90,11 +96,12 @@ impl<'a> TextEncoder<'a> {
         Self {
             w,
             depth: 0,
-            any_depth: 0,
+            expansion_depth: 0,
             pretty: true,
             emit_unknown: false,
             last: Last::Open,
             ext_name: None,
+            any_name: None,
         }
     }
 
@@ -115,6 +122,9 @@ impl<'a> TextEncoder<'a> {
     ///
     /// Reference: protobuf-go `encode.go` `prepareNext`.
     fn prepare(&mut self, next: Last) -> core::fmt::Result {
+        if let Some(type_url) = self.any_name.take() {
+            self.write_extension_name(&type_url)?;
+        }
         let prev = self.last;
         self.last = next;
         self.ext_name = None;
@@ -281,7 +291,12 @@ impl<'a> TextEncoder<'a> {
 
     /// Write `[type_url] { fields }` when the registry has an entry for
     /// `type_url` or for its message full name; otherwise write nothing and
-    /// return `false`.
+    /// return `false`. Also return `false` if decoding `value` exceeds a default
+    /// limit of [`DecodeOptions`](crate::DecodeOptions). The element-memory
+    /// limit is larger here for a large `value`: 32 bytes for each encoded byte,
+    /// but at least
+    /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](crate::DEFAULT_ELEMENT_MEMORY_LIMIT) and at
+    /// most 256 MiB. Inside another `Any` or extension it is the default.
     ///
     /// `true` means the expanded form was written — the caller skips its
     /// vanilla `type_url: "..." value: "..."` fallback. `false` means
@@ -316,15 +331,31 @@ impl<'a> TextEncoder<'a> {
         // An `Any` whose payload is another `Any` re-enters here through the
         // registered encoder. Past the cap, fall back to the vanilla
         // `type_url`/`value` form: still valid textproto, and finite.
-        if self.any_depth >= MAX_ANY_EXPANSION_DEPTH {
+        if self.expansion_depth >= MAX_ANY_EXPANSION_DEPTH {
             return Ok(false);
         }
-        self.write_extension_name(type_url)?;
-        self.any_depth += 1;
+        self.any_name = Some(type_url.into());
+        self.expansion_depth += 1;
         let r = (entry.text_encode)(value, self);
-        self.any_depth -= 1;
-        r?;
-        Ok(true)
+        self.expansion_depth -= 1;
+        let nothing_written = self.any_name.take().is_some();
+        r.map(|()| !nothing_written)
+    }
+
+    /// Whether the `Any` or extension being written is inside no other one.
+    pub(crate) fn is_outermost_expansion(&self) -> bool {
+        self.expansion_depth <= 1
+    }
+
+    /// Handle an `Any` payload that exceeds a decode limit: write
+    /// nothing, so that [`try_write_any_expanded`](Self::try_write_any_expanded)
+    /// returns `false`. If the caller has already written a name, write the
+    /// payload as bytes.
+    pub(crate) fn write_undecoded_any(&mut self, value: &[u8]) -> core::fmt::Result {
+        if self.any_name.is_some() {
+            return Ok(());
+        }
+        self.write_bytes(value)
     }
 
     /// Write registered extensions from `fields` as `[full_name] { ... }`
@@ -332,7 +363,9 @@ impl<'a> TextEncoder<'a> {
     /// message or group extension.
     /// Unregistered field numbers are left for the caller's
     /// [`write_unknown_fields`](Self::write_unknown_fields) (debug-only,
-    /// default off).
+    /// default off). An extension nested past [`MAX_ANY_EXPANSION_DEPTH`] is
+    /// written with an empty body, and one that exceeds the element-memory limit
+    /// as a bytes literal of its records.
     ///
     /// Called by generated `encode_text` on messages with extension ranges.
     /// Never a no-op in the way `write_unknown_fields` is — extensions in
@@ -365,8 +398,15 @@ impl<'a> TextEncoder<'a> {
                 continue;
             };
             self.write_extension_name(entry.full_name)?;
+            if self.expansion_depth >= MAX_ANY_EXPANSION_DEPTH {
+                self.write_map_entry(|_| Ok(()))?;
+                continue;
+            }
             self.ext_name = Some(entry.full_name);
-            (entry.text_encode)(uf.number, fields, self)?;
+            self.expansion_depth += 1;
+            let r = (entry.text_encode)(uf.number, fields, self);
+            self.expansion_depth -= 1;
+            r?;
             self.ext_name = None;
         }
         Ok(())

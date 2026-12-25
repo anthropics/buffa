@@ -552,6 +552,32 @@ fn test_proto2_closed_enum_json_null_defaults() {
 }
 
 #[test]
+fn test_open_enum_json_rejects_null_elements() {
+    use crate::json_types::EnumCollections;
+
+    for ignore_unknown_enum_values in [false, true] {
+        let opts = buffa::json::JsonParseOptions::new()
+            .ignore_unknown_enum_values(ignore_unknown_enum_values);
+        buffa::json::with_json_parse_options(&opts, || {
+            for json in [
+                r#"{"colors":["RED",null]}"#,
+                r#"{"colorsByName":{"a":null}}"#,
+            ] {
+                assert!(
+                    serde_json::from_str::<EnumCollections>(json).is_err(),
+                    "accepted {json}, lenient={ignore_unknown_enum_values}"
+                );
+            }
+
+            let nulls: EnumCollections =
+                serde_json::from_str(r#"{"nulls":[null],"nullsByName":{"a":null}}"#).unwrap();
+            assert_eq!(nulls.nulls.len(), 1);
+            assert_eq!(nulls.nulls_by_name.len(), 1);
+        });
+    }
+}
+
+#[test]
 fn test_proto2_closed_enum_json_rejects_null_elements() {
     use crate::p2json::ClosedEnumJson;
 

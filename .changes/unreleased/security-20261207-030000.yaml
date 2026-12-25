@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+  **The release workflows compile only in jobs that can't publish, and build the plugin binaries only from tags** (#917). A re-run now skips a crate only if crates.io has the same package, not any package of that name and version. The guide's `cosign` command now names the release workflow and the tag, because the pattern it had also matched some identities outside this repository.
+time: 2026-12-07T03:00:00+00:00
