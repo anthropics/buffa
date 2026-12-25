@@ -4,6 +4,8 @@ syntax = "proto2";
 
 package test.storedbytes;
 
+import "google/protobuf/any.proto";
+
 message Small {
   optional int32 n = 1;
 }
@@ -79,6 +81,29 @@ message Grouped {
   optional group Choice = 1 {
     oneof kind {
       Small small = 1;
+    }
+  }
+}
+
+message Nest {
+  optional google.protobuf.Any any = 1;
+}
+
+message Carrier {
+  extensions 100 to 200;
+  optional int32 x = 1;
+}
+
+extend Carrier {
+  optional Items single = 100;
+  repeated Item list = 101;
+  optional group GroupItems = 102 {
+    repeated Item items = 1;
+  }
+  repeated group GroupItem = 103 {
+    oneof kind {
+      Small small = 1;
+      Wide wide = 2;
     }
   }
 }

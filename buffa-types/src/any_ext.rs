@@ -275,11 +275,7 @@ pub fn register_wkt_types(reg: &mut buffa::type_registry::TypeRegistry) {
                 use alloc::string::ToString;
                 reg.register_json_any(buffa::type_registry::JsonAnyEntry {
                     type_url: <$type>::TYPE_URL,
-                    to_json: |bytes| {
-                        let msg = <$type as buffa::Message>::decode(&mut &*bytes)
-                            .map_err(|e| e.to_string())?;
-                        serde_json::to_value(&msg).map_err(|e| e.to_string())
-                    },
+                    to_json: buffa::type_registry::any_to_json::<$type>,
                     from_json: |value| {
                         let msg: $type =
                             serde_json::from_value(value).map_err(|e| e.to_string())?;
