@@ -12,6 +12,7 @@
 # Usage: check-action-pins.sh [directory to scan]
 
 set -euo pipefail
+export LC_ALL=C
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scan_dir="${1:-${repo_root}/.github}"
@@ -44,20 +45,31 @@ pin_matches() {
   git -C "${tmp}/branch" rev-list FETCH_HEAD | grep -x "$3" >/dev/null
 }
 
-# Every line that could hold a `uses` key, however YAML lets it be spelled. A
-# line that the pattern below doesn't match then fails, rather than being
-# skipped. A lone carriage return also ends a line in YAML.
+# YAML also ends a line at these characters, and grep stops at a file that it
+# takes for binary. No workflow needs any of them.
+if grep -rlaP --include='*.yml' --include='*.yaml' '\r|\x00|\xC2\x85|\xE2\x80[\xA8\xA9]|\xFE\xFF|\xFF\xFE' "${scan_dir}" >&2; then
+  echo "error: a carriage return, NUL, Unicode line break or UTF-16 mark in the files above" >&2
+  exit 1
+fi
+
+# Every line that could hold a `uses` key. A line that the pattern below doesn't
+# match then fails, rather than being skipped. A backslash in a quoted key could
+# spell `uses` too, and so could an explicit key.
 pins="$(
   find "${scan_dir}" -type f \( -name '*.yml' -o -name '*.yaml' \) -print0 |
-    xargs -0 awk 1 | tr '\r' '\n' |
-    { grep -E "(^|[^A-Za-z0-9_-])uses[\"']?[[:space:]]*:" || true; } |
-    { grep -vE '^[[:space:]]*(#|(- )?uses: \./\.github/)' || true; } |
+    xargs -0 awk 1 |
+    { grep -aE "(^|[^A-Za-z0-9_-])uses[\"']?[[:space:]]*:|\"[^\"]*\\\\[^\"]*\"[[:space:]]*:|^[[:space:]]*(- )?\?([[:space:]]|$)" || true; } |
+    { grep -avE '^[[:space:]]*(#|(- )?uses: \./\.github/[A-Za-z0-9_./-]+([[:space:]]+#.*)?$)' || true; } |
     sed -E 's/^[[:space:]]*(- )?//' | sort -u
 )"
+if [[ -z ${pins} ]]; then
+  echo "error: no action found in ${scan_dir}" >&2
+  exit 1
+fi
 
 while IFS= read -r line; do
   [[ -n ${line} ]] || continue
-  if [[ ! ${line} =~ ^uses:\ ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(/[^@\ ]*)?@([0-9a-f]{40})([[:space:]]|$) ]]; then
+  if [[ ! ${line} =~ ^uses:\ ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(/[^@\ ]*)?@([0-9a-f]{40})([[:space:]]+#.*)?$ ]]; then
     echo "error: not a pinned action, or not written as \"uses: owner/repo@SHA # tag\": ${line}" >&2
     fail=1
     continue

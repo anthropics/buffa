@@ -51,6 +51,11 @@ rejects "owner/absent@${one} # v1.0.0 (sha-pinned)" 'could not read' 'a reposito
 accepts './.github/actions/local' 'an action of this repository'
 for step in '  - uses:  evil/x@v1' '  - uses:\tevil/x@v1' '  -  uses: evil/x@v1' '  - "uses": evil/x@v1' \
   '  - uses : evil/x@v1' '  - {uses: evil/x@v1}' '  - uses: >-\n      evil/x@v1' '  - uses: &a evil/x@v1' \
-  '  # a comment\r  - uses: evil/x@v1' '  - uses: ./elsewhere/action' '  - uses: docker://alpine:latest'; do
+  '  - uses: ./elsewhere/action' \
+  "  - {uses: owner/action@${one}, name: x}" "  - uses: owner/action@${one} }, {uses: evil/x@v1}" \
+  '  - uses: ./.github/a }, {uses: evil/x@v1}' '  - "\\x75ses": evil/x@v1' '  - ? uses\n    : evil/x@v1' '  - uses: docker://alpine:latest'; do
   rejects_step "${step}" 'not a pinned action' "${step}"
+done
+for break in '\r' '\x00' '\xc2\x85' '\xe2\x80\xa8'; do
+  rejects_step "  # a comment${break}  - uses: evil/x@v1" 'a carriage return, NUL' "a line break as ${break}"
 done
