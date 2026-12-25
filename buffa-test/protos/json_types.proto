@@ -32,6 +32,14 @@ message WithEnum {
   repeated Color colors = 2;
 }
 
+// A `null` inside a list or map is valid only for NullValue.
+message EnumCollections {
+  repeated Color colors = 1;
+  map<string, Color> colors_by_name = 2;
+  repeated google.protobuf.NullValue nulls = 3;
+  map<string, google.protobuf.NullValue> nulls_by_name = 4;
+}
+
 message WithOneof {
   oneof value {
     string text = 1;

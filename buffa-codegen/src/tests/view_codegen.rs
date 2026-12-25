@@ -769,8 +769,7 @@ fn test_view_and_oneof_json_qualify_option_and_result_constructors() {
         "{content}"
     );
     assert!(
-        compact
-            .contains("return::core::result::Result::Err(::buffa::encoding::wire_type_mismatch("),
+        compact.contains("return::core::result::Result::Err(::buffa::DecodeError::UnexpectedEof"),
         "{content}"
     );
     assert!(

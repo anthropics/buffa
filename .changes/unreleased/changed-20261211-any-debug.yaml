@@ -1,0 +1,4 @@
+kind: Changed
+body: |-
+    **`Debug` prints `[REDACTED]` for the `value` of an `Any`** (#904). It printed the encoded bytes, including those of any `debug_redact` field of the packed message. This applies to `Any`, `AnyView` and `DynamicMessage`. Format `any.value` directly to see the bytes.
+time: 2026-12-11T17:00:00-08:00

@@ -4,9 +4,9 @@
 
 use super::install_type_registry;
 use crate::extjson::__buffa::ext::{
-    ANN, ANNS, BIGS, COLOR, COLORS, NULL_VALUE, NULL_VALUES, NUMS, VALUE, VALUES, WEIGHT,
+    ANN, ANNS, BIGS, COLOR, COLORS, KID, KIDS, NULL_VALUE, NULL_VALUES, NUMS, VALUE, VALUES, WEIGHT,
 };
-use crate::extjson::{Ann, Carrier, Color};
+use crate::extjson::{Ann, Carrier, Color, Tree};
 use buffa::{Enumeration, ExtensionSet};
 
 /// Serialize `carrier` to JSON, then deserialize back. Asserts the intermediate
@@ -229,6 +229,48 @@ fn repeated_message_extension_json_roundtrip() {
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].doc.as_deref(), Some("a"));
     assert_eq!(got[1].doc.as_deref(), Some("b"));
+}
+
+#[test]
+fn nested_extensions_are_expanded_up_to_the_cap() {
+    install_type_registry();
+    let cap = buffa::type_registry::MAX_ANY_EXPANSION_DEPTH as usize;
+    let wrap_kid = |kid: Tree, _| {
+        let mut parent = Tree::default();
+        parent.set_extension(&KID, kid);
+        parent
+    };
+    let wrap_kids = |kid: Tree, _| {
+        let mut parent = Tree::default();
+        parent.set_extension(&KIDS, vec![kid]);
+        parent
+    };
+    let at_cap = [
+        (0..cap).fold(Tree::default(), wrap_kid),
+        (0..cap).fold(Tree::default(), wrap_kids),
+    ];
+    let past_cap = [
+        (0..cap + 2).fold(Tree::default(), wrap_kid),
+        (0..cap + 2).fold(Tree::default(), wrap_kids),
+    ];
+
+    for tree in at_cap {
+        serde_json::to_string(&tree).expect("within the cap");
+        // An `Any` around the extensions counts as one more level.
+        let any = buffa_types::google::protobuf::Any::pack_message(&tree);
+        serde_json::to_string(&any).expect_err("past the cap");
+        assert_eq!(
+            buffa::text::encode_to_string(&tree).matches('[').count(),
+            cap
+        );
+    }
+    for tree in past_cap {
+        let err = serde_json::to_string(&tree).unwrap_err().to_string();
+        assert!(err.contains(&format!("{cap} levels")), "{err}");
+        // The first extension past the cap has an empty body.
+        let text = buffa::text::encode_to_string(&tree);
+        assert_eq!(text.matches('[').count(), cap + 1, "{text}");
+    }
 }
 
 #[test]

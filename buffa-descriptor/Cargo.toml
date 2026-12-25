@@ -15,6 +15,7 @@ rustversion = { workspace = true }
 serde = { workspace = true, optional = true, features = ["derive"] }
 serde_json = { workspace = true, optional = true }
 arbitrary = { workspace = true, optional = true }
+hashbrown = { workspace = true, optional = true }
 
 [features]
 # Generated impls are wrapped in `#[cfg(feature = "json"|"views"|"text")]`
@@ -41,9 +42,10 @@ json = ["buffa/json", "dep:serde", "dep:serde_json"]
 ## `buffa::text::TextFormat` impls for textproto encode/decode.
 text = ["buffa/text"]
 ## `arbitrary::Arbitrary` derive for fuzzing.
-arbitrary = ["buffa/arbitrary", "dep:arbitrary"]
+# Generated derives require std; forward it to buffa for the map representation.
+arbitrary = ["std", "buffa/arbitrary", "dep:arbitrary"]
 ## Runtime reflection: `DescriptorPool`, edition feature resolution.
-reflect = []
+reflect = ["dep:hashbrown"]
 
 [dev-dependencies]
 # `tests/json_private_key.rs` needs `serde_json::Value` to parse the string under
