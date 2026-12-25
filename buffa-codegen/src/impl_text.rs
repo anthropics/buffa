@@ -293,8 +293,29 @@ pub(crate) fn generate_text_impl(
         || !map_merge.is_empty()
         || !reserved_merge.is_empty()
         || use_ext_text;
+    // Duplicate-specification tracking for strict decode: one seen-set
+    // per message instance, declared only when a tracked arm kind
+    // exists. Nested messages get their own locals from their own
+    // merge_text frame.
+    let seen_decls = {
+        let mut decls = quote! {};
+        if !scalar_merge.is_empty() || !oneof_merge.is_empty() {
+            decls.extend(quote! {
+                let mut __seen_fields: ::buffa::text::SeenFields =
+                    ::buffa::text::SeenFields::new();
+            });
+        }
+        if !oneof_merge.is_empty() {
+            decls.extend(quote! {
+                let mut __seen_oneofs: ::buffa::text::SeenFields =
+                    ::buffa::text::SeenFields::new();
+            });
+        }
+        decls
+    };
     let merge_body = if has_text_fields {
         quote! {
+            #seen_decls
             while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
                 match __name {
                     #(#scalar_merge)*
@@ -725,13 +746,17 @@ fn scalar_merge_arm(
     let ident = ctx.field_ident(proto_name, field.number.unwrap_or(0));
     let ty = effective_type(ctx, field, features);
     let name_pat = text_merge_pattern(ctx, msg, proto_fqn, proto_name, field, ty);
+    let field_number = field.number.unwrap_or(0) as u32;
     let explicit = is_explicit_presence_scalar(field, ty, features);
     let bytes_repr = field_bytes_repr(ctx, proto_fqn, proto_name);
 
     // Message: merge into existing (proto merge semantics).
     if matches!(ty, Type::TYPE_MESSAGE | Type::TYPE_GROUP) {
         return Ok(quote! {
-            #name_pat => dec.merge_message(self.#ident.get_or_insert_default())?,
+            #name_pat => {
+                dec.note_field(&mut __seen_fields, #field_number)?;
+                dec.merge_message(self.#ident.get_or_insert_default())?;
+            }
         });
     }
 
@@ -741,9 +766,19 @@ fn scalar_merge_arm(
         let enum_ty = enum_type_path(ctx, field, current_package, nesting)?;
         let read = enum_read(closed, &enum_ty, &format_ident!("dec"));
         return Ok(if explicit {
-            quote! { #name_pat => self.#ident = ::core::option::Option::Some(#read?), }
+            quote! {
+                #name_pat => {
+                    dec.note_field(&mut __seen_fields, #field_number)?;
+                    self.#ident = ::core::option::Option::Some(#read?);
+                }
+            }
         } else {
-            quote! { #name_pat => self.#ident = #read?, }
+            quote! {
+                #name_pat => {
+                    dec.note_field(&mut __seen_fields, #field_number)?;
+                    self.#ident = #read?;
+                }
+            }
         });
     }
 
@@ -758,9 +793,19 @@ fn scalar_merge_arm(
         _ => read_call(ty),
     };
     Ok(if explicit {
-        quote! { #name_pat => self.#ident = ::core::option::Option::Some(#read), }
+        quote! {
+            #name_pat => {
+                dec.note_field(&mut __seen_fields, #field_number)?;
+                self.#ident = ::core::option::Option::Some(#read);
+            }
+        }
     } else {
-        quote! { #name_pat => self.#ident = #read, }
+        quote! {
+            #name_pat => {
+                dec.note_field(&mut __seen_fields, #field_number)?;
+                self.#ident = #read;
+            }
+        }
     })
 }
 
@@ -1072,7 +1117,15 @@ fn oneof_merge_arms(
                 }
             }
         };
-        arms.push(quote! { #name_pat => { #assign } });
+        let oneof_index = field.oneof_index.unwrap_or(0) as u32;
+        let field_number = field.number.unwrap_or(0) as u32;
+        arms.push(quote! {
+            #name_pat => {
+                dec.note_field(&mut __seen_oneofs, #oneof_index)?;
+                dec.note_field(&mut __seen_fields, #field_number)?;
+                #assign
+            }
+        });
     }
     Ok(arms)
 }
@@ -1231,11 +1284,19 @@ fn map_merge_arm(
             dec.read_repeated_into(&mut __pairs, |__d| {
                 let mut __k = ::core::option::Option::None;
                 let mut __v = ::core::option::Option::None;
+                let mut __seen_entry: ::buffa::text::SeenFields =
+                    ::buffa::text::SeenFields::new();
                 __d.merge_map_entry(|__d| {
                     while let ::core::option::Option::Some(__n) = __d.read_field_name()? {
                         match __n {
-                            "key" => __k = ::core::option::Option::Some(#key_read),
-                            "value" => __v = ::core::option::Option::Some(#val_read),
+                            "key" => {
+                                __d.note_field(&mut __seen_entry, 1)?;
+                                __k = ::core::option::Option::Some(#key_read);
+                            }
+                            "value" => {
+                                __d.note_field(&mut __seen_entry, 2)?;
+                                __v = ::core::option::Option::Some(#val_read);
+                            }
                             _ => return ::core::result::Result::Err(__d.unknown_field()),
                         }
                     }

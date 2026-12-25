@@ -223,9 +223,13 @@ impl ::buffa::text::TextFormat for DoubleValue {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "value" => self.value = dec.read_f64()?,
+                "value" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.value = dec.read_f64()?;
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }
@@ -460,9 +464,13 @@ impl ::buffa::text::TextFormat for FloatValue {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "value" => self.value = dec.read_f32()?,
+                "value" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.value = dec.read_f32()?;
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }
@@ -698,9 +706,13 @@ impl ::buffa::text::TextFormat for Int64Value {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "value" => self.value = dec.read_i64()?,
+                "value" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.value = dec.read_i64()?;
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }
@@ -936,9 +948,13 @@ impl ::buffa::text::TextFormat for UInt64Value {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "value" => self.value = dec.read_u64()?,
+                "value" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.value = dec.read_u64()?;
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }
@@ -1174,9 +1190,13 @@ impl ::buffa::text::TextFormat for Int32Value {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "value" => self.value = dec.read_i32()?,
+                "value" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.value = dec.read_i32()?;
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }
@@ -1412,9 +1432,13 @@ impl ::buffa::text::TextFormat for UInt32Value {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "value" => self.value = dec.read_u32()?,
+                "value" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.value = dec.read_u32()?;
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }
@@ -1650,9 +1674,13 @@ impl ::buffa::text::TextFormat for BoolValue {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "value" => self.value = dec.read_bool()?,
+                "value" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.value = dec.read_bool()?;
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }
@@ -1888,9 +1916,13 @@ impl ::buffa::text::TextFormat for StringValue {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "value" => self.value = dec.read_string()?.into_owned(),
+                "value" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.value = dec.read_string()?.into_owned();
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }
@@ -2126,9 +2158,13 @@ impl ::buffa::text::TextFormat for BytesValue {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "value" => self.value = dec.read_bytes()?,
+                "value" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.value = dec.read_bytes()?;
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }
