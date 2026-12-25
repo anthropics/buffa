@@ -574,10 +574,73 @@ pub mod proto_string {
 
 // ── enum ─────────────────────────────────────────────────────────────────────
 
+/// Shared reasons for protobuf enum values and collection-shape errors.
+/// Reflective list and map fields also use the collection reasons. Diagnostics
+/// stay independent of the input value so a parse failure does not disclose it.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum EnumJsonErrorReason {
+    #[error("unknown enum name")]
+    UnknownName,
+    #[error("unknown enum number")]
+    UnknownNumber,
+    #[error("enum number out of i32 range")]
+    OutOfRange,
+    #[error("expected a protobuf enum name or integer")]
+    InvalidType,
+    #[error("expected a protobuf list or null")]
+    InvalidListType,
+    #[error("expected a protobuf map or null")]
+    InvalidMapType,
+}
+
+// Wrong-shaped scalar values must not bypass redaction at a collection boundary.
+macro_rules! reject_container_scalar_values {
+    ($reason:ident) => {
+        fn visit_str<Err: serde::de::Error>(self, _: &str) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                crate::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+        fn visit_i64<Err: serde::de::Error>(self, _: i64) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                crate::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+        fn visit_u64<Err: serde::de::Error>(self, _: u64) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                crate::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+        fn visit_i128<Err: serde::de::Error>(self, _: i128) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                crate::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+        fn visit_u128<Err: serde::de::Error>(self, _: u128) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                crate::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+        fn visit_f64<Err: serde::de::Error>(self, _: f64) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                crate::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+        fn visit_bool<Err: serde::de::Error>(self, _: bool) -> Result<Self::Value, Err> {
+            Err(Err::custom(
+                crate::json_helpers::EnumJsonErrorReason::$reason,
+            ))
+        }
+    };
+}
+
 /// Serde with-module for `EnumValue<E>` fields that accepts JSON `null` as the default.
 ///
 /// Use with `#[serde(with = "::buffa::json_helpers::proto_enum")]`.
 pub mod proto_enum {
+    use super::EnumJsonErrorReason;
     use serde::{Deserializer, Serializer};
 
     pub fn serialize<E: crate::Enumeration, S: Serializer>(
@@ -600,22 +663,32 @@ pub mod proto_enum {
                 Ok(crate::EnumValue::from(0))
             }
             fn visit_i64<Err: serde::de::Error>(self, v: i64) -> Result<crate::EnumValue<E>, Err> {
-                let i = i32::try_from(v).map_err(|_| {
-                    serde::de::Error::invalid_value(
-                        serde::de::Unexpected::Signed(v),
-                        &"an integer in i32 range",
-                    )
-                })?;
+                let i =
+                    i32::try_from(v).map_err(|_| Err::custom(EnumJsonErrorReason::OutOfRange))?;
                 Ok(crate::EnumValue::from(i))
             }
             fn visit_u64<Err: serde::de::Error>(self, v: u64) -> Result<crate::EnumValue<E>, Err> {
-                let i = i32::try_from(v).map_err(|_| {
-                    serde::de::Error::invalid_value(
-                        serde::de::Unexpected::Unsigned(v),
-                        &"an integer in i32 range",
-                    )
-                })?;
+                let i =
+                    i32::try_from(v).map_err(|_| Err::custom(EnumJsonErrorReason::OutOfRange))?;
                 Ok(crate::EnumValue::from(i))
+            }
+            // Deserializers delivering 128-bit integers, including JSON Values
+            // with arbitrary precision, use checked narrowing to avoid echoing input.
+            fn visit_i128<Err: serde::de::Error>(self, v: i128) -> Result<Self::Value, Err> {
+                let v =
+                    i64::try_from(v).map_err(|_| Err::custom(EnumJsonErrorReason::OutOfRange))?;
+                self.visit_i64(v)
+            }
+            fn visit_u128<Err: serde::de::Error>(self, v: u128) -> Result<Self::Value, Err> {
+                let v =
+                    u64::try_from(v).map_err(|_| Err::custom(EnumJsonErrorReason::OutOfRange))?;
+                self.visit_u64(v)
+            }
+            fn visit_f64<Err: serde::de::Error>(self, _: f64) -> Result<Self::Value, Err> {
+                Err(Err::custom(EnumJsonErrorReason::InvalidType))
+            }
+            fn visit_bool<Err: serde::de::Error>(self, _: bool) -> Result<Self::Value, Err> {
+                Err(Err::custom(EnumJsonErrorReason::InvalidType))
             }
             fn visit_str<Err: serde::de::Error>(self, v: &str) -> Result<crate::EnumValue<E>, Err> {
                 match E::from_proto_name(v) {
@@ -624,15 +697,12 @@ pub mod proto_enum {
                         if crate::json::ignore_unknown_enum_values() {
                             return Ok(crate::EnumValue::from(0));
                         }
-                        Err(serde::de::Error::invalid_value(
-                            serde::de::Unexpected::Str(v),
-                            &"a known enum variant name",
-                        ))
+                        Err(Err::custom(EnumJsonErrorReason::UnknownName))
                     }
                 }
             }
         }
-        super::number::deserialize_any(d, V(core::marker::PhantomData))
+        super::number::deserialize_enum_number(d, V(core::marker::PhantomData))
     }
 }
 
@@ -666,11 +736,11 @@ pub mod proto_enum {
 #[inline]
 fn try_deserialize_closed_enum<E: crate::Enumeration + Default>(
     raw: &serde_json::Value,
-) -> Result<Option<E>, serde_json::Error> {
+) -> Result<Option<E>, EnumJsonErrorReason> {
     match decode_closed_enum::<E>(raw) {
         Ok(e) => Ok(Some(e)),
         Err(ClosedEnumError::Unknown(_)) if crate::json::ignore_unknown_enum_values() => Ok(None),
-        Err(ClosedEnumError::Unknown(e) | ClosedEnumError::Malformed(e)) => Err(e),
+        Err(ClosedEnumError::Unknown(reason) | ClosedEnumError::Malformed(reason)) => Err(reason),
     }
 }
 
@@ -678,10 +748,10 @@ fn try_deserialize_closed_enum<E: crate::Enumeration + Default>(
 enum ClosedEnumError {
     /// A name, or a number in `i32` range, that the enum does not declare.
     /// Lenient parsing drops the value.
-    Unknown(serde_json::Error),
+    Unknown(EnumJsonErrorReason),
     /// Null, a float, a number outside `i32`, a bool, an object or an array. An
     /// error whether or not parsing is lenient.
-    Malformed(serde_json::Error),
+    Malformed(EnumJsonErrorReason),
 }
 
 /// Closed-enum decode of a buffered `serde_json::Value`, bound only on
@@ -695,28 +765,14 @@ enum ClosedEnumError {
 fn decode_closed_enum<E: crate::Enumeration + Default>(
     raw: &serde_json::Value,
 ) -> Result<E, ClosedEnumError> {
-    use serde::de::{Error as _, Unexpected};
     use serde_json::Value;
 
-    // The error names the value's JSON type and leaves its contents out: an
-    // object or array here can be as large as the input.
-    let malformed = |unexpected: Unexpected<'_>| {
-        ClosedEnumError::Malformed(serde_json::Error::invalid_type(
-            unexpected,
-            &"a protobuf enum name string or integer value",
-        ))
-    };
-
     match raw {
-        Value::Null => Err(malformed(Unexpected::Unit)),
-        Value::String(s) => E::from_proto_name(s).ok_or_else(|| {
-            ClosedEnumError::Unknown(serde_json::Error::invalid_value(
-                Unexpected::Str(s),
-                &"a known enum variant name",
-            ))
-        }),
+        Value::String(s) => {
+            E::from_proto_name(s).ok_or(ClosedEnumError::Unknown(EnumJsonErrorReason::UnknownName))
+        }
         Value::Number(n) if n.is_f64() => {
-            Err(malformed(Unexpected::Float(n.as_f64().unwrap_or(f64::NAN))))
+            Err(ClosedEnumError::Malformed(EnumJsonErrorReason::InvalidType))
         }
         Value::Number(n) => {
             // `as_i64()` / `as_u64()` are exclusive (a `Number` is stored
@@ -726,20 +782,12 @@ fn decode_closed_enum<E: crate::Enumeration + Default>(
                 .as_i64()
                 .and_then(|v| i32::try_from(v).ok())
                 .or_else(|| n.as_u64().and_then(|v| i32::try_from(v).ok()))
-                .ok_or_else(|| {
-                    ClosedEnumError::Malformed(serde_json::Error::custom(alloc::format!(
-                        "enum value {n} out of i32 range"
-                    )))
-                })?;
-            E::from_i32(v32).ok_or_else(|| {
-                ClosedEnumError::Unknown(serde_json::Error::custom(alloc::format!(
-                    "unknown enum value {v32}"
-                )))
-            })
+                .ok_or(ClosedEnumError::Malformed(EnumJsonErrorReason::OutOfRange))?;
+            E::from_i32(v32).ok_or(ClosedEnumError::Unknown(EnumJsonErrorReason::UnknownNumber))
         }
-        Value::Bool(b) => Err(malformed(Unexpected::Bool(*b))),
-        Value::Array(_) => Err(malformed(Unexpected::Seq)),
-        Value::Object(_) => Err(malformed(Unexpected::Map)),
+        Value::Null | Value::Bool(_) | Value::Array(_) | Value::Object(_) => {
+            Err(ClosedEnumError::Malformed(EnumJsonErrorReason::InvalidType))
+        }
     }
 }
 
@@ -819,6 +867,8 @@ pub mod repeated_enum {
                 f.write_str("a list of enum values or null")
             }
 
+            reject_container_scalar_values!(InvalidListType);
+
             fn visit_unit<Err>(self) -> Result<Vec<crate::EnumValue<E>>, Err> {
                 Ok(Vec::new())
             }
@@ -891,6 +941,8 @@ pub mod map_enum {
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a map with enum values or null")
             }
+
+            reject_container_scalar_values!(InvalidMapType);
 
             fn visit_unit<Err>(self) -> Result<Self::Value, Err> {
                 Ok(C::default())
@@ -991,7 +1043,7 @@ pub mod repeated_null_value {
         C: From<Vec<crate::EnumValue<E>>>,
         D: Deserializer<'de>,
     {
-        super::repeated_enum::deserialize(d)
+        super::repeated_enum::deserialize::<E, C, D>(d)
     }
 }
 
@@ -1057,24 +1109,24 @@ pub mod bytes_key_null_value_map {
 
 /// Shared visitor of [`map_null_value`] and [`bytes_key_null_value_map`]:
 /// reads each key as `K` and converts it with `key`.
-fn deserialize_null_value_map<'de, C, K, Err, D>(
+fn deserialize_null_value_map<'de, C, K, KeyError, D>(
     d: D,
-    key: fn(K) -> Result<C::Key, Err>,
+    key: fn(K) -> Result<C::Key, KeyError>,
 ) -> Result<C, D::Error>
 where
     C: crate::map_codec::MapStorage + Default,
     C::Value: serde::de::DeserializeOwned,
     K: serde::Deserialize<'de>,
-    Err: core::fmt::Display,
+    KeyError: core::fmt::Display,
     D: serde::Deserializer<'de>,
 {
-    struct V<C: crate::map_codec::MapStorage, K, Err>(fn(K) -> Result<C::Key, Err>);
-    impl<'de, C, K, Err> serde::de::Visitor<'de> for V<C, K, Err>
+    struct V<C: crate::map_codec::MapStorage, K, KeyError>(fn(K) -> Result<C::Key, KeyError>);
+    impl<'de, C, K, KeyError> serde::de::Visitor<'de> for V<C, K, KeyError>
     where
         C: crate::map_codec::MapStorage + Default,
         C::Value: serde::de::DeserializeOwned,
         K: serde::Deserialize<'de>,
-        Err: core::fmt::Display,
+        KeyError: core::fmt::Display,
     {
         type Value = C;
 
@@ -1085,6 +1137,8 @@ where
         fn visit_unit<E>(self) -> Result<C, E> {
             Ok(C::default())
         }
+
+        reject_container_scalar_values!(InvalidMapType);
 
         fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<C, A::Error> {
             let mut out = C::default();
@@ -1100,7 +1154,7 @@ where
             Ok(out)
         }
     }
-    d.deserialize_any(V::<C, K, Err>(key))
+    number::deserialize_any(d, V::<C, K, KeyError>(key))
 }
 
 // ── null_as_default: generic null→Default handler ────────────────────────────
@@ -2434,6 +2488,7 @@ pub mod skip_if {
 /// and integer via `from_i32`. When `ignore_unknown_enum_values` is active,
 /// unknown string values produce `E::default()` instead of an error.
 pub mod closed_enum {
+    use super::EnumJsonErrorReason;
     use serde::{Deserializer, Serializer};
 
     pub fn serialize<E: crate::Enumeration, S: Serializer>(
@@ -2446,7 +2501,29 @@ pub mod closed_enum {
     pub fn deserialize<'de, E: crate::Enumeration + Default, D: Deserializer<'de>>(
         d: D,
     ) -> Result<E, D::Error> {
-        struct V<E>(core::marker::PhantomData<E>);
+        deserialize_with_unknown_names(d, true)
+    }
+
+    /// Standalone enum values always reject unknown names, even in lenient mode.
+    #[doc(hidden)]
+    pub fn deserialize_strict<'de, E: crate::Enumeration + Default, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<E, D::Error> {
+        deserialize_with_unknown_names(d, false)
+    }
+
+    fn deserialize_with_unknown_names<
+        'de,
+        E: crate::Enumeration + Default,
+        D: Deserializer<'de>,
+    >(
+        d: D,
+        allow_lenient: bool,
+    ) -> Result<E, D::Error> {
+        struct V<E> {
+            allow_lenient: bool,
+            marker: core::marker::PhantomData<E>,
+        }
         impl<'de, E: crate::Enumeration + Default> serde::de::Visitor<'de> for V<E> {
             type Value = E;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -2456,37 +2533,52 @@ pub mod closed_enum {
                 Ok(E::default())
             }
             fn visit_i64<Err: serde::de::Error>(self, v: i64) -> Result<E, Err> {
-                let v32 = i32::try_from(v).map_err(|_| {
-                    serde::de::Error::custom(alloc::format!("enum value {} out of i32 range", v))
-                })?;
-                E::from_i32(v32).ok_or_else(|| {
-                    serde::de::Error::custom(alloc::format!("unknown enum value {}", v32))
-                })
+                let v32 =
+                    i32::try_from(v).map_err(|_| Err::custom(EnumJsonErrorReason::OutOfRange))?;
+                E::from_i32(v32).ok_or_else(|| Err::custom(EnumJsonErrorReason::UnknownNumber))
             }
             fn visit_u64<Err: serde::de::Error>(self, v: u64) -> Result<E, Err> {
-                let v32 = i32::try_from(v).map_err(|_| {
-                    serde::de::Error::custom(alloc::format!("enum value {} out of i32 range", v))
-                })?;
-                E::from_i32(v32).ok_or_else(|| {
-                    serde::de::Error::custom(alloc::format!("unknown enum value {}", v32))
-                })
+                let v32 =
+                    i32::try_from(v).map_err(|_| Err::custom(EnumJsonErrorReason::OutOfRange))?;
+                E::from_i32(v32).ok_or_else(|| Err::custom(EnumJsonErrorReason::UnknownNumber))
+            }
+            // Deserializers delivering 128-bit integers, including JSON Values
+            // with arbitrary precision, use checked narrowing to avoid echoing input.
+            fn visit_i128<Err: serde::de::Error>(self, v: i128) -> Result<E, Err> {
+                let v =
+                    i64::try_from(v).map_err(|_| Err::custom(EnumJsonErrorReason::OutOfRange))?;
+                self.visit_i64(v)
+            }
+            fn visit_u128<Err: serde::de::Error>(self, v: u128) -> Result<E, Err> {
+                let v =
+                    u64::try_from(v).map_err(|_| Err::custom(EnumJsonErrorReason::OutOfRange))?;
+                self.visit_u64(v)
+            }
+            fn visit_f64<Err: serde::de::Error>(self, _: f64) -> Result<E, Err> {
+                Err(Err::custom(EnumJsonErrorReason::InvalidType))
+            }
+            fn visit_bool<Err: serde::de::Error>(self, _: bool) -> Result<E, Err> {
+                Err(Err::custom(EnumJsonErrorReason::InvalidType))
             }
             fn visit_str<Err: serde::de::Error>(self, v: &str) -> Result<E, Err> {
                 match E::from_proto_name(v) {
                     Some(e) => Ok(e),
                     None => {
-                        if crate::json::ignore_unknown_enum_values() {
+                        if self.allow_lenient && crate::json::ignore_unknown_enum_values() {
                             return Ok(E::default());
                         }
-                        Err(serde::de::Error::invalid_value(
-                            serde::de::Unexpected::Str(v),
-                            &"a known enum variant name",
-                        ))
+                        Err(Err::custom(EnumJsonErrorReason::UnknownName))
                     }
                 }
             }
         }
-        super::number::deserialize_any(d, V(core::marker::PhantomData))
+        super::number::deserialize_enum_number(
+            d,
+            V {
+                allow_lenient,
+                marker: core::marker::PhantomData,
+            },
+        )
     }
 }
 
@@ -2562,6 +2654,8 @@ pub mod repeated_closed_enum {
                 f.write_str("a list of enum values or null")
             }
 
+            reject_container_scalar_values!(InvalidListType);
+
             fn visit_unit<Err>(self) -> Result<Vec<E>, Err> {
                 Ok(Vec::new())
             }
@@ -2632,6 +2726,8 @@ pub mod map_closed_enum {
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 f.write_str("a map with enum values or null")
             }
+
+            reject_container_scalar_values!(InvalidMapType);
 
             fn visit_unit<Err>(self) -> Result<Self::Value, Err> {
                 Ok(C::default())

@@ -64,6 +64,55 @@ pub(super) enum Object<A> {
     Map(Entries<A>),
 }
 
+// The marker can come from ordinary untrusted JSON. Let the parser
+// propagate syntax and I/O errors, but never echo an invalid scalar.
+struct NumberText;
+
+#[derive(Debug, thiserror::Error)]
+enum NumberErrorReason {
+    #[error("expected JSON number text")]
+    InvalidText,
+}
+
+impl<'de> DeserializeSeed<'de> for NumberText {
+    type Value = Number;
+
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Number, D::Error> {
+        d.deserialize_any(self)
+    }
+}
+
+macro_rules! reject_number_payload {
+    ($($method:ident($ty:ty)),+ $(,)?) => {$(
+        fn $method<E: Error>(self, _: $ty) -> Result<Number, E> {
+            Err(E::custom(NumberErrorReason::InvalidText))
+        }
+    )+};
+}
+
+impl<'de> Visitor<'de> for NumberText {
+    type Value = Number;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("JSON number text")
+    }
+
+    fn visit_str<E: Error>(self, text: &str) -> Result<Number, E> {
+        text.parse()
+            .map_err(|_| E::custom(NumberErrorReason::InvalidText))
+    }
+
+    reject_number_payload!(
+        visit_i64(i64),
+        visit_u64(u64),
+        visit_i128(i128),
+        visit_u128(u128),
+        visit_f64(f64),
+        visit_bool(bool),
+        visit_bytes(&[u8]),
+    );
+}
+
 /// Tells a number from an object.
 #[inline]
 pub(super) fn classify<'de, A: MapAccess<'de>>(mut map: A) -> Result<Object<A>, A::Error> {
@@ -71,10 +120,7 @@ pub(super) fn classify<'de, A: MapAccess<'de>>(mut map: A) -> Result<Object<A>, 
         return Ok(Object::Map(Entries { first: None, map }));
     }
     match map.next_key::<String>()? {
-        Some(key) if key == KEY => {
-            let text: String = map.next_value()?;
-            text.parse().map(Object::Number).map_err(A::Error::custom)
-        }
+        Some(key) if key == KEY => map.next_value_seed(NumberText).map(Object::Number),
         first => Ok(Object::Map(Entries {
             first: Some(first),
             map,
@@ -197,12 +243,26 @@ pub fn deserialize_any<'de, D: Deserializer<'de>, V: Visitor<'de>>(
     deserializer: D,
     visitor: V,
 ) -> Result<V::Value, D::Error> {
-    deserializer.deserialize_any(NumberVisitor(visitor))
+    deserializer.deserialize_any(NumberVisitor::<_, false>(visitor))
+}
+
+/// Preserve the integer kind for enum visitors. They report an out-of-range
+/// integer differently from a fractional value, even when it exceeds 64 bits.
+///
+/// # Errors
+///
+/// Returns the errors of the deserializer and enum visitor.
+#[doc(hidden)]
+pub fn deserialize_enum_number<'de, D: Deserializer<'de>, V: Visitor<'de>>(
+    deserializer: D,
+    visitor: V,
+) -> Result<V::Value, D::Error> {
+    deserializer.deserialize_any(NumberVisitor::<_, true>(visitor))
 }
 
 /// Forwards every call to the visitor inside it, except that a number which
 /// arrives as an object goes to a number method.
-struct NumberVisitor<V>(V);
+struct NumberVisitor<V, const ENUM: bool>(V);
 
 macro_rules! forward {
     ($($method:ident($ty:ty),)*) => {$(
@@ -213,7 +273,7 @@ macro_rules! forward {
     )*};
 }
 
-impl<'de, V: Visitor<'de>> Visitor<'de> for NumberVisitor<V> {
+impl<'de, V: Visitor<'de>, const ENUM: bool> Visitor<'de> for NumberVisitor<V, ENUM> {
     type Value = V::Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -239,7 +299,7 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for NumberVisitor<V> {
     // buffered in a `serde_json::Value` arrives here. Without it, `serde_json`
     // has already parsed that integer as an `f64`.
     fn visit_i128<E: Error>(self, v: i128) -> Result<V::Value, E> {
-        if numbers_are_objects() {
+        if !ENUM && numbers_are_objects() {
             self.0.visit_f64(v as f64)
         } else {
             self.0.visit_i128(v)
@@ -247,7 +307,7 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for NumberVisitor<V> {
     }
 
     fn visit_u128<E: Error>(self, v: u128) -> Result<V::Value, E> {
-        if numbers_are_objects() {
+        if !ENUM && numbers_are_objects() {
             self.0.visit_f64(v as f64)
         } else {
             self.0.visit_u128(v)
@@ -289,6 +349,14 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for NumberVisitor<V> {
             Object::Map(entries) => return self.0.visit_map(entries),
             Object::Number(number) => number,
         };
+        if ENUM {
+            if let Some(v) = number.as_u128() {
+                return self.0.visit_u128(v);
+            }
+            if let Some(v) = number.as_i128() {
+                return self.0.visit_i128(v);
+            }
+        }
         if let Some(v) = number.as_u64() {
             self.0.visit_u64(v)
         } else if let Some(v) = number.as_i64() {
