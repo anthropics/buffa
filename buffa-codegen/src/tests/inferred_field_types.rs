@@ -279,6 +279,17 @@ fn an_untyped_field_with_a_relative_type_name_is_an_error() {
     );
 }
 
+/// The check of default values sees the inferred type.
+#[test]
+fn an_untyped_enum_field_with_a_malformed_default_is_an_error() {
+    let mut file = untyped_file();
+    let color = &mut file.message_type[2].field[1];
+    color.label = Some(Label::LABEL_REQUIRED);
+    color.default_value = Some("RED GREEN".to_string());
+    let err = generate_one(file, &CodeGenConfig::default()).expect_err("no enum value");
+    assert!(matches!(err, CodeGenError::InvalidName { .. }), "{err}");
+}
+
 /// `DescriptorPool` treats an empty `type_name` as unset, so codegen does
 /// not try to infer from it.
 #[test]
