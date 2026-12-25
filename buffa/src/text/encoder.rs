@@ -293,9 +293,10 @@ impl<'a> TextEncoder<'a> {
     /// `type_url` or for its message full name; otherwise write nothing and
     /// return `false`. Also return `false` if decoding `value` exceeds a default
     /// limit of [`DecodeOptions`](crate::DecodeOptions). The element-memory
-    /// limit is larger here for a large `value`: 32 bytes for each encoded byte, or
-    /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](crate::DEFAULT_ELEMENT_MEMORY_LIMIT) if
-    /// that is larger. Inside another `Any` or extension it is the default.
+    /// limit is larger here for a large `value`: 32 bytes for each encoded byte,
+    /// but at least
+    /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](crate::DEFAULT_ELEMENT_MEMORY_LIMIT) and at
+    /// most 256 MiB. Inside another `Any` or extension it is the default.
     ///
     /// `true` means the expanded form was written — the caller skips its
     /// vanilla `type_url: "..." value: "..."` fallback. `false` means
@@ -341,9 +342,9 @@ impl<'a> TextEncoder<'a> {
         r.map(|()| !nothing_written)
     }
 
-    /// The number of `Any` and extension expansions in progress.
-    pub(crate) fn expansion_depth(&self) -> u32 {
-        self.expansion_depth
+    /// Whether the `Any` or extension being written is inside no other one.
+    pub(crate) fn is_outermost_expansion(&self) -> bool {
+        self.expansion_depth <= 1
     }
 
     /// Handle an `Any` payload that exceeds a decode limit: write

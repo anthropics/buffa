@@ -1475,20 +1475,22 @@ impl DecodeOptions {
     /// such as the value of an `Any` or the records of an extension, where the
     /// caller cannot pass options.
     ///
-    /// The element-memory limit is 32 bytes for each encoded byte if that is
-    /// more than the default, so a long list of small messages fits. It stays
-    /// finite because the bytes can come from a peer.
+    /// The element-memory limit is 32 bytes for each encoded byte, so a long
+    /// list of small messages fits. It is at least the default, and at most 256
+    /// MiB because the bytes can come from a peer.
     ///
-    /// `expansion_depth` counts the `Any` values and extensions being written
-    /// around and including this one. Their messages are all live at once and
-    /// hold these bytes again, so only the outermost one gets the larger limit.
-    pub(crate) fn for_stored_bytes(len: usize, expansion_depth: u32) -> Self {
-        let scaled = if expansion_depth <= 1 {
+    /// `outermost` says that the bytes are not inside another `Any` or extension
+    /// that is being written. The messages of all levels are live at once and
+    /// hold the same bytes again, so an inner one gets the default limit.
+    pub(crate) fn for_stored_bytes(len: usize, outermost: bool) -> Self {
+        const MAX: usize = 8 * DEFAULT_ELEMENT_MEMORY_LIMIT;
+        let limit = if outermost {
             len.saturating_mul(32)
+                .clamp(DEFAULT_ELEMENT_MEMORY_LIMIT, MAX)
         } else {
-            0
+            DEFAULT_ELEMENT_MEMORY_LIMIT
         };
-        Self::new().with_element_memory_limit(scaled.max(DEFAULT_ELEMENT_MEMORY_LIMIT))
+        Self::new().with_element_memory_limit(limit)
     }
 
     /// The text of `error`, with the value of the limit that it reports.
@@ -1984,6 +1986,20 @@ mod tests {
         // A lone 0xFF byte is not a valid varint tag.
         let result = FlatMsg::decode_from_slice(&[0xFF]);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn stored_bytes_limit_scales_between_the_default_and_a_ceiling() {
+        const MIB: usize = 1024 * 1024;
+        let limit = |len, outermost| {
+            DecodeOptions::for_stored_bytes(len, outermost).element_memory_limit() / MIB
+        };
+        for (len, expected) in [(0, 32), (MIB, 32), (4 * MIB, 128), (8 * MIB, 256)] {
+            assert_eq!(limit(len, true), expected);
+        }
+        assert_eq!(limit(9 * MIB, true), 256);
+        assert_eq!(limit(usize::MAX, true), 256);
+        assert_eq!(limit(usize::MAX, false), 32);
     }
 
     #[test]

@@ -1375,7 +1375,7 @@ The default `Message::decode` / `decode_from_slice` methods apply the default li
 
 Every option above applies to the protobuf binary decoders — owned, view, and the reflective `DynamicMessage` codec. The carve-outs are `ReflectMessage::to_dynamic` and the generated-message bridge (`DynamicMessage::from_message` / `try_from_message*`), whose internal round-trip re-decodes bytes buffa just encoded with memory bounds scaled to the encoded length: 128 bytes of element memory per encoded byte and one unknown-field slot per encoded byte, each floored at its default. They read messages you already hold, not wire input, so this avoids false rejection by the fixed defaults without making the second representation unbounded. `DynamicMessage::to_message` uses the same bounds in the other direction. The singular messages that the generated type stores behind a pointer have a separate limit there, which is 8 times the limit for elements: 1,024 bytes per encoded byte, and at least 256 MiB. To choose the limits, for example for a snapshot of untrusted input, use `to_message_with_options`, which applies your `DecodeOptions`. It has one element-memory limit for both and does not scale it, so `DecodeOptions::new()` can reject a snapshot that `to_message` converts.
 
-Some bytes are decoded later, where you cannot pass options: the value of an `Any` when it is written as JSON or text, and the records of a message extension. There the element-memory limit is 32 bytes for each encoded byte, or 32 MiB if that is larger. Inside another such value it is 32 MiB, because the messages of all levels are in memory together. JSON serialization of a value over that limit fails. Textproto writes an `Any` over that limit in its `type_url`/`value` form, and an extension as a bytes literal that holds its records in wire format and does not parse as a message.
+Some bytes are decoded later, where you cannot pass options: the value of an `Any` when it is written as JSON or text, and the records of a message extension. There the element-memory limit is 32 bytes for each encoded byte, but at least 32 MiB and at most 256 MiB. Inside another such value it is 32 MiB, because the messages of all levels are in memory together. JSON serialization without the `std` feature always uses 32 MiB, because it cannot tell its own nesting from that of other threads. JSON serialization of a value over that limit fails. Textproto writes an `Any` over that limit in its `type_url`/`value` form, and an extension as a bytes literal that holds its records in wire format and does not parse as a message.
 
 **None of the options above applies to JSON.** Decoding from JSON runs `serde_json` (or another `Deserializer`) directly into the generated `Deserialize` impls, which never receive a `DecodeOptions`, so a message parsed from JSON is bounded by none of the limits that bound the same message parsed from protobuf. The element amplification is very nearly as large there — `{}` is three JSON bytes for the same element footprint that costs two on the wire.
 
@@ -2275,8 +2275,8 @@ field_opts.clear_extension(&FIELD);
 
 `extension()` ignores the `DecodeOptions` that decoded the extendee, and it has
 no error channel. The element-memory limit of a message or group extension is 32
-bytes for each encoded byte, or `DEFAULT_ELEMENT_MEMORY_LIMIT` if that is
-larger. A singular extension over the limit reads as `None`. A repeated one is
+bytes for each encoded byte, but at least `DEFAULT_ELEMENT_MEMORY_LIMIT` (32
+MiB) and at most 256 MiB. A singular extension over the limit reads as `None`. A repeated one is
 charged each element's `size_of` and stops at the first element that does not
 fit, so the `Vec<T>` can be shorter than the list on the wire. To get an error
 for a value over the element-memory, recursion or unknown-field limit, or to

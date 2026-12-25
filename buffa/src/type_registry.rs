@@ -96,8 +96,8 @@ mod any_depth {
     pub(crate) fn leave() {
         DEPTH.with(|c| c.set(c.get().saturating_sub(1)));
     }
-    pub(crate) fn current() -> u32 {
-        DEPTH.with(core::cell::Cell::get)
+    pub(crate) fn is_outermost() -> bool {
+        DEPTH.with(core::cell::Cell::get) <= 1
     }
 }
 
@@ -133,9 +133,10 @@ mod any_depth {
             Some(v.saturating_sub(1))
         });
     }
-    /// Can over-count as `enter` does, which only makes a limit smaller.
-    pub(crate) fn current() -> u32 {
-        DEPTH.load(Ordering::Relaxed)
+    /// Always `false`: the count includes other threads, and the limit for a
+    /// value must not depend on what they do.
+    pub(crate) fn is_outermost() -> bool {
+        false
     }
 }
 
@@ -169,10 +170,10 @@ pub fn enter_any_expansion() -> Option<AnyExpansionGuard> {
     any_depth::enter(MAX_ANY_EXPANSION_DEPTH).then(|| AnyExpansionGuard(()))
 }
 
-/// The number of JSON expansions in progress.
+/// Whether the JSON expansion in progress is known to be inside no other one.
 #[cfg(feature = "json")]
-pub(crate) fn any_expansion_depth() -> u32 {
-    any_depth::current()
+pub(crate) fn is_outermost_expansion() -> bool {
+    any_depth::is_outermost()
 }
 
 // ── JSON re-exports ────────────────────────────────────────────────────────
@@ -636,7 +637,7 @@ where
     M: crate::Message + serde::Serialize,
 {
     use alloc::format;
-    let options = crate::DecodeOptions::for_stored_bytes(bytes.len(), any_expansion_depth());
+    let options = crate::DecodeOptions::for_stored_bytes(bytes.len(), is_outermost_expansion());
     let m: M = options
         .decode_from_slice(bytes)
         .map_err(|e| options.describe_error(&e))?;
@@ -692,7 +693,7 @@ where
     //
     // A payload over a decode limit can be valid, so its bytes are written
     // instead.
-    let options = crate::DecodeOptions::for_stored_bytes(bytes.len(), enc.expansion_depth());
+    let options = crate::DecodeOptions::for_stored_bytes(bytes.len(), enc.is_outermost_expansion());
     let m: M = match options.decode_from_slice(bytes) {
         Err(e) if e.is_limit() => return enc.write_undecoded_any(bytes),
         decoded => decoded.unwrap_or_default(),
@@ -746,7 +747,7 @@ fn extension_encode_text<T>(
     ) -> Result<T, crate::DecodeError>,
     write: impl FnOnce(T, &mut crate::text::TextEncoder<'_>) -> core::fmt::Result,
 ) -> core::fmt::Result {
-    let options = crate::extension::codecs::stored_options(n, f, enc.expansion_depth());
+    let options = crate::extension::codecs::stored_options(n, f, enc.is_outermost_expansion());
     if let Ok(value) = decode(n, f, &options) {
         return write(value, enc);
     }

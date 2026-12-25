@@ -368,8 +368,9 @@ pub trait ExtensionSet {
     /// One decode budget covers every record of one extension, whatever
     /// `DecodeOptions` decoded the carrier. It is the crate default, except
     /// that the element-memory budget of a message or group extension is 32
-    /// bytes for each encoded byte of its records if that is more than
-    /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](crate::DEFAULT_ELEMENT_MEMORY_LIMIT).
+    /// bytes for each encoded byte of its records, but at least
+    /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](crate::DEFAULT_ELEMENT_MEMORY_LIMIT) and
+    /// at most 256 MiB.
     /// For a repeated one, each element's `size_of` is charged before the
     /// element is built, and the elements of the repeated and map fields
     /// inside it are charged as it decodes. A charge is never
@@ -412,6 +413,14 @@ pub trait ExtensionSet {
     /// as `extension` does, unless it overrides
     /// [`ExtensionCodec::decode_with_options`]. That includes a codec that wraps
     /// [`MessageCodec`](codecs::MessageCodec).
+    ///
+    /// [`Repeated`](codecs::Repeated) applies `options` also with a
+    /// [`SingularCodec`](codecs::SingularCodec) written outside this crate. But
+    /// such a codec returns `None` for every element that it cannot decode, so an
+    /// element over the recursion or unknown-field limit is skipped, and the
+    /// result is `Ok` with a shorter list. The element-memory limit is reported
+    /// only if the codec spends the rest of the budget, as
+    /// [`decode_one_ctx`](codecs::SingularCodec::decode_one_ctx) describes.
     ///
     /// # Errors
     ///
@@ -1027,7 +1036,7 @@ pub mod codecs {
         type Value = M;
         type Output = Option<M>;
         fn decode(number: u32, fields: &UnknownFields) -> Option<M> {
-            Self::decode_with_options(number, fields, &stored_options(number, fields, 0))
+            Self::decode_with_options(number, fields, &stored_options(number, fields, true))
                 .unwrap_or_default()
         }
         fn decode_with_options(
@@ -1109,7 +1118,7 @@ pub mod codecs {
         type Value = M;
         type Output = Option<M>;
         fn decode(number: u32, fields: &UnknownFields) -> Option<M> {
-            Self::decode_with_options(number, fields, &stored_options(number, fields, 0))
+            Self::decode_with_options(number, fields, &stored_options(number, fields, true))
                 .unwrap_or_default()
         }
         fn decode_with_options(
@@ -1274,11 +1283,11 @@ pub mod codecs {
     pub(crate) fn stored_options(
         number: u32,
         fields: &UnknownFields,
-        expansion_depth: u32,
+        outermost: bool,
     ) -> DecodeOptions {
         let records = fields.iter().filter(|f| f.number == number);
         let len = records.map(UnknownField::encoded_len).sum();
-        DecodeOptions::for_stored_bytes(len, expansion_depth)
+        DecodeOptions::for_stored_bytes(len, outermost)
     }
 
     /// Decodes a singular extension for JSON or text output. Returns an error
@@ -1373,7 +1382,7 @@ pub mod codecs {
     fn decode_repeated<C: SingularCodec>(number: u32, fields: &UnknownFields) -> Vec<C::Value> {
         // Every element stays live in the returned `Vec`, so one budget
         // covers all of them.
-        stored_options(number, fields, 0)
+        stored_options(number, fields, true)
             .with_context(|ctx| decode_repeated_with_context::<C>(number, fields, ctx))
     }
 

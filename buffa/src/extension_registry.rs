@@ -302,7 +302,7 @@ pub mod helpers {
     use crate::extension::codecs::*;
     use crate::extension::ExtensionCodec;
     use crate::type_registry::{
-        any_expansion_depth, enter_any_expansion, AnyExpansionGuard, MAX_ANY_EXPANSION_DEPTH,
+        enter_any_expansion, is_outermost_expansion, AnyExpansionGuard, MAX_ANY_EXPANSION_DEPTH,
     };
     use crate::unknown_fields::{UnknownField, UnknownFieldData};
     use crate::{DecodeError, DecodeOptions};
@@ -319,7 +319,7 @@ pub mod helpers {
         f: &UnknownFields,
         decode: impl FnOnce(u32, &UnknownFields, &DecodeOptions) -> Result<T, DecodeError>,
     ) -> Result<T, String> {
-        let options = stored_options(n, f, any_expansion_depth());
+        let options = stored_options(n, f, is_outermost_expansion());
         decode(n, f, &options).map_err(|e| {
             let e = options.describe_error(&e);
             format!(
