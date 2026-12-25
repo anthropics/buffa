@@ -1338,7 +1338,8 @@ The unknown-field limit exists because unknown fields can occupy far more
 memory decoded than encoded — each one costs a ~40-byte in-memory slot, so a
 run of minimal 2-byte varint fields amplifies ~20× and an input-size cap
 alone does not bound decoder memory. The limit caps that overhead at roughly
-`n × 40` bytes per decode call and is enforced by default — a flood of
+`n × 40` bytes per decode call, or a few times that if the fields are spread
+over many groups or small messages. It is enforced by default — a flood of
 unknown fields fails with `UnknownFieldLimitExceeded` instead of exhausting
 the heap. (Unknown length-delimited *payload* bytes are not counted: they
 are bounded by the input size, which `.with_max_message_size(n)` governs.)

@@ -38,15 +38,12 @@ pub const RECURSION_LIMIT: u32 = 100;
 /// not counted against the limit because they are already bounded by the
 /// input size, which [`DecodeOptions::with_max_message_size`] governs.
 ///
-/// The `limit × 40` figure prices a *flat* unknown field, and nesting costs
-/// more than that. Each unknown group allocates its own `Vec` of children,
-/// and `Vec`'s minimum non-zero capacity is four elements — so a group
-/// holding a single child occupies ~160 bytes of that `Vec` plus its own
-/// ~40-byte slot, roughly 200 bytes charged as one. A payload of many
-/// shallow groups therefore reaches about five times the flat ceiling,
-/// ~200 MB at the default rather than ~40 MB. Still bounded and still
-/// proportional to the limit, but worth knowing when choosing one: the
-/// count bounds *slots*, and a slot is not a fixed number of bytes.
+/// The `limit × 40` figure is for fields in one `Vec`, with no spare
+/// capacity. Each unknown group keeps its fields in a `Vec` of its own, and
+/// their spare capacity can double the figure, to ~80 MB at the default. Each
+/// message with an unknown field also has its own `Vec`, which starts with
+/// room for four fields (~160 bytes), so many small messages with one unknown
+/// field each can take `limit × 160` bytes, or ~160 MB at the default.
 ///
 /// A million unknown fields is far more than any realistic
 /// forward-compatibility scenario needs. Raise the limit with
@@ -1311,7 +1308,9 @@ impl DecodeOptions {
     /// [`UnknownField`](crate::UnknownField) slot regardless of its wire
     /// size (a minimal field is 2 wire bytes — a ~20× amplification), so an
     /// input-size cap alone does not bound decoder memory; this limit does,
-    /// at roughly `limit × 40` bytes of slot overhead. Unknown
+    /// at roughly `limit × 40` bytes of slot overhead, or a few times that
+    /// for input with many groups or small messages (see
+    /// [`DEFAULT_UNKNOWN_FIELD_LIMIT`]). Unknown
     /// length-delimited *payload* bytes are not counted — they are bounded
     /// by the input size, which
     /// [`with_max_message_size`](Self::with_max_message_size) governs. When
