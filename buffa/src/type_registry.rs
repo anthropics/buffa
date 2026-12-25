@@ -96,6 +96,9 @@ mod any_depth {
     pub(crate) fn leave() {
         DEPTH.with(|c| c.set(c.get().saturating_sub(1)));
     }
+    pub(crate) fn is_outermost() -> bool {
+        DEPTH.with(core::cell::Cell::get) <= 1
+    }
 }
 
 #[cfg(all(feature = "json", not(feature = "std")))]
@@ -130,6 +133,11 @@ mod any_depth {
             Some(v.saturating_sub(1))
         });
     }
+    /// Always `false`: the count includes other threads, and the limit for a
+    /// value must not depend on what they do.
+    pub(crate) fn is_outermost() -> bool {
+        false
+    }
 }
 
 /// Scope guard that releases one level of `Any` expansion depth on drop,
@@ -160,6 +168,12 @@ impl Drop for AnyExpansionGuard {
 #[must_use]
 pub fn enter_any_expansion() -> Option<AnyExpansionGuard> {
     any_depth::enter(MAX_ANY_EXPANSION_DEPTH).then(|| AnyExpansionGuard(()))
+}
+
+/// Whether the JSON expansion in progress is known to be inside no other one.
+#[cfg(feature = "json")]
+pub(crate) fn is_outermost_expansion() -> bool {
+    any_depth::is_outermost()
 }
 
 // ── JSON re-exports ────────────────────────────────────────────────────────
@@ -623,7 +637,10 @@ where
     M: crate::Message + serde::Serialize,
 {
     use alloc::format;
-    let m = M::decode_from_slice(bytes).map_err(|e| format!("{e}"))?;
+    let options = crate::DecodeOptions::for_stored_bytes(bytes.len(), is_outermost_expansion());
+    let m: M = options
+        .decode_from_slice(bytes)
+        .map_err(|e| options.describe_error(&e))?;
     serde_json::to_value(&m).map_err(|e| format!("{e}"))
 }
 
@@ -650,8 +667,15 @@ where
 /// `Any.value` bytes → textproto: decode `M`, write its fields as a
 /// `{ ... }` message body.
 ///
+/// For a payload over a decode limit it writes nothing, and
+/// [`TextEncoder::try_write_any_expanded`] returns `false`. If it is called
+/// directly, after a name that the caller wrote, it writes the payload as a
+/// bytes literal, `: "..."`.
+///
 /// Codegen emits `text_encode: ::buffa::type_registry::any_encode_text::<Foo>`
 /// in each message's `TextAnyEntry` const when `generate_text` is on.
+///
+/// [`TextEncoder::try_write_any_expanded`]: crate::text::TextEncoder::try_write_any_expanded
 #[cfg(feature = "text")]
 pub fn any_encode_text<M>(bytes: &[u8], enc: &mut crate::text::TextEncoder<'_>) -> core::fmt::Result
 where
@@ -666,7 +690,14 @@ where
     // property of untrusted input, not an invariant this library maintains;
     // asserting on it makes a single malformed byte a panic wherever debug
     // assertions are on.
-    let m = M::decode_from_slice(bytes).unwrap_or_default();
+    //
+    // A payload over a decode limit can be valid, so its bytes are written
+    // instead.
+    let options = crate::DecodeOptions::for_stored_bytes(bytes.len(), enc.is_outermost_expansion());
+    let m: M = match options.decode_from_slice(bytes) {
+        Err(e) if e.is_limit() => return enc.write_undecoded_any(bytes),
+        decoded => decoded.unwrap_or_default(),
+    };
     enc.write_map_entry(|enc| m.encode_text(enc))
 }
 
@@ -699,6 +730,34 @@ fn oversized_message_error() -> crate::text::ParseError {
     )
 }
 
+/// Decode extension `n` with `decode` and pass its value to `write`.
+///
+/// For an extension that exceeds the element-memory limit, write its records
+/// in wire format as one bytes literal. That keeps the data, and a parser
+/// rejects it because it is not a message.
+#[cfg(feature = "text")]
+fn extension_encode_text<T>(
+    n: u32,
+    f: &crate::unknown_fields::UnknownFields,
+    enc: &mut crate::text::TextEncoder<'_>,
+    decode: impl FnOnce(
+        u32,
+        &crate::unknown_fields::UnknownFields,
+        &crate::DecodeOptions,
+    ) -> Result<T, crate::DecodeError>,
+    write: impl FnOnce(T, &mut crate::text::TextEncoder<'_>) -> core::fmt::Result,
+) -> core::fmt::Result {
+    let options = crate::extension::codecs::stored_options(n, f, enc.is_outermost_expansion());
+    if let Ok(value) = decode(n, f, &options) {
+        return write(value, enc);
+    }
+    let mut records = alloc::vec::Vec::new();
+    for record in f.iter().filter(|record| record.number == n) {
+        record.write_to(&mut records);
+    }
+    enc.write_bytes(&records)
+}
+
 // ── Text extension converters (codegen points TextExtEntry fields here) ────
 //
 // Message- and group-typed extensions only, singular and repeated. Scalar
@@ -729,6 +788,10 @@ fn oversized_message_error() -> crate::text::ParseError {
 /// it. When every record is skipped the value is the empty list `: []` in
 /// both cases, which parses to zero elements.
 ///
+/// If the list exceeds the element-memory limit of
+/// [`ExtensionSet::extension`], its records are written in wire format as one
+/// bytes literal, which does not parse as a message.
+///
 /// # Errors
 ///
 /// Propagates [`core::fmt::Error`] from the underlying writer.
@@ -736,6 +799,7 @@ fn oversized_message_error() -> crate::text::ParseError {
 /// [`TextEncoder::write_extension_fields`]: crate::text::TextEncoder::write_extension_fields
 /// [`TextEncoder::write_extension_name`]: crate::text::TextEncoder::write_extension_name
 /// [`Repeated`]: crate::extension::codecs::Repeated
+/// [`ExtensionSet::extension`]: crate::ExtensionSet::extension
 #[cfg(feature = "text")]
 pub fn repeated_message_encode_text<M>(
     n: u32,
@@ -745,9 +809,11 @@ pub fn repeated_message_encode_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
-    use crate::extension::codecs::{MessageCodec, Repeated};
-    use crate::extension::ExtensionCodec;
-    enc.write_repeated_extension(&Repeated::<MessageCodec<M>>::decode(n, f))
+    use crate::extension::codecs::{decode_repeated_for_output, MessageCodec};
+    let decode = decode_repeated_for_output::<MessageCodec<M>>;
+    extension_encode_text(n, f, enc, decode, |messages, enc| {
+        enc.write_repeated_extension(&messages)
+    })
 }
 
 /// Textproto encode for a repeated group extension. Writes the same text as
@@ -773,9 +839,11 @@ pub fn repeated_group_encode_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
-    use crate::extension::codecs::{GroupCodec, Repeated};
-    use crate::extension::ExtensionCodec;
-    enc.write_repeated_extension(&Repeated::<GroupCodec<M>>::decode(n, f))
+    use crate::extension::codecs::{decode_repeated_for_output, GroupCodec};
+    let decode = decode_repeated_for_output::<GroupCodec<M>>;
+    extension_encode_text(n, f, enc, decode, |messages, enc| {
+        enc.write_repeated_extension(&messages)
+    })
 }
 
 /// Textproto merge for a repeated message extension. Accepts a message list
@@ -832,7 +900,9 @@ where
 }
 
 /// Textproto encode for a message-typed extension: decode `M` from the
-/// unknown fields (merge semantics), write as a `{ ... }` message body.
+/// unknown fields (merge semantics), write as a `{ ... }` message body. One that
+/// exceeds the element-memory limit is written as a bytes literal, as for
+/// [`repeated_message_encode_text`].
 #[cfg(feature = "text")]
 pub fn message_encode_text<M>(
     n: u32,
@@ -842,10 +912,11 @@ pub fn message_encode_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
-    use crate::extension::codecs::MessageCodec;
-    use crate::extension::ExtensionCodec;
-    let m = MessageCodec::<M>::decode(n, f).unwrap_or_default();
-    enc.write_map_entry(|enc| m.encode_text(enc))
+    use crate::extension::codecs::{decode_for_output, MessageCodec};
+    let decode = decode_for_output::<M, MessageCodec<M>>;
+    extension_encode_text(n, f, enc, decode, |m, enc| {
+        enc.write_message(&m.unwrap_or_default())
+    })
 }
 
 /// Textproto merge for a message-typed extension: consume `{ ... }`,
@@ -895,10 +966,11 @@ pub fn group_encode_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
-    use crate::extension::codecs::GroupCodec;
-    use crate::extension::ExtensionCodec;
-    let m = GroupCodec::<M>::decode(n, f).unwrap_or_default();
-    enc.write_map_entry(|enc| m.encode_text(enc))
+    use crate::extension::codecs::{decode_for_output, GroupCodec};
+    let decode = decode_for_output::<M, GroupCodec<M>>;
+    extension_encode_text(n, f, enc, decode, |m, enc| {
+        enc.write_message(&m.unwrap_or_default())
+    })
 }
 
 /// Textproto merge for a group-encoded extension: consume `{ ... }`,

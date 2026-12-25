@@ -301,11 +301,32 @@ pub mod helpers {
     use super::*;
     use crate::extension::codecs::*;
     use crate::extension::ExtensionCodec;
-    use crate::type_registry::{enter_any_expansion, AnyExpansionGuard, MAX_ANY_EXPANSION_DEPTH};
+    use crate::type_registry::{
+        enter_any_expansion, is_outermost_expansion, AnyExpansionGuard, MAX_ANY_EXPANSION_DEPTH,
+    };
     use crate::unknown_fields::{UnknownField, UnknownFieldData};
+    use crate::{DecodeError, DecodeOptions};
 
     fn missing(n: u32) -> String {
         format!("extension field {n}: no value present")
+    }
+
+    /// Decode a message or group extension with `decode`. One that exceeds the
+    /// element-memory limit is an error, so it does not serialize as absent or
+    /// shortened.
+    fn decode_message<T>(
+        n: u32,
+        f: &UnknownFields,
+        decode: impl FnOnce(u32, &UnknownFields, &DecodeOptions) -> Result<T, DecodeError>,
+    ) -> Result<T, String> {
+        let options = stored_options(n, f, is_outermost_expansion());
+        decode(n, f, &options).map_err(|e| {
+            let e = options.describe_error(&e);
+            format!(
+                "extension field {n}: {e}; \
+                 `ExtensionSet::extension_with_options` reads it with other limits"
+            )
+        })
     }
 
     /// JSON integer → one encoded `UnknownField`. The decoder is the same
@@ -642,7 +663,8 @@ pub mod helpers {
         M: crate::Message + Default + serde::Serialize,
     {
         let _depth_guard = enter_expansion(n)?;
-        let m = MessageCodec::<M>::decode(n, f).ok_or_else(|| missing(n))?;
+        let m = decode_message(n, f, decode_for_output::<M, MessageCodec<M>>)?
+            .ok_or_else(|| missing(n))?;
         serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))
     }
 
@@ -668,7 +690,8 @@ pub mod helpers {
         M: crate::Message + Default + serde::Serialize,
     {
         let _depth_guard = enter_expansion(n)?;
-        let m = GroupCodec::<M>::decode(n, f).ok_or_else(|| missing(n))?;
+        let m = decode_message(n, f, decode_for_output::<M, GroupCodec<M>>)?
+            .ok_or_else(|| missing(n))?;
         serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))
     }
 
@@ -926,7 +949,7 @@ pub mod helpers {
         M: crate::Message + Default + serde::Serialize,
     {
         let _depth_guard = enter_expansion(n)?;
-        let ms = Repeated::<MessageCodec<M>>::decode(n, f);
+        let ms = decode_message(n, f, decode_repeated_for_output::<MessageCodec<M>>)?;
         let mut arr = Vec::with_capacity(ms.len());
         for m in ms {
             arr.push(serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))?);
@@ -951,7 +974,7 @@ pub mod helpers {
         M: crate::Message + Default + serde::Serialize,
     {
         let _depth_guard = enter_expansion(n)?;
-        let ms = Repeated::<GroupCodec<M>>::decode(n, f);
+        let ms = decode_message(n, f, decode_repeated_for_output::<GroupCodec<M>>)?;
         let mut arr = Vec::with_capacity(ms.len());
         for m in ms {
             arr.push(serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))?);

@@ -2236,6 +2236,30 @@ impl CodeGenConfig {
     }
 }
 
+/// `config` with each proto name in `extern_paths` normalized by
+/// [`normalize_extern_path_proto_name`].
+pub(crate) fn normalize_extern_paths(
+    config: &CodeGenConfig,
+) -> Result<std::borrow::Cow<'_, CodeGenConfig>, CodeGenError> {
+    let extern_paths = config
+        .extern_paths
+        .iter()
+        .map(|(proto_path, rust_path)| {
+            normalize_extern_path_proto_name(proto_path)
+                .map(|norm| (norm, rust_path.clone()))
+                .map_err(CodeGenError::Other)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(if extern_paths == config.extern_paths {
+        std::borrow::Cow::Borrowed(config)
+    } else {
+        std::borrow::Cow::Owned(CodeGenConfig {
+            extern_paths,
+            ..config.clone()
+        })
+    })
+}
+
 /// Compute the effective extern path list by starting with user-provided
 /// mappings and adding the default WKT mapping if appropriate.
 ///
@@ -3635,6 +3659,13 @@ pub fn generate_with_diagnostics(
     config.validate_type_name_prefix()?;
     context::validate_custom_attributes(config)?;
 
+    // A field with `type_name` set and `type` unset gets its type here,
+    // before the checks below, the feature overrides and every generation path
+    // read it, so none of them takes the unset `type` as `TYPE_DOUBLE`. Usually
+    // a borrow, since protoc always sets `type`.
+    let inferred = type_inference::infer_field_types(file_descriptors)?;
+    let file_descriptors: &[FileDescriptorProto] = inferred.as_deref().unwrap_or(file_descriptors);
+
     // Imported files too, because generated code refers to their types by name.
     for file in file_descriptors {
         validate_names(file)?;
@@ -3655,23 +3686,7 @@ pub fn generate_with_diagnostics(
     // Normalize and validate extern_paths proto names so direct `CodeGenConfig`
     // callers get the same leading-dot normalization and error reporting as
     // `protoc-gen-buffa` and `buffa-build`.
-    let normalized_extern_paths: Vec<(String, String)> = config
-        .extern_paths
-        .iter()
-        .map(|(proto_path, rust_path)| {
-            normalize_extern_path_proto_name(proto_path)
-                .map(|norm| (norm, rust_path.clone()))
-                .map_err(CodeGenError::Other)
-        })
-        .collect::<Result<_, _>>()?;
-    let effective_config: std::borrow::Cow<'_, CodeGenConfig> =
-        if normalized_extern_paths == config.extern_paths {
-            std::borrow::Cow::Borrowed(config)
-        } else {
-            let mut cloned = config.clone();
-            cloned.extern_paths = normalized_extern_paths;
-            std::borrow::Cow::Owned(cloned)
-        };
+    let effective_config = normalize_extern_paths(config)?;
     let config: &CodeGenConfig = &effective_config;
     // Drop files whose proto package is listed in `config.exclude_packages`
     // BEFORE building the codegen context, so that context decisions that key
@@ -3704,13 +3719,6 @@ pub fn generate_with_diagnostics(
             )
         };
     let files_to_generate: &[String] = &effective_files_to_generate;
-
-    // A field with `type_name` set and `type` unset gets its type here,
-    // before the feature overrides and every generation path read it, so
-    // none of them takes the unset `type` as `TYPE_DOUBLE`. Usually a
-    // borrow, since protoc always sets `type`.
-    let inferred = type_inference::infer_field_types(file_descriptors)?;
-    let file_descriptors: &[FileDescriptorProto] = inferred.as_deref().unwrap_or(file_descriptors);
 
     // Feature overrides are applied by mutating the descriptor set up front,
     // so every downstream consumer — feature resolution, all generation
