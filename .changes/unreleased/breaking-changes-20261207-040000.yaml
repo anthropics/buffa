@@ -1,0 +1,5 @@
+kind: Breaking changes
+body: |-
+    **The element-memory limit covers singular messages that the owned type stores behind a pointer** (#911). By default these are oneof members and recursive fields. Decoding an owned message or a view charges each one at its size. It can reject input that earlier releases decoded: at the default of 32 MiB, a list whose elements each hold a 600-byte message in a oneof can have about 50,000 elements, and previously it could have a million. To accept more, raise the limit with `DecodeOptions::with_element_memory_limit`. `DynamicMessage::to_message` can return `ElementMemoryLimitExceeded` for such a list too. A lazy view still charges a deferred field for its byte range alone.
+    The charge is in generated code, so regenerate to get it. `Struct` and `Value` in `buffa-types` have it as soon as you upgrade. Regenerated code needs this release of `buffa`.
+time: 2026-12-07T04:00:00.000000000+00:00

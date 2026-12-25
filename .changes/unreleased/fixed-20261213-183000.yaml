@@ -1,0 +1,5 @@
+kind: Fixed
+body: |-
+    **Words that start with `.`, `+` or `#` are left out of the info string of a fence in a proto comment** (#912).
+    `cargo doc` warned about them, and failed with `-D warnings`.
+time: 2026-12-13T18:30:00Z
