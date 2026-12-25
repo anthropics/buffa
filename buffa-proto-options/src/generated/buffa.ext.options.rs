@@ -571,8 +571,15 @@ impl ::core::fmt::Debug for FileOptions {
     }
 }
 impl FileOptions {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.FileOptions";
@@ -738,12 +745,8 @@ impl ::buffa::Message for FileOptions {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::Message::merge_length_delimited(
                     self.adapters.get_or_insert_default(),
                     buf,
@@ -846,8 +849,15 @@ impl ::core::fmt::Debug for MessageOptions {
     }
 }
 impl MessageOptions {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.MessageOptions";
@@ -989,7 +999,7 @@ impl ::buffa::Message for MessageOptions {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -1078,8 +1088,15 @@ impl ::core::fmt::Debug for FieldOptions {
     }
 }
 impl FieldOptions {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.FieldOptions";
@@ -1221,7 +1238,7 @@ impl ::buffa::Message for FieldOptions {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -1310,8 +1327,15 @@ impl ::core::fmt::Debug for OneofOptions {
     }
 }
 impl OneofOptions {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.OneofOptions";
@@ -1453,7 +1477,7 @@ impl ::buffa::Message for OneofOptions {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -1542,8 +1566,15 @@ impl ::core::fmt::Debug for EnumOptions {
     }
 }
 impl EnumOptions {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.EnumOptions";
@@ -1685,7 +1716,7 @@ impl ::buffa::Message for EnumOptions {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -1774,8 +1805,15 @@ impl ::core::fmt::Debug for EnumValueOptions {
     }
 }
 impl EnumValueOptions {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.EnumValueOptions";
@@ -1917,7 +1955,7 @@ impl ::buffa::Message for EnumValueOptions {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -2058,8 +2096,15 @@ impl ::core::fmt::Debug for NativeAdapters {
     }
 }
 impl NativeAdapters {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativeAdapters";
@@ -2102,9 +2147,10 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => self.version != 0,
+                1u32 => true,
                 2u32 => !self.selectors.is_empty(),
                 3u32 => !self.payloads.is_empty(),
                 4u32 => !self.borrowed.is_empty(),
@@ -2277,19 +2323,11 @@ impl ::buffa::Message for NativeAdapters {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::Varint) => {
                 self.version = ::buffa::types::decode_uint32(buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -2297,11 +2335,7 @@ impl ::buffa::Message for NativeAdapters {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.selectors.push(elem);
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -2309,11 +2343,7 @@ impl ::buffa::Message for NativeAdapters {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.payloads.push(elem);
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -2321,11 +2351,7 @@ impl ::buffa::Message for NativeAdapters {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.borrowed.push(elem);
             }
-            5u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (5u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -2506,8 +2532,15 @@ impl ::core::fmt::Debug for NativeErrorMapping {
     }
 }
 impl NativeErrorMapping {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativeErrorMapping";
@@ -2547,10 +2580,11 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => !self.rust_type.is_empty(),
-                2u32 => !self.value.is_empty(),
+                1u32 => true,
+                2u32 => true,
                 _ => false,
             }
         }
@@ -2657,19 +2691,11 @@ impl ::buffa::Message for NativeErrorMapping {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.rust_type, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.value, buf)?;
             }
             _ => {
@@ -2789,8 +2815,15 @@ impl ::core::fmt::Debug for NativeWireEnum {
     }
 }
 impl NativeWireEnum {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativeWireEnum";
@@ -2830,10 +2863,11 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => !self.source.is_empty(),
-                2u32 => !self.rust_type.is_empty(),
+                1u32 => true,
+                2u32 => true,
                 _ => false,
             }
         }
@@ -2940,19 +2974,11 @@ impl ::buffa::Message for NativeWireEnum {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.source, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.rust_type, buf)?;
             }
             _ => {
@@ -3090,8 +3116,15 @@ impl ::core::fmt::Debug for NativeSelectorVariant {
     }
 }
 impl NativeSelectorVariant {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativeSelectorVariant";
@@ -3146,10 +3179,11 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => !self.source.is_empty(),
-                2u32 => !self.name.is_empty(),
+                1u32 => true,
+                2u32 => true,
                 3u32 => !self.aliases.is_empty(),
                 4u32 => self.identifier.is_some(),
                 _ => false,
@@ -3270,37 +3304,21 @@ impl ::buffa::Message for NativeSelectorVariant {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.source, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.name, buf)?;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::decode_string(buf)?;
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&__elem),
                 )?;
                 self.aliases.push(__elem);
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (4u32, ::buffa::encoding::WireType::Varint) => {
                 self.identifier = ::core::option::Option::Some(
                     ::buffa::types::decode_int64(buf)?,
                 );
@@ -3437,8 +3455,15 @@ impl ::core::fmt::Debug for NativeNormalization {
     }
 }
 impl NativeNormalization {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativeNormalization";
@@ -3478,10 +3503,11 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => !self.source.is_empty(),
-                2u32 => !self.target.is_empty(),
+                1u32 => true,
+                2u32 => true,
                 _ => false,
             }
         }
@@ -3588,19 +3614,11 @@ impl ::buffa::Message for NativeNormalization {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.source, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.target, buf)?;
             }
             _ => {
@@ -3728,8 +3746,15 @@ impl ::core::fmt::Debug for NativeLegacySelector {
     }
 }
 impl NativeLegacySelector {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativeLegacySelector";
@@ -3919,23 +3944,15 @@ impl ::buffa::Message for NativeLegacySelector {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::Message::merge_length_delimited(
                     self.wire.get_or_insert_default(),
                     buf,
                     ctx,
                 )?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -3943,11 +3960,7 @@ impl ::buffa::Message for NativeLegacySelector {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.normalizations.push(elem);
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::decode_string(buf)?;
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&__elem),
@@ -4171,8 +4184,15 @@ impl ::core::fmt::Debug for NativeClosedSelector {
     }
 }
 impl NativeClosedSelector {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativeClosedSelector";
@@ -4247,10 +4267,11 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => !self.file.is_empty(),
-                2u32 => !self.name.is_empty(),
+                1u32 => true,
+                2u32 => true,
                 3u32 => self.wire.is_set(),
                 4u32 => self.error.is_set(),
                 5u32 => self.non_exhaustive.is_some(),
@@ -4473,57 +4494,33 @@ impl ::buffa::Message for NativeClosedSelector {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.file, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.name, buf)?;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::Message::merge_length_delimited(
                     self.wire.get_or_insert_default(),
                     buf,
                     ctx,
                 )?;
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::Message::merge_length_delimited(
                     self.error.get_or_insert_default(),
                     buf,
                     ctx,
                 )?;
             }
-            5u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (5u32, ::buffa::encoding::WireType::Varint) => {
                 self.non_exhaustive = ::core::option::Option::Some(
                     ::buffa::types::decode_bool(buf)?,
                 );
             }
-            6u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (6u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -4531,11 +4528,7 @@ impl ::buffa::Message for NativeClosedSelector {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.variants.push(elem);
             }
-            7u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (7u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -4543,22 +4536,14 @@ impl ::buffa::Message for NativeClosedSelector {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.normalizations.push(elem);
             }
-            8u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (8u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::decode_string(buf)?;
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&__elem),
                 )?;
                 self.rejected.push(__elem);
             }
-            9u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (9u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -4566,11 +4551,7 @@ impl ::buffa::Message for NativeClosedSelector {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.legacy.push(elem);
             }
-            10u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (10u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::Message::merge_length_delimited(
                     self.identifier_error.get_or_insert_default(),
                     buf,
@@ -4778,8 +4759,15 @@ impl ::core::fmt::Debug for NativeFieldSource {
     }
 }
 impl NativeFieldSource {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativeFieldSource";
@@ -4819,9 +4807,10 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => !self.message.is_empty(),
+                1u32 => true,
                 2u32 => !self.path.is_empty(),
                 _ => false,
             }
@@ -4933,19 +4922,11 @@ impl ::buffa::Message for NativeFieldSource {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.message, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::decode_string(buf)?;
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&__elem),
@@ -5084,8 +5065,15 @@ impl ::core::fmt::Debug for NativePayloadType {
     }
 }
 impl NativePayloadType {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativePayloadType";
@@ -5158,9 +5146,10 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => self.kind != ::core::default::Default::default(),
+                1u32 => true,
                 2u32 => self.source.is_some(),
                 3u32 => self.rust_type.is_some(),
                 _ => false,
@@ -5282,12 +5271,8 @@ impl ::buffa::Message for NativePayloadType {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::Varint) => {
                 let __raw = ::buffa::types::decode_int32(buf)?;
                 if let ::core::option::Option::Some(__v) = ::buffa::Enumeration::from_i32(
                     __raw,
@@ -5302,21 +5287,13 @@ impl ::buffa::Message for NativePayloadType {
                         });
                 }
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(
                     self.source.get_or_insert_with(::buffa::alloc::string::String::new),
                     buf,
                 )?;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(
                     self
                         .rust_type
@@ -5462,8 +5439,15 @@ impl ::core::fmt::Debug for NativePayloadField {
     }
 }
 impl NativePayloadField {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativePayloadField";
@@ -5514,9 +5498,10 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => !self.name.is_empty(),
+                1u32 => true,
                 2u32 => self.source.is_set(),
                 3u32 => self.representation.is_set(),
                 _ => false,
@@ -5655,30 +5640,18 @@ impl ::buffa::Message for NativePayloadField {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.name, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::Message::merge_length_delimited(
                     self.source.get_or_insert_default(),
                     buf,
                     ctx,
                 )?;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::Message::merge_length_delimited(
                     self.representation.get_or_insert_default(),
                     buf,
@@ -5820,8 +5793,15 @@ impl ::core::fmt::Debug for NativePayload {
     }
 }
 impl NativePayload {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativePayload";
@@ -5880,9 +5860,10 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => self.kind != ::core::default::Default::default(),
+                1u32 => true,
                 2u32 => !self.fields.is_empty(),
                 3u32 => self.port.is_some(),
                 _ => false,
@@ -6014,12 +5995,8 @@ impl ::buffa::Message for NativePayload {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::Varint) => {
                 let __raw = ::buffa::types::decode_int32(buf)?;
                 if let ::core::option::Option::Some(__v) = ::buffa::Enumeration::from_i32(
                     __raw,
@@ -6034,11 +6011,7 @@ impl ::buffa::Message for NativePayload {
                         });
                 }
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -6046,11 +6019,7 @@ impl ::buffa::Message for NativePayload {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.fields.push(elem);
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(
                     self.port.get_or_insert_with(::buffa::alloc::string::String::new),
                     buf,
@@ -6200,8 +6169,15 @@ impl ::core::fmt::Debug for NativePayloadVariant {
     }
 }
 impl NativePayloadVariant {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativePayloadVariant";
@@ -6246,9 +6222,10 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => !self.name.is_empty(),
+                1u32 => true,
                 2u32 => !self.cases.is_empty(),
                 3u32 => self.payload.is_set(),
                 _ => false,
@@ -6377,30 +6354,18 @@ impl ::buffa::Message for NativePayloadVariant {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.name, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::decode_string(buf)?;
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&__elem),
                 )?;
                 self.cases.push(__elem);
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::Message::merge_length_delimited(
                     self.payload.get_or_insert_default(),
                     buf,
@@ -6551,8 +6516,15 @@ impl ::core::fmt::Debug for NativePayloadSelector {
     }
 }
 impl NativePayloadSelector {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativePayloadSelector";
@@ -6594,11 +6566,12 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => !self.file.is_empty(),
-                2u32 => !self.name.is_empty(),
-                3u32 => !self.source.is_empty(),
+                1u32 => true,
+                2u32 => true,
+                3u32 => true,
                 4u32 => !self.variants.is_empty(),
                 _ => false,
             }
@@ -6724,33 +6697,17 @@ impl ::buffa::Message for NativePayloadSelector {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.file, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.name, buf)?;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.source, buf)?;
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -6907,8 +6864,15 @@ impl ::core::fmt::Debug for NativeBorrowedSource {
     }
 }
 impl NativeBorrowedSource {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativeBorrowedSource";
@@ -6996,9 +6960,10 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => self.kind != ::core::default::Default::default(),
+                1u32 => true,
                 2u32 => self.source.is_some(),
                 3u32 => self.message.is_some(),
                 4u32 => self.name.is_some(),
@@ -7127,12 +7092,8 @@ impl ::buffa::Message for NativeBorrowedSource {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::Varint) => {
                 let __raw = ::buffa::types::decode_int32(buf)?;
                 if let ::core::option::Option::Some(__v) = ::buffa::Enumeration::from_i32(
                     __raw,
@@ -7147,31 +7108,19 @@ impl ::buffa::Message for NativeBorrowedSource {
                         });
                 }
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(
                     self.source.get_or_insert_with(::buffa::alloc::string::String::new),
                     buf,
                 )?;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(
                     self.message.get_or_insert_with(::buffa::alloc::string::String::new),
                     buf,
                 )?;
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(
                     self.name.get_or_insert_with(::buffa::alloc::string::String::new),
                     buf,
@@ -7337,8 +7286,15 @@ impl ::core::fmt::Debug for NativeBorrowedAdapter {
     }
 }
 impl NativeBorrowedAdapter {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativeBorrowedAdapter";
@@ -7384,10 +7340,11 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => !self.file.is_empty(),
-                2u32 => !self.name.is_empty(),
+                1u32 => true,
+                2u32 => true,
                 3u32 => self.source.is_set(),
                 4u32 => !self.variants.is_empty(),
                 _ => false,
@@ -7528,37 +7485,21 @@ impl ::buffa::Message for NativeBorrowedAdapter {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.file, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.name, buf)?;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::Message::merge_length_delimited(
                     self.source.get_or_insert_default(),
                     buf,
                     ctx,
                 )?;
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -7704,8 +7645,15 @@ impl ::core::fmt::Debug for NativeCapabilityPort {
     }
 }
 impl NativeCapabilityPort {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.NativeCapabilityPort";
@@ -7745,10 +7693,11 @@ const _: () = {
                 }
             }
         }
+        #[allow(clippy::match_like_matches_macro)]
         fn has(&self, field: &::buffa_descriptor::FieldDescriptor) -> bool {
             match field.number() {
-                1u32 => !self.name.is_empty(),
-                2u32 => !self.rust_trait.is_empty(),
+                1u32 => true,
+                2u32 => true,
                 _ => false,
             }
         }
@@ -7855,19 +7804,11 @@ impl ::buffa::Message for NativeCapabilityPort {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.name, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.rust_trait, buf)?;
             }
             _ => {

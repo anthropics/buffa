@@ -42,12 +42,8 @@ impl<'a> ::buffa::MessageView<'a> for FileOptionsView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 match view.adapters.as_mut() {
@@ -437,7 +433,7 @@ impl<'a> ::buffa::MessageView<'a> for MessageOptionsView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                 let span_len = before_tag.len() - cur.len();
@@ -763,7 +759,7 @@ impl<'a> ::buffa::MessageView<'a> for FieldOptionsView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                 let span_len = before_tag.len() - cur.len();
@@ -1087,7 +1083,7 @@ impl<'a> ::buffa::MessageView<'a> for OneofOptionsView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                 let span_len = before_tag.len() - cur.len();
@@ -1411,7 +1407,7 @@ impl<'a> ::buffa::MessageView<'a> for EnumOptionsView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                 let span_len = before_tag.len() - cur.len();
@@ -1735,7 +1731,7 @@ impl<'a> ::buffa::MessageView<'a> for EnumValueOptionsView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                 let span_len = before_tag.len() - cur.len();
@@ -2095,26 +2091,19 @@ impl<'a> ::buffa::MessageView<'a> for NativeAdaptersView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::Varint) => {
                 view.version = ::buffa::types::decode_uint32(&mut cur)?;
                 view.__buffa_required_seen_0 |= 1u64;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::NativeClosedSelectorView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.selectors,
+                        |__owned: &super::super::NativeAdapters| &__owned.selectors,
+                    ),
                 )?;
                 view.selectors
                     .push(
@@ -2124,17 +2113,14 @@ impl<'a> ::buffa::MessageView<'a> for NativeAdaptersView<'a> {
                         )?,
                     );
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::NativePayloadSelectorView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.payloads,
+                        |__owned: &super::super::NativeAdapters| &__owned.payloads,
+                    ),
                 )?;
                 view.payloads
                     .push(
@@ -2144,17 +2130,14 @@ impl<'a> ::buffa::MessageView<'a> for NativeAdaptersView<'a> {
                         )?,
                     );
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::NativeBorrowedAdapterView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.borrowed,
+                        |__owned: &super::super::NativeAdapters| &__owned.borrowed,
+                    ),
                 )?;
                 view.borrowed
                     .push(
@@ -2164,17 +2147,14 @@ impl<'a> ::buffa::MessageView<'a> for NativeAdaptersView<'a> {
                         )?,
                     );
             }
-            5u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (5u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::NativeCapabilityPortView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.ports,
+                        |__owned: &super::super::NativeAdapters| &__owned.ports,
+                    ),
                 )?;
                 view.ports
                     .push(
@@ -2694,20 +2674,12 @@ impl<'a> ::buffa::MessageView<'a> for NativeErrorMappingView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.rust_type = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 1u64;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.value = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 2u64;
             }
@@ -3088,20 +3060,12 @@ impl<'a> ::buffa::MessageView<'a> for NativeWireEnumView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.source = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 1u64;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.rust_type = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 2u64;
             }
@@ -3484,38 +3448,25 @@ impl<'a> ::buffa::MessageView<'a> for NativeSelectorVariantView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.source = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 1u64;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.name = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 2u64;
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (4u32, ::buffa::encoding::WireType::Varint) => {
                 view.identifier = Some(::buffa::types::decode_int64(&mut cur)?);
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.aliases,
+                        |__owned: &super::super::NativeSelectorVariant| &__owned.aliases,
+                    ),
                 )?;
                 view.aliases.push(__elem);
             }
@@ -3943,20 +3894,12 @@ impl<'a> ::buffa::MessageView<'a> for NativeNormalizationView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.source = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 1u64;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.target = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 2u64;
             }
@@ -4342,12 +4285,8 @@ impl<'a> ::buffa::MessageView<'a> for NativeLegacySelectorView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 match view.wire.as_mut() {
@@ -4364,17 +4303,16 @@ impl<'a> ::buffa::MessageView<'a> for NativeLegacySelectorView<'a> {
                     }
                 }
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::NativeNormalizationView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.normalizations,
+                        |__owned: &super::super::NativeLegacySelector| {
+                            &__owned.normalizations
+                        },
+                    ),
                 )?;
                 view.normalizations
                     .push(
@@ -4384,14 +4322,13 @@ impl<'a> ::buffa::MessageView<'a> for NativeLegacySelectorView<'a> {
                         )?,
                     );
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.rejected,
+                        |__owned: &super::super::NativeLegacySelector| &__owned.rejected,
+                    ),
                 )?;
                 view.rejected.push(__elem);
             }
@@ -4899,28 +4836,16 @@ impl<'a> ::buffa::MessageView<'a> for NativeClosedSelectorView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.file = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 1u64;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.name = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 2u64;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 match view.wire.as_mut() {
@@ -4937,11 +4862,7 @@ impl<'a> ::buffa::MessageView<'a> for NativeClosedSelectorView<'a> {
                     }
                 }
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 match view.error.as_mut() {
@@ -4958,18 +4879,10 @@ impl<'a> ::buffa::MessageView<'a> for NativeClosedSelectorView<'a> {
                     }
                 }
             }
-            5u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (5u32, ::buffa::encoding::WireType::Varint) => {
                 view.non_exhaustive = Some(::buffa::types::decode_bool(&mut cur)?);
             }
-            10u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (10u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 match view.identifier_error.as_mut() {
@@ -4986,17 +4899,14 @@ impl<'a> ::buffa::MessageView<'a> for NativeClosedSelectorView<'a> {
                     }
                 }
             }
-            6u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (6u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::NativeSelectorVariantView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.variants,
+                        |__owned: &super::super::NativeClosedSelector| &__owned.variants,
+                    ),
                 )?;
                 view.variants
                     .push(
@@ -5006,17 +4916,16 @@ impl<'a> ::buffa::MessageView<'a> for NativeClosedSelectorView<'a> {
                         )?,
                     );
             }
-            7u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (7u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::NativeNormalizationView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.normalizations,
+                        |__owned: &super::super::NativeClosedSelector| {
+                            &__owned.normalizations
+                        },
+                    ),
                 )?;
                 view.normalizations
                     .push(
@@ -5026,28 +4935,24 @@ impl<'a> ::buffa::MessageView<'a> for NativeClosedSelectorView<'a> {
                         )?,
                     );
             }
-            8u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (8u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.rejected,
+                        |__owned: &super::super::NativeClosedSelector| &__owned.rejected,
+                    ),
                 )?;
                 view.rejected.push(__elem);
             }
-            9u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (9u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::NativeLegacySelectorView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.legacy,
+                        |__owned: &super::super::NativeClosedSelector| &__owned.legacy,
+                    ),
                 )?;
                 view.legacy
                     .push(
@@ -5718,23 +5623,18 @@ impl<'a> ::buffa::MessageView<'a> for NativeFieldSourceView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.message = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 1u64;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.path,
+                        |__owned: &super::super::NativeFieldSource| &__owned.path,
+                    ),
                 )?;
                 view.path.push(__elem);
             }
@@ -6114,12 +6014,8 @@ impl<'a> ::buffa::MessageView<'a> for NativePayloadTypeView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::Varint) => {
                 let __raw = ::buffa::types::decode_int32(&mut cur)?;
                 if let ::core::option::Option::Some(__v) = ::buffa::Enumeration::from_i32(
                     __raw,
@@ -6132,18 +6028,10 @@ impl<'a> ::buffa::MessageView<'a> for NativePayloadTypeView<'a> {
                         .push_record(before_tag, __span_len, ctx)?;
                 }
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.source = Some(::buffa::types::borrow_str(&mut cur)?);
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.rust_type = Some(::buffa::types::borrow_str(&mut cur)?);
             }
             _ => {
@@ -6575,20 +6463,12 @@ impl<'a> ::buffa::MessageView<'a> for NativePayloadFieldView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.name = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 1u64;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 match view.source.as_mut() {
@@ -6605,11 +6485,7 @@ impl<'a> ::buffa::MessageView<'a> for NativePayloadFieldView<'a> {
                     }
                 }
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 match view.representation.as_mut() {
@@ -7080,12 +6956,8 @@ impl<'a> ::buffa::MessageView<'a> for NativePayloadView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::Varint) => {
                 let __raw = ::buffa::types::decode_int32(&mut cur)?;
                 if let ::core::option::Option::Some(__v) = ::buffa::Enumeration::from_i32(
                     __raw,
@@ -7098,24 +6970,17 @@ impl<'a> ::buffa::MessageView<'a> for NativePayloadView<'a> {
                         .push_record(before_tag, __span_len, ctx)?;
                 }
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.port = Some(::buffa::types::borrow_str(&mut cur)?);
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::NativePayloadFieldView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.fields,
+                        |__owned: &super::super::NativePayload| &__owned.fields,
+                    ),
                 )?;
                 view.fields
                     .push(
@@ -7555,20 +7420,12 @@ impl<'a> ::buffa::MessageView<'a> for NativePayloadVariantView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.name = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 1u64;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 match view.payload.as_mut() {
@@ -7585,14 +7442,13 @@ impl<'a> ::buffa::MessageView<'a> for NativePayloadVariantView<'a> {
                     }
                 }
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.cases,
+                        |__owned: &super::super::NativePayloadVariant| &__owned.cases,
+                    ),
                 )?;
                 view.cases.push(__elem);
             }
@@ -8043,42 +7899,27 @@ impl<'a> ::buffa::MessageView<'a> for NativePayloadSelectorView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.file = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 1u64;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.name = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 2u64;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.source = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 4u64;
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::NativePayloadVariantView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.variants,
+                        |__owned: &super::super::NativePayloadSelector| &__owned.variants,
+                    ),
                 )?;
                 view.variants
                     .push(
@@ -8518,12 +8359,8 @@ impl<'a> ::buffa::MessageView<'a> for NativeBorrowedSourceView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::Varint) => {
                 let __raw = ::buffa::types::decode_int32(&mut cur)?;
                 if let ::core::option::Option::Some(__v) = ::buffa::Enumeration::from_i32(
                     __raw,
@@ -8536,25 +8373,13 @@ impl<'a> ::buffa::MessageView<'a> for NativeBorrowedSourceView<'a> {
                         .push_record(before_tag, __span_len, ctx)?;
                 }
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.source = Some(::buffa::types::borrow_str(&mut cur)?);
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.message = Some(::buffa::types::borrow_str(&mut cur)?);
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.name = Some(::buffa::types::borrow_str(&mut cur)?);
             }
             _ => {
@@ -9018,28 +8843,16 @@ impl<'a> ::buffa::MessageView<'a> for NativeBorrowedAdapterView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.file = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 1u64;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.name = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 2u64;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 match view.source.as_mut() {
@@ -9056,17 +8869,14 @@ impl<'a> ::buffa::MessageView<'a> for NativeBorrowedAdapterView<'a> {
                     }
                 }
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::NativePayloadVariantView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.variants,
+                        |__owned: &super::super::NativeBorrowedAdapter| &__owned.variants,
+                    ),
                 )?;
                 view.variants
                     .push(
@@ -9542,20 +9352,12 @@ impl<'a> ::buffa::MessageView<'a> for NativeCapabilityPortView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.name = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 1u64;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.rust_trait = ::buffa::types::borrow_str(&mut cur)?;
                 view.__buffa_required_seen_0 |= 2u64;
             }

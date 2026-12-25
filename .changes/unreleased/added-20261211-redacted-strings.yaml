@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+    **`LinkOptions::with_redacted_strings`** (#904) hides all `string` and `bytes` values in the `Debug` output of a pool's `DynamicMessage`s, for schemas that do not mark their secrets with `debug_redact`.
+time: 2026-12-11T17:00:00-08:00

@@ -90,13 +90,9 @@ pub(crate) struct IoErrorCapture(std::rc::Rc<std::cell::Cell<Option<std::io::Err
 impl IoErrorCapture {
     fn record(&self, error: std::io::Error) -> std::io::Error {
         if error.kind() != std::io::ErrorKind::Interrupted {
-            self.record_kind(error.kind());
+            self.0.set(Some(error.kind()));
         }
         error
-    }
-
-    fn record_kind(&self, kind: std::io::ErrorKind) {
-        self.0.set(Some(kind));
     }
 
     pub(crate) fn error_kind(&self) -> Option<std::io::ErrorKind> {
@@ -125,14 +121,16 @@ impl<T: std::io::Read> std::io::Read for CapturedIo<T> {
 
 impl<T: std::io::Write> std::io::Write for CapturedIo<T> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        match self.inner.write(buf) {
-            Ok(0) if !buf.is_empty() => {
-                self.capture.record_kind(std::io::ErrorKind::WriteZero);
-                Ok(0)
-            }
-            Err(error) => Err(self.capture.record(error)),
-            result => result,
-        }
+        self.inner
+            .write(buf)
+            .map_err(|error| self.capture.record(error))
+    }
+
+    // A line-buffered writer reports some short writes only here.
+    fn write_all(&mut self, buf: &[u8]) -> std::io::Result<()> {
+        self.inner
+            .write_all(buf)
+            .map_err(|error| self.capture.record(error))
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
