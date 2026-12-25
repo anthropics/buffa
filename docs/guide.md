@@ -210,7 +210,7 @@ The macro pulls in `OUT_DIR/<dotted.pkg>.mod.rs`, which in turn includes the per
 | `.override_feature_in(path, feature)` | — | Apply a path-scoped editions feature override to the compiled descriptors — for protos you cannot modify; see [Enums](#enumvaluet--type-safe-open-enums) for the `enum_type` override's semantics |
 | `.open_enums_in(&[...])` | — | Shorthand for `override_feature_in(path, FeatureOverride::EnumType(EnumTypeOverride::Open))` per path: treat matching closed enums (or closed enum fields) as open in generated Rust (`EnumValue<E>`) |
 | `.generate_with_setters(bool)` | `true` | Emit `with_<name>()` builder-style setters for explicit-presence fields |
-| `.deprecated_markers(bool)` | `true` | Mark `[deprecated = true]` fields and enum values with `#[deprecated]`; see [`[deprecated = true]` and `#[deprecated]`](#deprecated--true-and-deprecated) |
+| `.deprecated_markers(bool)` | `true` | Mark `[deprecated = true]` fields, oneof variants and enum values with `#[deprecated]`; see [`[deprecated = true]` and `#[deprecated]`](#deprecated--true-and-deprecated) |
 | `.map_entries_omit_defaults(bool)` | `false` | Encode map entries as prost does: an entry's key or value at its default is left out, the entry itself is kept. Each crate's types encode as that crate was generated; the well-known types and `DynamicMessage` write both. For multi-entry maps to match prost's bytes, also use `.map_type(MapRepr::BTreeMap)` where prost used `btree_map`. See [Map entries](migration-from-prost.md#map-entries) |
 | `.generate_arbitrary(bool)` | `false` | Emit `#[derive(arbitrary::Arbitrary)]` gated behind the `arbitrary` feature (for fuzzing) |
 | `.skip_debug(&[...])` | — | Omit the generated `Debug` impl for matching owned messages (proto-path prefixes), with their oneof enums, and for enums named exactly, so your crate can write its own. A matched enum needs a hand-written impl to compile. See [`skip_debug` and hand-written `Debug`](#skip_debug-and-hand-written-debug) |
@@ -653,7 +653,7 @@ Passed via `opt:` (works for `remote:` and `local:`):
 | `gate_impls=true` | Wrap json/views/text impls in `#[cfg(feature = ...)]` for library crates whose generated code is a public dependency surface (default: emitted unconditionally) |
 | `json_feature=<name>` | Rename the crate feature a gated impl kind is conditioned on (also `views_feature=`, `text_feature=`, `reflect_feature=`); inert without `gate_impls=true` |
 | `with_setters=false` | Disable `with_<name>()` builder-style setters for explicit-presence fields (default: emitted) |
-| `deprecated_markers=false` | Leave `#[deprecated]` off `[deprecated = true]` fields and enum values (default: marked) |
+| `deprecated_markers=false` | Leave `#[deprecated]` off `[deprecated = true]` fields, oneof variants and enum values (default: marked) |
 | `map_entries_omit_defaults=true` | Encode map entries as prost does: an entry's key or value at its default is left out, the entry itself is kept, in the messages generated with it (default: both written). Maps with several entries keep `HashMap` order, so they match prost's `btree_map` bytes only through `buffa-build`'s `map_type` — see [Map entries](migration-from-prost.md#map-entries) |
 | `lazy_views=true` | Generate the lazy view family alongside the strict views (default: false) — see [Lazy views](#lazy-views--lazy_viewstrue) |
 | `register_types=false` | Disable the per-package `register_types()` helper that populates a `MessageRegistry` (default: emitted) |
@@ -1116,11 +1116,13 @@ Views are also covered. The field on `FooView` and on `FooLazyView` carries
 `#[deprecated]`, and so do its accessor on `FooOwnedView` and a `required`
 field's `has_*` method. So reading a deprecated field after `decode_view` warns,
 as reading the owned field does. A deprecated oneof member marks its variant on
-both the owned oneof enum and the view's.
+the owned oneof enum, on the view's and, where the lazy view has an enum of its
+own (`KindLazyView`), on that one.
 
-One way to write a deprecated oneof variant stays quiet. For a message or group
-member, the generated `From` impls of the oneof enum and of its `Option` build
-the variant without your code naming it, so `kind: msg.into()` does not warn.
+One way to write a deprecated oneof variant stays quiet. Where a message or group
+member has generated `From` impls, on the oneof enum or on its `Option`, they
+build the variant without your code naming it, so `kind: msg.into()` does not
+warn.
 
 The setter and the view markers are there whether the field's deprecation comes
 from the option or from your own `field_attribute`.
@@ -1132,8 +1134,8 @@ idiomatic `CamelCase` const (`Size::Tiny`) is deprecated with it when
 value. The direction is per value: an alias marked `[deprecated = true]` whose
 primary is live marks only the alias and the alias's own idiomatic const.
 
-A build that denies warnings fails each time a `.proto` file deprecates a field
-or enum value that is still in use. Pass `.deprecated_markers(false)`
+A build that denies warnings fails each time a `.proto` file deprecates a field,
+oneof member or enum value that is still in use. Pass `.deprecated_markers(false)`
 (`deprecated_markers=false` for the plugin) to leave the option's markers off.
 
 Two things are not marked:
@@ -1160,8 +1162,9 @@ value. Buffa's published types carry the marker too:
 types, on their views (`MethodView::syntax`) and on the `OwnedView` accessors
 (`MethodOwnedView::syntax()`). If your crate
 builds under `-D warnings` or `#![deny(warnings)]`, an upgrade fails until you
-put `#[allow(deprecated)]` on the uses that it keeps. Codegen has no option that
-turns the markers off; pin the version if you cannot absorb the diagnostics.
+put `#[allow(deprecated)]` on the uses that it keeps. `.deprecated_markers(false)`
+leaves the markers off the code that you generate, but the published types keep
+theirs.
 
 To attach your own note (prost's marker is bare too), use `field_attribute`. On
 the owned struct's field, or on the owned oneof enum's variant
@@ -1181,8 +1184,8 @@ A message field deprecated only through this hook still gets the generated-code
 guard. It also gets the same markers as a field deprecated by the option: on the
 setter, the view fields, the `FooOwnedView` accessor and `has_*`. Those markers
 are bare. Your attribute, with its note, is on the owned struct's field only. The
-same holds for a oneof variant: the generated code is guarded, and the view
-enum's variant gets a bare marker.
+same holds for a oneof variant: the generated code is guarded, and the variant on
+the view enums gets a bare marker.
 
 ### `skip_debug` and hand-written `Debug`
 

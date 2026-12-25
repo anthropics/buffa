@@ -818,7 +818,14 @@ fn generate_message_with_nesting(
         quote! { #own_view_top #nested_wrapped }
     };
     let lazy_view_tree = {
-        let nested_wrapped = wrap(&no_attr, quote! { #own_lazy_oneofs #nested_lazy_view_tree });
+        // This module also holds the lazy views of the nested messages, so it
+        // takes the guard only where it has oneof enums of this message.
+        let attr = if own_lazy_oneofs.is_empty() {
+            &no_attr
+        } else {
+            &oneof_mod_allow
+        };
+        let nested_wrapped = wrap(attr, quote! { #own_lazy_oneofs #nested_lazy_view_tree });
         quote! { #own_lazy_top #nested_wrapped }
     };
 
@@ -2243,7 +2250,8 @@ pub(crate) fn field_is_deprecated(
 /// its variant of the owned oneof enum ends up `#[deprecated]`. The variant
 /// takes its `field_attribute` under `<message FQN>.<oneof name>.<field name>`.
 ///
-/// The view oneof enum's variant carries a bare `#[deprecated]` when this holds.
+/// The variant of the view oneof enum, and of the lazy view's own enum where it
+/// has one, carries a bare `#[deprecated]` when this holds.
 pub(crate) fn oneof_member_is_deprecated(
     ctx: &CodeGenContext,
     field: &crate::generated::descriptor::FieldDescriptorProto,

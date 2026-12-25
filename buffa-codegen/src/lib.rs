@@ -1731,11 +1731,11 @@ pub struct CodeGenConfig {
     ///
     /// Defaults to `true`.
     pub generate_with_setters: bool,
-    /// Mark fields and enum values that have `[deprecated = true]` with
-    /// `#[deprecated]`.
+    /// Mark fields, oneof variants and enum values that have
+    /// `[deprecated = true]` with `#[deprecated]`.
     ///
     /// Turn this off where a build that denies warnings would otherwise fail
-    /// each time a `.proto` file deprecates a field that is still in use. A
+    /// each time a `.proto` file deprecates something that is still in use. A
     /// `#[deprecated]` given through `field_attributes` still applies.
     ///
     /// Defaults to `true`.

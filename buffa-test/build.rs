@@ -1076,6 +1076,24 @@ fn main() {
         .compile()
         .expect("buffa_build failed for deprecated.proto");
 
+    // The same file with the option's markers off. One oneof variant is still
+    // `#[deprecated]` through `field_attribute`, and needs its guards.
+    let unmarked_out =
+        std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("deprecated_unmarked");
+    std::fs::create_dir_all(&unmarked_out).expect("create deprecated_unmarked dir");
+    buffa_build::Config::new()
+        .files(&["protos/deprecated.proto"])
+        .includes(&["protos/"])
+        .deprecated_markers(false)
+        .field_attribute(
+            ".deprecated.LegacyContact.method.pager",
+            "#[deprecated(note = \"marked in build.rs\")]",
+        )
+        .lazy_views(true)
+        .out_dir(unmarked_out)
+        .compile()
+        .expect("buffa_build failed for deprecated.proto with deprecated_markers=false");
+
     // The proto2 half. A `[default = …]` names a deprecated enum variant or
     // an alias of one, so the `Default` impl, `Message::clear` and the
     // extension's default getter spell it out and need the guard. The enums

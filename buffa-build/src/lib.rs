@@ -532,8 +532,8 @@ impl Config {
         self
     }
 
-    /// Mark fields and enum values that have `[deprecated = true]` with
-    /// `#[deprecated]` (default: on).
+    /// Mark fields, oneof variants and enum values that have
+    /// `[deprecated = true]` with `#[deprecated]` (default: on).
     ///
     /// See [`CodeGenConfig::deprecated_markers`] for when to turn this off.
     #[must_use]
@@ -2009,8 +2009,8 @@ impl Config {
     /// markers stay unconditional.
     ///
     /// A oneof variant follows the same rule: the attribute given here, with
-    /// its note, stays on the owned oneof enum's variant, the view enum's
-    /// variant carries a bare `#[deprecated]`, and the generated items that
+    /// its note, stays on the owned oneof enum's variant, the variant on the
+    /// view enums carries a bare `#[deprecated]`, and the generated items that
     /// name the variant are guarded.
     ///
     /// # Example

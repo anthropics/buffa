@@ -157,6 +157,70 @@ fn deprecated_oneof_variants_round_trip_in_every_format() {
 }
 
 #[test]
+fn deprecated_oneof_variants_round_trip_through_the_lazy_view() {
+    use crate::deprecated::__buffa::lazy_view::LegacyContactLazyView;
+    use crate::deprecated::legacy_contact::MethodLazyView;
+    use buffa::LazyMessageView;
+    use oneof::legacy_contact::Method;
+
+    for method in [
+        Method::Fax("555".to_string()),
+        Method::from(Levels {
+            low: 1,
+            high: 9,
+            ..Default::default()
+        }),
+        Method::Pager("42".to_string()),
+    ] {
+        let msg = LegacyContact {
+            method: Some(method),
+            ..Default::default()
+        };
+        let bytes = msg.encode_to_vec();
+        let view = LegacyContactLazyView::decode_lazy(&bytes).expect("lazy decode");
+        match (&view.method, &msg.method) {
+            (Some(MethodLazyView::Fax(v)), Some(Method::Fax(m))) => assert_eq!(v, m),
+            (Some(MethodLazyView::Pager(v)), Some(Method::Pager(m))) => assert_eq!(v, m),
+            (Some(MethodLazyView::Levels(v)), Some(Method::Levels(m))) => {
+                let levels = v.get_or_default().expect("deferred decode");
+                assert_eq!((levels.low, levels.high), (m.low, m.high));
+            }
+            other => panic!("variants differ: {other:?}"),
+        }
+        assert_eq!(view.to_owned_message().expect("lazy to_owned"), msg);
+        assert_eq!(view.encode_to_vec(), bytes);
+    }
+}
+
+/// With `deprecated_markers(false)`, code that denies the lint may name the
+/// variants, the fields and the enum values that have the option.
+#[deny(deprecated)]
+#[test]
+fn markers_turned_off_leave_variants_quiet() {
+    use crate::deprecated_unmarked::__buffa::lazy_view::LegacyContactLazyView;
+    use crate::deprecated_unmarked::legacy_contact::{Method, MethodLazyView, MethodView};
+    use crate::deprecated_unmarked::{Audit, LegacyContact, LegacyContactView, Levels, Routing};
+    use buffa::LazyMessageView;
+
+    let msg = LegacyContact {
+        method: Some(Method::Levels(Box::new(Levels {
+            low: 1,
+            ..Default::default()
+        }))),
+        ..Default::default()
+    };
+    let bytes = msg.encode_to_vec();
+    let view = LegacyContactView::decode_view(&bytes).expect("view decode");
+    assert!(matches!(&view.method, Some(MethodView::Levels(l)) if l.low == 1));
+    let lazy = LegacyContactLazyView::decode_lazy(&bytes).expect("lazy decode");
+    assert!(matches!(&lazy.method, Some(MethodLazyView::Levels(_))));
+    assert_eq!(lazy.to_owned_message().expect("lazy to_owned"), msg);
+
+    assert_eq!(Audit::default().legacy_action, "");
+    assert_eq!(Routing::LEGACY.to_i32(), 1);
+}
+
+#[test]
 fn deprecated_oneof_variants_round_trip_through_the_table_codec() {
     use oneof::table_contact::Method;
 

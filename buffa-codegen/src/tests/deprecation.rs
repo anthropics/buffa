@@ -629,7 +629,8 @@ const IMPLS_THAT_MATCH_ON_VARIANTS: [&str; 10] = [
 ];
 
 /// The modules of the owned and of the view oneof enum, which also hold the
-/// impls and the derives on the enums themselves.
+/// impls and the derives on the enums themselves. The module of a lazy view's
+/// own oneof enum looks the same.
 const GUARDED_ONEOF_MODULE: &str = "#[allow(deprecated)]pubmodwidget{#[allow(unused_imports)]";
 
 #[test]
@@ -676,6 +677,161 @@ fn deprecated_oneof_member_marks_its_variants_and_guards_what_names_them() {
         lazy.contains("#[allow(deprecated)]fnto_owned_message"),
         "the lazy view's conversion names both enums' variants: {content}"
     );
+}
+
+/// A live message-typed member for [`oneof_file`], which adds the message. The
+/// lazy view defers it, so `choice` gets an enum of its own there.
+fn part_member() -> FieldDescriptorProto {
+    let mut member = make_field("part", 3, Label::LABEL_OPTIONAL, Type::TYPE_MESSAGE);
+    member.type_name = Some(".deprecate.test.Part".to_string());
+    member
+}
+
+/// [`oneof_file`] with the message that [`part_member`] refers to and a second
+/// member `other`.
+fn part_oneof_file(
+    part: FieldDescriptorProto,
+    mut other: FieldDescriptorProto,
+) -> FileDescriptorProto {
+    let mut file = oneof_file(part);
+    other.number = Some(4);
+    other.oneof_index = Some(0);
+    file.message_type[0].field.push(other);
+    file.message_type.push(DescriptorProto {
+        name: Some("Part".to_string()),
+        ..Default::default()
+    });
+    file
+}
+
+#[test]
+fn deprecated_members_are_marked_and_guarded_on_the_lazy_views_own_enum() {
+    let config = CodeGenConfig {
+        field_attributes: vec![(
+            ".deprecate.test.Widget.choice.hand_marked".to_string(),
+            "#[deprecated(note = \"hand\")]".to_string(),
+        )],
+        ..all_surfaces()
+    };
+    let hand_marked = make_field("hand_marked", 4, Label::LABEL_OPTIONAL, Type::TYPE_STRING);
+    let content = generate_squashed(
+        part_oneof_file(deprecated(part_member()), hand_marked),
+        &config,
+    );
+    assert!(
+        content.contains("#[deprecated]Part(::buffa::LazyMessageFieldView<'a,"),
+        "the deferred variant takes the bare marker: {content}"
+    );
+    assert_eq!(
+        content.matches("#[deprecated]HandMarked(&'astr)").count(),
+        2,
+        "the view enum and the lazy view's: {content}"
+    );
+    assert_eq!(
+        content.matches("#[deprecated").count(),
+        6,
+        "two variants on each of the three enums: {content}"
+    );
+    assert_eq!(
+        content.matches(GUARDED_ONEOF_MODULE).count(),
+        3,
+        "the modules of the owned, the view and the lazy oneof enum: {content}"
+    );
+}
+
+#[test]
+fn live_lazy_oneof_enum_emits_no_deprecation_attributes() {
+    let content = generate_squashed(
+        part_oneof_file(part_member(), choice_member()),
+        &all_surfaces(),
+    );
+    assert!(
+        content.contains("Part(::buffa::LazyMessageFieldView<"),
+        "fixture sanity: the lazy view has its own enum: {content}"
+    );
+    assert!(!content.contains("deprecated)]"), "{content}");
+    assert!(!content.contains("#[deprecated"), "{content}");
+}
+
+#[test]
+fn lazy_module_without_a_oneof_enum_is_unguarded() {
+    // `choice` has no message variant, so the lazy view uses the eager view's
+    // enum, and the lazy module of `Widget` holds only the view of `Inner`.
+    let mut file = oneof_file(deprecated(choice_member()));
+    file.message_type[0].nested_type.push(DescriptorProto {
+        name: Some("Inner".to_string()),
+        ..Default::default()
+    });
+    let content = generate_squashed(file, &all_surfaces());
+    assert!(content.contains("pubstructInnerLazyView<"), "{content}");
+    assert_eq!(
+        content.matches(GUARDED_ONEOF_MODULE).count(),
+        2,
+        "{content}"
+    );
+}
+
+#[test]
+fn oneof_markers_can_be_turned_off() {
+    let file = part_oneof_file(deprecated(part_member()), deprecated(choice_member()));
+    for (codec_strategy, table) in [
+        (crate::CodecStrategy::Unrolled, false),
+        (crate::CodecStrategy::Table, true),
+    ] {
+        let config = CodeGenConfig {
+            deprecated_markers: false,
+            codec_strategy,
+            ..all_surfaces()
+        };
+        let content = generate_squashed(file.clone(), &config);
+        assert!(!content.contains("#[deprecated"), "{content}");
+        assert!(!content.contains("#[allow(deprecated)]"), "{content}");
+
+        // The caller's own attribute still marks and guards its variant.
+        let config = CodeGenConfig {
+            field_attributes: vec![(
+                ".deprecate.test.Widget.choice.legacy_choice".to_string(),
+                "#[deprecated(note = \"hand\")]".to_string(),
+            )],
+            ..config
+        };
+        let content = generate_squashed(file.clone(), &config);
+        assert!(
+            content.contains(r#"#[deprecated(note="hand")]LegacyChoice(::buffa"#),
+            "{content}"
+        );
+        assert_eq!(
+            content.matches("#[deprecated]LegacyChoice(&'astr)").count(),
+            2,
+            "{content}"
+        );
+        assert_eq!(
+            content.matches("#[deprecated").count(),
+            3,
+            "`part` has only the option, so it stays unmarked: {content}"
+        );
+        for impl_head in IMPLS_THAT_MATCH_ON_VARIANTS {
+            // The table codec's `Message` impl names no variant; its
+            // `OneofEnum` impl does.
+            if table && impl_head == "impl::buffa::MessageforWidget" {
+                continue;
+            }
+            assert!(
+                content.contains(&format!("#[allow(deprecated)]{impl_head}")),
+                "`{impl_head}` names the deprecated variant, so it must be guarded: {content}"
+            );
+        }
+        assert_eq!(
+            content.contains("#[allow(deprecated)]impl::buffa::table::OneofEnumfor"),
+            table,
+            "{content}"
+        );
+        assert_eq!(
+            content.matches(GUARDED_ONEOF_MODULE).count(),
+            3,
+            "{content}"
+        );
+    }
 }
 
 #[test]

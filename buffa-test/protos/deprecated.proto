@@ -5,9 +5,9 @@ package deprecated;
 // Exercises `[deprecated = true]`. Generated declarations carry
 // `#[deprecated]`: enum values, fields on the owned struct (as prost-build
 // emits it), on the view structs and on the `OwnedView` accessors, and oneof
-// variants on the owned and the view enum. The items that must visit every
-// field or variant carry `#[allow(deprecated)]`, so this module
-// compiles warning-free — which is what `cargo clippy --workspace --all-targets
+// variants on the owned enum and those of the views. The items that must visit
+// every field or variant carry `#[allow(deprecated)]`, so this module compiles
+// warning-free — which is what `cargo clippy --workspace --all-targets
 // -- -D warnings` checks when it builds `buffa-test`.
 message LegacyProfile {
   string display_name = 1 [deprecated = true];
@@ -60,8 +60,8 @@ message HandMarkedGroup {
 
 // Only oneof members are deprecated here, so they alone have to put the guards
 // on the message's impls and on the modules of the oneof enums. A message-typed
-// member adds a `From` impl, and a redacted one swaps the enums' `Debug` derive
-// for an impl.
+// member adds a `From` impl and gives the lazy view an enum of its own, and a
+// redacted one swaps the enums' `Debug` derive for an impl.
 message LegacyContact {
   oneof method {
     string fax = 1 [deprecated = true];

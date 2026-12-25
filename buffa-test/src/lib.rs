@@ -24,6 +24,16 @@ pub mod deprecated {
     buffa::include_proto!("deprecated");
 }
 
+/// The same file with `deprecated_markers(false)`: only what `build.rs` marks
+/// by hand is `#[deprecated]`.
+#[allow(clippy::derivable_impls, clippy::match_single_binding)]
+pub mod deprecated_unmarked {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/deprecated_unmarked/deprecated.mod.rs"
+    ));
+}
+
 /// `[default = DEPRECATED_VALUE]` in proto2: no field is deprecated, yet the
 /// generated default, `clear` and extension getter name a deprecated variant.
 #[allow(clippy::derivable_impls, clippy::match_single_binding)]
