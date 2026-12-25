@@ -61,9 +61,10 @@ pub struct DynamicMessage {
     /// Whether `unknown` has a record that [`undecoded_field`] finds a field
     /// for.
     undecoded: bool,
-    /// Whether a later record replaced an undecoded one, or a message that has
-    /// one.
-    replaced_undecoded: bool,
+    /// Whether something else didn't decode: a record that a later one
+    /// replaced, also in a message, or one with no field, such as an unknown
+    /// group that is nested too deep. Nothing resets this.
+    other_undecoded: bool,
     /// Whether this message or one in it had an undecoded record when it was
     /// decoded. Only a decode reads this, so nothing resets it.
     had_undecoded: bool,
@@ -173,7 +174,7 @@ impl DynamicMessage {
             unknown: UnknownFields::new(),
             unsorted_maps: false,
             undecoded: false,
-            replaced_undecoded: false,
+            other_undecoded: false,
             had_undecoded: false,
         }
     }
@@ -422,7 +423,7 @@ impl DynamicMessage {
                 Value::Map(m) if LENIENT => {
                     let before = undecoded_entries(m);
                     m.normalize();
-                    self.replaced_undecoded |= undecoded_entries(m) < before;
+                    self.other_undecoded |= undecoded_entries(m) < before;
                 }
                 Value::Map(m) => m.normalize(),
                 Value::Message(m) => m.sort_maps::<LENIENT>(),
@@ -498,16 +499,18 @@ impl DynamicMessage {
     /// it replaces what the same field, or another member of its oneof, had
     /// before. Only a message stays, because its records add up.
     fn keep_record(&mut self, record: UnknownField) {
+        self.had_undecoded = true;
         if let Some(field) = undecoded_field(&self.pool, self.msg_idx, &record) {
             let (kind, oneof_index) = (field.kind, field.oneof_index);
             self.undecoded = true;
-            self.had_undecoded = true;
             if matches!(kind, FieldKind::Singular(SingularKind::Scalar(_))) {
                 self.fields.remove(&record.number);
             }
             if let Some(oi) = oneof_index {
                 self.clear_other_oneof_members(oi, record.number);
             }
+        } else {
+            self.other_undecoded = true;
         }
         self.unknown.push(record);
     }
@@ -530,7 +533,7 @@ impl DynamicMessage {
                     .oneof_index
                     .is_some_and(|oi| other_oneof_member(&fields, md, oi, number).is_some())
         });
-        self.replaced_undecoded |= self.unknown.len() < before;
+        self.other_undecoded |= self.unknown.len() < before;
         self.fields = fields;
     }
 
@@ -642,10 +645,10 @@ impl DynamicMessage {
     /// [`clear_other_oneof_members`](Self::clear_other_oneof_members) for a
     /// decode. With `LENIENT`, note a member that had an undecoded field.
     fn replace_other_oneof_members<const LENIENT: bool>(&mut self, oi: u16, keep_number: u32) {
-        if LENIENT && !self.replaced_undecoded {
+        if LENIENT && !self.other_undecoded {
             let md = self.pool.message(self.msg_idx);
             let other = other_oneof_member(&self.fields, md, oi, keep_number);
-            self.replaced_undecoded = other
+            self.other_undecoded = other
                 .and_then(|n| as_message(self.fields.get(&n)?))
                 .is_some_and(|m| m.had_undecoded);
         }
@@ -1781,14 +1784,16 @@ impl DynamicMessage {
     /// It stays `true` after such a replacement. Otherwise, setting or clearing
     /// the field drops what was kept of it.
     ///
-    /// This is not about a field that the descriptor doesn't have, or about the
-    /// payload of a `google.protobuf.Any`. The call visits every message in the
+    /// An unknown group that is nested over 100 deep counts too, because an
+    /// extension that holds one can't be read. This is not about any other field
+    /// that the descriptor doesn't have, or about the payload of a
+    /// `google.protobuf.Any`. The call visits every message in the
     /// snapshot.
     #[must_use]
     pub fn has_undecoded_fields(&self) -> bool {
         let mut pending = alloc::vec![self];
         while let Some(message) = pending.pop() {
-            if message.undecoded || message.replaced_undecoded {
+            if message.undecoded || message.other_undecoded {
                 return true;
             }
             for (_, value) in message.fields.iter() {
@@ -2513,6 +2518,7 @@ fn rehome_message(
     if full_name != expected.full_name() {
         return Err(mismatch(&format!("message {full_name}")));
     }
+    let undecoded = msg.has_undecoded_fields();
     // Fallible, not `encode_to_vec`: a message over the 2 GiB protobuf limit
     // would panic there, and an oversized value handed to `set` gets the same
     // rejection as any other value this pool cannot hold. Depth is not checked
@@ -2527,7 +2533,7 @@ fn rehome_message(
     // A received message can hold bytes that don't decode, also for an extension
     // that only this pool has. They stay as unknown fields here too. The memory
     // limits of `decode` still hold.
-    DynamicMessage::decode(Arc::clone(pool), midx, &bytes)
+    let mut adopted = DynamicMessage::decode(Arc::clone(pool), midx, &bytes)
         .or_else(|err| {
             if is_memory_limit(&err) {
                 return Err(err);
@@ -2538,7 +2544,10 @@ fn rehome_message(
             mismatch(&format!(
                 "message {full_name} this pool cannot decode ({err})"
             ))
-        })
+        })?;
+    // The bytes don't show a record that a later one replaced.
+    adopted.other_undecoded |= undecoded;
+    Ok(adopted)
 }
 
 fn validate_value_shape(

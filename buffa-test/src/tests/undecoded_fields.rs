@@ -158,11 +158,16 @@ fn deep_unknown_group_does_not_hide_the_message_around_it() {
     let inner = [record(2, b"a"), groups(101)].concat();
     // `child`, `children`, and `part`, which is a group itself.
     let part = [&[0x4B][..], &inner, &[0x4C]].concat();
-    for wire in [record(3, &inner), record(4, &inner), part] {
+    for wire in [
+        record(3, &inner),
+        record(4, &inner),
+        record(100, &inner),
+        part,
+    ] {
         for snapshot in snapshots(&wire) {
             assert!(snapshot.unknown_fields().is_empty());
-            // An unknown field, as in the typed message.
-            assert!(!snapshot.has_undecoded_fields());
+            // Generated code can't read an extension with such a group.
+            assert!(snapshot.has_undecoded_fields());
             assert_eq!(snapshot.encode_to_vec(), wire);
         }
     }
@@ -260,7 +265,6 @@ fn set_adopts_a_message_with_an_undecoded_field_from_another_pool() {
     let wire = [RAW, &groups(101)].concat();
     let [inner, _] = snapshots(&wire);
     let deep = snapshots(&wire[RAW.len()..])[0].clone();
-    assert!(!deep.has_undecoded_fields());
     let pool = Arc::new(DescriptorPool::decode(DESCRIPTORS).unwrap());
     let mut outer = DynamicMessage::new_by_name(Arc::clone(&pool), Name::FULL_NAME).unwrap();
     let descriptor = pool.message_by_name(Name::FULL_NAME).unwrap();
@@ -288,6 +292,19 @@ fn set_adopts_a_message_with_an_undecoded_field_from_another_pool() {
     assert_eq!(sent.child.raw, expected);
     assert_eq!(sent.children[0].raw, expected);
     assert_eq!(sent.by_key["key"].raw, expected);
+}
+
+#[test]
+fn set_keeps_reporting_a_replaced_record_from_another_pool() {
+    let replaced = record(100, &[record(7, &[0xFF]), record(8, b"ok")].concat());
+    let pool = Arc::new(DescriptorPool::decode(DESCRIPTORS).unwrap());
+    let descriptor = pool.message_by_name(Name::FULL_NAME).unwrap();
+    for inner in snapshots(&replaced) {
+        let mut outer = DynamicMessage::new_by_name(Arc::clone(&pool), Name::FULL_NAME).unwrap();
+        let child = descriptor.field_by_name("child").unwrap();
+        outer.set(child, Value::Message(inner));
+        assert!(outer.has_undecoded_fields());
+    }
 }
 
 #[test]
