@@ -292,7 +292,7 @@ pub enum PoolError {
     /// As in protoc, this rule and the other rules that say "edition 2023 or
     /// later" skip a file with syntax `editions` and an earlier edition.
     LegacyRequiredFileDefault { file: String },
-    /// An editions file declares an edition outside the supported 998..=1001 range.
+    /// An editions file declares an edition outside the supported 998..=1002 range.
     /// Includes future edition numbers stored as unknown enum values.
     UnsupportedEdition { file: String, edition: i32 },
     /// A file's `public_dependency` names an index outside its `dependency`
@@ -783,9 +783,7 @@ impl core::fmt::Display for PoolError {
             Self::UnsupportedEdition { file, edition } => {
                 write!(
                     f,
-                    "file {file} has unsupported edition {edition} (supported: {}..={})",
-                    Edition::EDITION_PROTO2 as i32,
-                    Edition::EDITION_2024 as i32
+                    "file {file} has unsupported edition {edition} (supported: {EDITIONS:?})"
                 )
             }
             Self::InvalidPublicDependencyIndex {
@@ -1233,6 +1231,10 @@ impl std::error::Error for PoolError {
         }
     }
 }
+
+/// The editions that link. The last is edition 2026, which [`Edition`] doesn't
+/// define yet. Its runtime features have the same defaults as edition 2023's.
+const EDITIONS: core::ops::RangeInclusive<i32> = Edition::EDITION_PROTO2 as i32..=1002;
 
 /// Return the edition number, including unknown enum values from the wire.
 ///
@@ -1733,9 +1735,7 @@ impl DescriptorPool {
                                 file: file.name.clone().unwrap_or_default(),
                             });
                         };
-                        if !(Edition::EDITION_PROTO2 as i32..=Edition::EDITION_2024 as i32)
-                            .contains(&edition)
-                        {
+                        if !EDITIONS.contains(&edition) {
                             return Err(PoolError::UnsupportedEdition {
                                 file: file.name.clone().unwrap_or_default(),
                                 edition,

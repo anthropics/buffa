@@ -21,9 +21,7 @@ on:
         type: string
 
 permissions:
-  contents: write      # create releases and upload assets
-  id-token: write      # Sigstore OIDC (cosign + GitHub attestations)
-  attestations: write  # GitHub native attestation API
+  contents: read
 
 env:
   # Both binaries share the protoc-gen-buffa- prefix, so every glob
@@ -67,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
       # Must name the same toolchain version as rust-toolchain.toml: that
       # file overrides the action-installed default when cargo runs, so a
@@ -97,6 +95,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
+          rm -rf dist target  # so that only files built here are released
           for bin in $BINARIES; do
             cargo build --release --target "$TARGET" --bin "$bin"
           done
@@ -122,10 +121,12 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write      # create releases and upload assets
+      id-token: write      # Sigstore OIDC (cosign + GitHub attestations)
+      attestations: write  # GitHub native attestation API
 
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
-
       - name: Download all artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0 (sha-pinned)
         with:
