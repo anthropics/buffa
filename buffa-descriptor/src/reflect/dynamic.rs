@@ -1634,6 +1634,8 @@ impl DynamicMessage {
         let idx = self
             .pool
             .message_index(type_name)
+            // The pool also takes ".pkg.Type", which a type URL can't hold.
+            .filter(|_| !type_name.starts_with('.'))
             .ok_or_else(|| AnyError::UnknownType {
                 type_url: type_url.to_owned(),
             })?;
