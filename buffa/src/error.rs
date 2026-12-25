@@ -81,6 +81,11 @@ pub enum DecodeError {
     #[error("unknown field limit exceeded")]
     UnknownFieldLimitExceeded,
 
+    /// An unknown wire occurrence was explicitly forbidden by
+    /// [`DecodeOptions::reject_unknown_fields`](crate::DecodeOptions::reject_unknown_fields).
+    #[error("unknown field rejected")]
+    UnknownFieldRejected,
+
     /// A decode would materialize more memory in the elements of
     /// length-delimited containers — repeated message, string and bytes fields,
     /// and map entries — and in singular messages stored behind a pointer than

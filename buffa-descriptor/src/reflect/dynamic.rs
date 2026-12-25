@@ -25,8 +25,8 @@ use crate::{
 use buffa::bytes::{Buf, Bytes};
 use buffa::editions::EnumType;
 use buffa::encoding::{
-    check_wire_type, decode_unknown_field, decode_varint, encode_varint, skip_field_depth, Tag,
-    WireType,
+    check_wire_type, decode_unknown_field, decode_varint, encode_varint, skip_field_depth,
+    skip_unknown_field, Tag, WireType,
 };
 use buffa::types::{
     decode_bool, decode_double, decode_fixed32, decode_fixed64, decode_float, decode_int32,
@@ -365,13 +365,8 @@ impl DynamicMessage {
         if bytes.len() > options.max_message_size() {
             return Err(DecodeError::MessageTooLarge);
         }
-        let limit = core::cell::Cell::new(options.unknown_field_limit());
-        let elem_budget = core::cell::Cell::new(options.element_memory_limit());
         let mut buf = bytes;
-        let result = self.merge_buf::<false>(
-            &mut buf,
-            DecodeContext::new(options.recursion_limit(), &limit).with_element_memory(&elem_budget),
-        );
+        let result = options.with_context(|ctx| self.merge_buf::<false>(&mut buf, ctx));
         // On the error path too, or a partially decoded message escapes with
         // maps whose binary-search lookups silently miss.
         self.sort_maps::<false>();
@@ -892,7 +887,7 @@ impl DynamicMessage {
                         }
                     }
                 }
-                _ => skip_field_depth(entry_tag, &mut entry, ctx.depth())?,
+                _ => skip_unknown_field(entry_tag, &mut entry, ctx)?,
             }
         }
         let k = key.unwrap_or_else(|| default_map_key(key_ty));
@@ -953,11 +948,15 @@ impl DynamicMessage {
                         value = Some(Value::EnumNumber(raw));
                         value_unknown = false;
                     } else {
+                        // Check every unknown occurrence, as the owned map
+                        // codec does: a later known value can still replace
+                        // this one, which must not hide it from rejection.
+                        ctx.check_unknown_field()?;
                         value = None;
                         value_unknown = true;
                     }
                 }
-                _ => skip_field_depth(entry_tag, &mut entry_buf, ctx.depth())?,
+                _ => skip_unknown_field(entry_tag, &mut entry_buf, ctx)?,
             }
         }
         if value_unknown {
@@ -1389,12 +1388,10 @@ impl DynamicMessage {
         bytes: &[u8],
         options: &buffa::DecodeOptions,
     ) -> Result<Self, DecodeError> {
-        let limit = core::cell::Cell::new(options.unknown_field_limit());
-        let elem_budget = core::cell::Cell::new(options.element_memory_limit());
-        let ctx =
-            DecodeContext::new(options.recursion_limit(), &limit).with_element_memory(&elem_budget);
         let mut message = Self::new(Arc::clone(pool), msg_idx);
-        message.merge_buf::<true>(&mut Bytes::copy_from_slice(bytes), ctx)?;
+        options.with_context(|ctx| {
+            message.merge_buf::<true>(&mut Bytes::copy_from_slice(bytes), ctx)
+        })?;
         message.sort_maps::<true>();
         Ok(message)
     }

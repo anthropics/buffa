@@ -774,8 +774,36 @@ fn the_unknown_field_limit_counts_preserved_entries() {
         limited.decode_from_slice::<Reference>(&wire).map(|r| r.0),
         Err(DecodeError::UnknownFieldLimitExceeded)
     );
-    // Dropped entries do not count.
     assert!(limited.decode_from_slice::<Lossy>(&wire).is_ok());
+    let zero = DecodeOptions::new().with_unknown_field_limit(0);
+    assert!(zero.decode_from_slice::<Lossy>(&wire).is_ok());
+    assert_eq!(
+        zero.decode_from_slice::<Maps>(&wire),
+        Err(DecodeError::UnknownFieldLimitExceeded)
+    );
+    assert_eq!(
+        DecodeOptions::new()
+            .reject_unknown_fields()
+            .decode_from_slice::<Lossy>(&wire),
+        Err(DecodeError::UnknownFieldRejected)
+    );
+}
+
+#[test]
+fn overwritten_unknown_map_enums_cannot_bypass_rejection() {
+    for values in [&[7, 0][..], &[7, 8][..]] {
+        let body: Vec<u8> = values.iter().flat_map(|value| vf(2, *value)).collect();
+        let wire = ld(3, &body);
+        let options = DecodeOptions::new().reject_unknown_fields();
+        assert_eq!(
+            options.decode_from_slice::<Maps>(&wire),
+            Err(DecodeError::UnknownFieldRejected)
+        );
+        assert_eq!(
+            options.decode_from_slice::<Lossy>(&wire),
+            Err(DecodeError::UnknownFieldRejected)
+        );
+    }
 }
 
 #[test]

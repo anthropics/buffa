@@ -32,8 +32,7 @@ use crate::CodeGenError;
 /// `view.__buffa_unknown_fields`. Requires `before_tag` and `cur` in scope
 /// (the decode loop captures `before_tag` before reading the tag).
 ///
-/// Returns empty tokens when `preserve_unknown_fields` is false. In that case
-/// `closed_enum_decode_with_unknown` collapses to `closed_enum_decode`.
+/// When preservation is disabled, enforce explicit rejection before discarding.
 fn closed_enum_view_unknown_route(preserve_unknown_fields: bool) -> TokenStream {
     if preserve_unknown_fields {
         quote! {
@@ -41,7 +40,7 @@ fn closed_enum_view_unknown_route(preserve_unknown_fields: bool) -> TokenStream 
             view.__buffa_unknown_fields.push_record(before_tag, __span_len, ctx)?;
         }
     } else {
-        quote! {}
+        quote! { ctx.check_unknown_field()?; }
     }
 }
 
@@ -56,7 +55,7 @@ fn closed_enum_view_unknown_varint_route(
             view.__buffa_unknown_fields.push_varint(#field_number, __raw as u64, ctx)?;
         }
     } else {
-        quote! {}
+        quote! { ctx.check_unknown_field()?; }
     }
 }
 
@@ -300,11 +299,12 @@ pub(crate) fn generate_view_with_nesting(
     };
     let unknown_field_handling = if preserve_unknown_fields {
         quote! {
+            ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
             let span_len = before_tag.len() - cur.len();
             view.__buffa_unknown_fields.push_record(before_tag, span_len, ctx)?;
         }
     } else {
-        quote! {}
+        quote! { ::buffa::encoding::skip_unknown_field(tag, &mut cur, ctx)?; }
     };
 
     // Eager views: `message_fields_anchor_lifetime` is false, because a message
@@ -469,7 +469,6 @@ pub(crate) fn generate_view_with_nesting(
                     #(#oneof_arms)*
                     #wire_type_mismatch_arms
                     _ => {
-                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         #unknown_field_handling
                     }
                 }
@@ -1852,7 +1851,7 @@ pub(crate) fn map_decode_arm(
     let closed_enum_hooks = val_is_closed_enum.then(|| {
         (
             quote! { __entry_unknown = false; },
-            quote! { __entry_unknown = true; },
+            quote! { ctx.check_unknown_field()?; __entry_unknown = true; },
         )
     });
     let decode_key = map_view_entry_decode(scope, key_fd, &format_ident!("key"), None)?;
@@ -1892,7 +1891,7 @@ pub(crate) fn map_decode_arm(
                 match entry_tag.field_number() {
                     1 => { #decode_key }
                     2 => { #decode_val }
-                    _ => { ::buffa::encoding::skip_field_depth(entry_tag, &mut entry_cur, ctx.depth())?; }
+                    _ => { ::buffa::encoding::skip_unknown_field(entry_tag, &mut entry_cur, ctx)?; }
                 }
             }
             #entry_finish
