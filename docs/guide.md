@@ -535,11 +535,12 @@ gh release download v0.7.0 --repo anthropics/buffa \
 gh attestation verify protoc-gen-buffa-v0.7.0-linux-x86_64 --repo anthropics/buffa
 gh attestation verify protoc-gen-buffa-packaging-v0.7.0-linux-x86_64 --repo anthropics/buffa
 
-# Or with cosign (standalone, no gh required) — shown for one binary
+# Or with cosign (standalone, no gh required) — shown for one binary.
+# If the release was rebuilt by hand, the identity ends in @refs/heads/main.
 cosign verify-blob \
     --signature protoc-gen-buffa-v0.7.0-linux-x86_64.sig \
     --certificate protoc-gen-buffa-v0.7.0-linux-x86_64.pem \
-    --certificate-identity-regexp "github.com/anthropics/buffa" \
+    --certificate-identity https://github.com/anthropics/buffa/.github/workflows/release.yml@refs/tags/v0.7.0 \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     protoc-gen-buffa-v0.7.0-linux-x86_64
 

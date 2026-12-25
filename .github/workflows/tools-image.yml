@@ -133,7 +133,7 @@ jobs:
       #
       # Verify with:
       #   cosign verify ghcr.io/<owner>/buffa/tools:v33.5 \
-      #     --certificate-identity-regexp "github.com/<owner>/buffa/.github/workflows/tools-image.yml@" \
+      #     --certificate-identity-regexp "^https://github.com/<owner>/buffa/.github/workflows/tools-image.yml@" \
       #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
       - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1 (sha-pinned)
       - name: Sign image
