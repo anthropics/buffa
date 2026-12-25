@@ -82,6 +82,16 @@ jobs:
       - name: Tests (buffa-test, arbitrary)
         run: cargo test -p buffa-test --features arbitrary --lib --tests
 
+      # Any crate in a user's build can turn this serde_json feature on, and it
+      # changes how numbers reach buffa's visitors. A separate step because
+      # features unify: with it on, the workspace tests above would not cover
+      # a build without it. (#482) Local equivalent:
+      # `task test-arbitrary-precision`.
+      - name: Tests (serde_json arbitrary_precision)
+        run: >-
+          cargo test -p buffa -p buffa-types -p buffa-descriptor --lib --tests
+          --features buffa/json,buffa-types/json,buffa-descriptor/json,buffa-descriptor/reflect,serde_json/arbitrary_precision
+
       # Rustdoc warnings are errors, in generated docs too: buffa-test's
       # build include!s codegen output (views, lazy views, json, reflect), so
       # documenting the workspace lints emitted doc comments as well as
