@@ -762,7 +762,7 @@ fn editions_file_with_an_undefined_edition_number_is_rejected() {
             ));
             assert_eq!(
                 err.to_string(),
-                "file future-edition.proto has unsupported edition 5000 (supported: 998..=1001)"
+                "file future-edition.proto has unsupported edition 5000 (supported: 998..=1002)"
             );
         },
     );
@@ -773,6 +773,38 @@ fn editions_file_with_an_undefined_edition_number_is_rejected() {
             ..
         })
     ));
+}
+
+#[test]
+fn edition_2026_file_links_with_the_2023_defaults() {
+    use buffa_descriptor::generated::descriptor::field_descriptor_proto::Type;
+    use buffa_descriptor::generated::descriptor::{
+        DescriptorProto, FileDescriptorProto, FileDescriptorSet,
+    };
+
+    const EDITION_2026: u64 = 1002;
+    let mut file = FileDescriptorProto {
+        name: Some("item.proto".into()),
+        syntax: Some("editions".into()),
+        message_type: vec![DescriptorProto {
+            name: Some("Item".into()),
+            field: vec![scalar_field("value", 1, Type::TYPE_INT32)],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    file.__buffa_unknown_fields.push(buffa::UnknownField {
+        number: 14,
+        data: buffa::UnknownFieldData::Varint(EDITION_2026),
+    });
+
+    let pool = DescriptorPool::new(FileDescriptorSet {
+        file: vec![file],
+        ..Default::default()
+    })
+    .unwrap();
+    let field = pool.message_by_name("Item").unwrap().field(1).unwrap();
+    assert_eq!(field.presence(), FieldPresence::Explicit);
 }
 
 #[test]
