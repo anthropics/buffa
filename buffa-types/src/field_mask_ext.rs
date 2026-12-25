@@ -880,6 +880,15 @@ mod tests {
         }
 
         #[test]
+        fn map_key_with_uppercase_is_rejected() {
+            // Read as snake_case, each would name another key.
+            for key in ["us-East1", "Content-Type", "X-id", "3fA9"] {
+                let json = format!(r#""labels.{key}""#);
+                assert!(serde_json::from_str::<FieldMask>(&json).is_err(), "{key}");
+            }
+        }
+
+        #[test]
         fn wildcard_roundtrip() {
             let mask = FieldMask::from_paths(["*"]);
             let json = serde_json::to_string(&mask).unwrap();

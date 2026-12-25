@@ -335,7 +335,10 @@ pub fn camel_to_snake(path: &str) -> String {
 ///
 /// A component after the first can be the key of a map entry, so it may also
 /// have `-` and start with a digit, as in `labels.us-east1`. C++ and
-/// protobuf-go reject `-` there too, but Python accepts it.
+/// protobuf-go reject `-` there too, but Python accepts it. Such a key can't
+/// have an underscore where [`camel_to_snake`] puts one for an uppercase
+/// letter that no field name has: `us-East1`, `X-id` and `3fA9` would otherwise
+/// be read as the keys `us-_east1`, `_x-id` and `3f_a9`.
 ///
 /// The exact path `*` is accepted as a deliberate divergence from both
 /// references, which reject it: AIP-161 uses it as the full-mask wildcard
@@ -354,6 +357,12 @@ pub fn field_mask_path_round_trips(path: &str) -> bool {
             return false;
         };
         let map_key = depth > 0;
+        if first.is_ascii_digit() && bytes.contains(&b'_')
+            || bytes.contains(&b'-')
+                && (*first == b'_' || bytes.windows(2).any(|pair| pair == b"-_"))
+        {
+            return false;
+        }
         (map_key || first.is_ascii_lowercase() || *first == b'_')
             && bytes.iter().enumerate().all(|(i, b)| {
                 b.is_ascii_lowercase()
@@ -643,7 +652,7 @@ mod tests {
             "user.profile.display_name",
             "_user._profile._display_name",
             "foo1.bar2.baz3_qux4",
-            "labels.us-east1.0b_c",
+            "labels.us-east1.0b.my_app-1",
         ] {
             assert!(field_mask_path_round_trips(path), "path: {path:?}");
             assert_eq!(camel_to_snake(&snake_to_camel(path)), path);
@@ -657,7 +666,7 @@ mod tests {
         }
         for path in [
             "_", "__a", "_0", "a_", "a__b", "a_0", "a_.b", "a._", "0a", "a-b.c", "a.*", "*.a",
-            "a\0b", "a\nb", "café", "日本", "a.É", "a_é", "a_😀",
+            "a.b-_c", "a._b-c", "a.0b_c", "a\0b", "a\nb", "café", "日本", "a.É", "a_é", "a_😀",
         ] {
             assert!(!field_mask_path_round_trips(path), "path: {path:?}");
         }
@@ -672,7 +681,13 @@ mod tests {
             let (first, rest) = path.split_once('.').unwrap_or((path, "a"));
             let identifiers = first.starts_with(['_', 'a', 'z'])
                 && !first.contains('-')
-                && rest.split('.').all(|component| !component.is_empty())
+                && rest.split('.').all(|component| {
+                    !component.is_empty()
+                        && !(component.contains('-')
+                            && (component.starts_with('_') || component.contains("-_")))
+                        && !(component.starts_with(|c: char| c.is_ascii_digit())
+                            && component.contains('_'))
+                })
                 && path
                     .chars()
                     .all(|ch| matches!(ch, 'a'..='z' | '0'..='9' | '_' | '-' | '.'));

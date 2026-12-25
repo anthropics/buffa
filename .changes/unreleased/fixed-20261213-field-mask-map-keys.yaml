@@ -1,4 +1,4 @@
 kind: Fixed
 body: |-
-    **`FieldMask` paths with map keys such as `labels.us-east1` can be read and written as JSON again** (#890). 0.9.2 rejected them.
+    **`FieldMask` paths with map keys such as `labels.us-east1` can be read and written as JSON again** (#890). 0.9.2 rejected them. A key with an uppercase letter next to the hyphen, or after a leading digit, is still an error in JSON (`labels.us-East1`), because JSON can't tell it from another key.
 time: 2026-12-13T22:10:00.000000000+00:00
