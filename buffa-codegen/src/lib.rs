@@ -4554,7 +4554,7 @@ fn check_field_numbers(
 /// Generated code uses the names as identifiers, module names and type paths.
 /// An absent name is reported where it is used.
 fn validate_names(file: &FileDescriptorProto) -> Result<(), CodeGenError> {
-    use crate::generated::descriptor::field_descriptor_proto::Type;
+    use crate::generated::descriptor::field_descriptor_proto::{Label, Type};
 
     // For a message or enum, `required_type_name` reports an empty name. An
     // empty default value means that there is none.
@@ -4567,6 +4567,15 @@ fn validate_names(file: &FileDescriptorProto) -> Result<(), CodeGenError> {
     }
     fn is_type_reference(name: &str) -> bool {
         is_package(name.strip_prefix('.').unwrap_or(name))
+    }
+    // protoc names the entry of the map field `_1password` `1passwordEntry`.
+    // Generated code has no item for it, so it needn't be an identifier.
+    fn is_map_entry(name: &str) -> bool {
+        is_proto_identifier(&format!("_{name}"))
+    }
+    fn is_map_entry_reference(name: &str) -> bool {
+        name.rsplit_once('.')
+            .is_some_and(|(parent, entry)| is_type_reference(parent) && is_map_entry(entry))
     }
     let check = |element, name: &Option<String>, valid: fn(&str) -> bool| match name {
         Some(name) if !valid(name) => Err(CodeGenError::InvalidName {
@@ -4581,17 +4590,33 @@ fn validate_names(file: &FileDescriptorProto) -> Result<(), CodeGenError> {
     check("file", &file.name, |name| !name.contains(['\n', '\r']))?;
     check("package", &file.package, is_package)?;
 
-    let mut messages: Vec<_> = file.message_type.iter().collect();
+    let mut messages: Vec<_> = file.message_type.iter().map(|m| (m, false)).collect();
     let mut enums: Vec<_> = file.enum_type.iter().collect();
     let mut fields: Vec<_> = file.extension.iter().collect();
-    while let Some(message) = messages.pop() {
-        check("message", &message.name, is_empty_or_ident)?;
+    while let Some((message, nested)) = messages.pop() {
+        let valid = if nested && message.options.map_entry == Some(true) {
+            is_map_entry
+        } else {
+            is_empty_or_ident
+        };
+        check("message", &message.name, valid)?;
         for oneof in &message.oneof_decl {
             check("oneof", &oneof.name, is_proto_identifier)?;
         }
-        messages.extend(&message.nested_type);
+        messages.extend(message.nested_type.iter().map(|m| (m, true)));
         enums.extend(&message.enum_type);
-        fields.extend(message.field.iter().chain(&message.extension));
+        fields.extend(&message.extension);
+        for field in &message.field {
+            if field.label == Some(Label::LABEL_REPEATED)
+                && matches!(field.r#type, None | Some(Type::TYPE_MESSAGE))
+                && message::find_map_entry(message, field).is_some()
+            {
+                check("field", &field.name, is_proto_identifier)?;
+                check("type reference", &field.type_name, is_map_entry_reference)?;
+            } else {
+                fields.push(field);
+            }
+        }
     }
     for enum_type in enums {
         check("enum", &enum_type.name, is_empty_or_ident)?;
