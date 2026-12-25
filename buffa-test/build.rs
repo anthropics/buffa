@@ -529,6 +529,20 @@ fn main() {
         .compile()
         .expect("buffa_build failed for map_type.proto");
 
+    // map_omit_defaults: entries encoded as prost writes them, by the owned,
+    // view and lazy view encoders; BTreeMap so the tests can pin the bytes.
+    buffa_build::Config::new()
+        .files(&[
+            "protos/map_omit_defaults.proto",
+            "protos/map_omit_defaults_proto2.proto",
+        ])
+        .includes(&["protos/"])
+        .map_type(buffa_build::MapRepr::BTreeMap)
+        .map_entries_omit_defaults(true)
+        .lazy_views(true)
+        .compile()
+        .expect("buffa_build failed for map_omit_defaults.proto");
+
     // map_type_custom: a crate-LOCAL `CustomMap<K, V>` newtype (a `MapStorage`
     // impl wrapping BTreeMap) used for every `map` field, via the
     // `map_type_custom` knob. Exercises the `MapRepr::Custom` codegen path and
@@ -865,6 +879,22 @@ fn main() {
         .compile()
         .expect("buffa_build failed for view_json protos");
 
+    // google.protobuf.NullValue outside a oneof, in proto3, edition 2023 and
+    // proto2 field shapes. Views on so the view Serialize impls are covered;
+    // strict_utf8_mapping turns the editions file's NONE key into a bytes key.
+    buffa_build::Config::new()
+        .files(&[
+            "protos/null_value_json.proto",
+            "protos/null_value_json_editions.proto",
+            "protos/null_value_json_proto2.proto",
+        ])
+        .includes(&["protos/"])
+        .generate_views(true)
+        .generate_json(true)
+        .strict_utf8_mapping(true)
+        .compile()
+        .expect("buffa_build failed for null_value_json protos");
+
     // Proto2 + JSON — closed-enum JSON helpers (map_closed_enum,
     // repeated_closed_enum, closed_enum). Proto2 enums are always closed.
     buffa_build::Config::new()
@@ -1008,9 +1038,9 @@ fn main() {
     // text, JSON, lazy views and vtable reflection are on so every guarded
     // surface is compiled. The proof is that this crate compiles clean under
     // `-D warnings`. `generate_arbitrary` adds the `Arbitrary` impls, which
-    // only a build with the `arbitrary` feature compiles. One field takes its
-    // `#[deprecated]` from `field_attribute`, which marks and guards the same
-    // items as the option. `HandMarkedGroup.body` takes one from
+    // only a build with the `arbitrary` feature compiles. One field and one
+    // oneof variant take their `#[deprecated]` from `field_attribute`, which
+    // marks and guards the same items as the option. `HandMarkedGroup.body` takes one from
     // `oneof_struct_field_attribute`, which guards the impls that visit the
     // oneof's struct field.
     let mut deprecated = buffa_build::Config::new()
@@ -1018,6 +1048,10 @@ fn main() {
         .includes(&["protos/"])
         .field_attribute(
             ".deprecated.LegacyProfile.hand_marked",
+            "#[deprecated(note = \"marked in build.rs\")]",
+        )
+        .field_attribute(
+            ".deprecated.LegacyContact.method.pager",
             "#[deprecated(note = \"marked in build.rs\")]",
         )
         .oneof_struct_field_attribute(
@@ -1031,14 +1065,34 @@ fn main() {
         .generate_reflection(true)
         .generate_arbitrary(true);
     // `Audit` takes the table codec, where the field offsets are taken inside
-    // a `static` rather than an impl.
+    // a `static` rather than an impl. `TableContact` takes it for its oneof.
     if table_codec {
-        deprecated =
-            deprecated.codec_strategy_in(buffa_build::CodecStrategy::Table, &[".deprecated.Audit"]);
+        deprecated = deprecated.codec_strategy_in(
+            buffa_build::CodecStrategy::Table,
+            &[".deprecated.Audit", ".deprecated.TableContact"],
+        );
     }
     deprecated
         .compile()
         .expect("buffa_build failed for deprecated.proto");
+
+    // The same file with the option's markers off. One oneof variant is still
+    // `#[deprecated]` through `field_attribute`, and needs its guards.
+    let unmarked_out =
+        std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("deprecated_unmarked");
+    std::fs::create_dir_all(&unmarked_out).expect("create deprecated_unmarked dir");
+    buffa_build::Config::new()
+        .files(&["protos/deprecated.proto"])
+        .includes(&["protos/"])
+        .deprecated_markers(false)
+        .field_attribute(
+            ".deprecated.LegacyContact.method.pager",
+            "#[deprecated(note = \"marked in build.rs\")]",
+        )
+        .lazy_views(true)
+        .out_dir(unmarked_out)
+        .compile()
+        .expect("buffa_build failed for deprecated.proto with deprecated_markers=false");
 
     // The proto2 half. A `[default = …]` names a deprecated enum variant or
     // an alias of one, so the `Default` impl, `Message::clear` and the
@@ -1085,6 +1139,7 @@ fn main() {
         .files(&["protos/skip_debug.proto"])
         .includes(&["protos/"])
         .generate_views(true)
+        .lazy_views(true)
         .skip_debug(&[".skip_debug.Token", ".skip_debug.Level"])
         .compile()
         .expect("buffa_build failed for skip_debug.proto");
@@ -1256,8 +1311,7 @@ fn main() {
 
     // Views + preserve_unknown_fields=false: the else-branches in view
     // codegen that omit the unknown-fields view field and before_tag tracking.
-    // Compiled into a sub-directory; no runtime tests needed — the coverage
-    // goal is to verify these branches produce compilable code.
+    // The fixture also sets reject_wire_type_mismatch, which tests/view.rs checks.
     let no_uf_out =
         std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("no_unknown_views");
     std::fs::create_dir_all(&no_uf_out).expect("create no_unknown_views dir");
@@ -1265,6 +1319,8 @@ fn main() {
         .files(&["protos/basic.proto"])
         .includes(&["protos/"])
         .preserve_unknown_fields(false)
+        .reject_wire_type_mismatch(true)
+        .lazy_views(true)
         .out_dir(no_uf_out)
         .compile()
         .expect("buffa_build failed for basic.proto with preserve_unknown_fields=false");
@@ -1335,6 +1391,17 @@ fn main() {
         .compile()
         .expect("buffa_build failed for ext_json.proto");
 
+    // Lists of messages with a oneof, for tests of the element-memory limit.
+    buffa_build::Config::new()
+        .files(&["protos/stored_bytes.proto"])
+        .includes(&["protos/"])
+        .generate_views(false)
+        .generate_json(true)
+        .generate_text(true)
+        .reflect_mode(buffa_build::ReflectMode::VTable)
+        .compile()
+        .expect("buffa_build failed for stored_bytes.proto");
+
     // Idiomatic imports (experimental, requires file_per_package) —
     // package-root type references emitted as `use`-backed short names.
     // Compiling the output (cross-package use, extern use, parent-module
@@ -1366,9 +1433,41 @@ fn main() {
         .files(&["protos/group_ext.proto"])
         .includes(&["protos/"])
         .generate_views(false)
+        .generate_json(true)
         .generate_text(true)
         .compile()
         .expect("buffa_build failed for group_ext.proto");
+
+    // Text-format names of editions DELIMITED fields: only a field whose
+    // type is nested in its own message is group-like. Assertions live in
+    // `src/tests/textproto.rs`.
+    buffa_build::Config::new()
+        .files(&[
+            "protos/group_like_text.proto",
+            "protos/group_like_text_dep.proto",
+        ])
+        .includes(&["protos/"])
+        .generate_views(false)
+        .generate_text(true)
+        .compile()
+        .expect("buffa_build failed for group_like_text.proto");
+
+    // The same protos with a parser that also accepts the type names.
+    let type_names_out =
+        std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("text_type_names_variant");
+    std::fs::create_dir_all(&type_names_out).expect("create text_type_names_variant dir");
+    buffa_build::Config::new()
+        .files(&[
+            "protos/group_like_text.proto",
+            "protos/group_like_text_dep.proto",
+        ])
+        .includes(&["protos/"])
+        .generate_views(false)
+        .generate_text(true)
+        .text_accept_delimited_type_names(true)
+        .out_dir(type_names_out)
+        .compile()
+        .expect("buffa_build failed for group_like_text.proto with type names accepted");
 
     // MessageSet wire format — legacy group-wrapped extension encoding.
     // Gated behind `allow_message_set(true)`; default is a codegen error.

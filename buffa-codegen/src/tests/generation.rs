@@ -1441,6 +1441,49 @@ fn test_type_url_top_level_with_package() {
 }
 
 #[test]
+fn test_type_url_doc_leads_with_the_any_message_helpers() {
+    // #621: `Any::unpack_if` compares the whole URL, prefix included, so the
+    // doc points at `pack_message` / `unpack_message` first.
+    let mut file = proto3_file("person.proto");
+    file.package = Some("my.company".to_string());
+    file.message_type.push(DescriptorProto {
+        name: Some("Person".to_string()),
+        ..Default::default()
+    });
+    let files = generate(
+        &[file],
+        &["person.proto".to_string()],
+        &CodeGenConfig::default(),
+    )
+    .expect("should generate");
+    let content = joined(&files);
+    let doc: Vec<&str> = content
+        .lines()
+        .map(str::trim)
+        .take_while(|line| !line.starts_with("pub const TYPE_URL"))
+        .collect();
+    let start = doc
+        .iter()
+        .rposition(|l| !l.starts_with("///"))
+        .expect("an item precedes the TYPE_URL doc");
+    let doc = doc[start + 1..].join("\n");
+    for want in [
+        "[`::buffa::MessageName::TYPE_URL`]",
+        "`Any::pack_message`, which packs under this URL",
+        "`Any::unpack_message`, which matches the message's full name",
+        "prefix included, so it returns `Ok(None)`",
+        "Format: `type.googleapis.com/<fully.qualified.TypeName>`",
+    ] {
+        assert!(doc.contains(want), "TYPE_URL doc lacks {want:?}:\n{doc}");
+    }
+    let pack_message = doc.find("Any::pack_message").unwrap();
+    let unpack_if = doc
+        .find("Any::unpack_if")
+        .expect("names the explicit-URL form");
+    assert!(pack_message < unpack_if, "the helpers come first:\n{doc}");
+}
+
+#[test]
 fn test_type_url_top_level_no_package() {
     let mut file = proto3_file("root.proto");
     file.message_type.push(DescriptorProto {
@@ -2105,6 +2148,88 @@ fn test_message_string_and_bytes_fields() {
     );
 }
 
+fn custom_elements_output(generate_json: bool, reflect_mode: ReflectMode) -> String {
+    let blobs_entry = DescriptorProto {
+        name: Some("BlobsEntry".to_string()),
+        field: vec![
+            make_field("key", 1, Label::LABEL_OPTIONAL, Type::TYPE_STRING),
+            make_field("value", 2, Label::LABEL_OPTIONAL, Type::TYPE_BYTES),
+        ],
+        options: MessageOptions {
+            map_entry: Some(true),
+            ..Default::default()
+        }
+        .into(),
+        ..Default::default()
+    };
+    let mut file = proto3_file("custom_elements.proto");
+    file.package = Some("pkg".to_string());
+    file.message_type.push(DescriptorProto {
+        name: Some("WithCustomElements".to_string()),
+        field: vec![
+            make_field("chunks", 1, Label::LABEL_REPEATED, Type::TYPE_BYTES),
+            FieldDescriptorProto {
+                type_name: Some(".pkg.WithCustomElements.BlobsEntry".to_string()),
+                ..make_field("blobs", 2, Label::LABEL_REPEATED, Type::TYPE_MESSAGE)
+            },
+            make_field("names", 3, Label::LABEL_REPEATED, Type::TYPE_STRING),
+        ],
+        nested_type: vec![blobs_entry],
+        ..Default::default()
+    });
+    let mut config = CodeGenConfig {
+        bytes_fields: vec![
+            (
+                ".pkg.WithCustomElements.chunks".to_string(),
+                BytesRepr::Custom("::foreign::Chunk".to_string()),
+            ),
+            (
+                ".pkg.WithCustomElements.blobs".to_string(),
+                BytesRepr::Custom("::foreign::Blob".to_string()),
+            ),
+        ],
+        string_fields: vec![(
+            ".pkg.WithCustomElements.names".to_string(),
+            StringRepr::Custom("::foreign::Name".to_string()),
+        )],
+        generate_json,
+        ..Default::default()
+    };
+    reflect_mode.apply(&mut config);
+    let files = generate(&[file], &["custom_elements.proto".to_string()], &config)
+        .expect("custom element message should generate");
+    joined(&files)
+}
+
+#[test]
+fn test_custom_element_impls_need_json_or_vtable_reflection() {
+    for generate_json in [false, true] {
+        for reflect_mode in [ReflectMode::Off, ReflectMode::Bridge, ReflectMode::VTable] {
+            let content = custom_elements_output(generate_json, reflect_mode);
+            let setup = format!("generate_json={generate_json}, {reflect_mode:?}");
+            let vtable = reflect_mode == ReflectMode::VTable;
+            for (ty, json_impl_expected) in [
+                ("::foreign::Chunk", generate_json),
+                ("::foreign::Blob", generate_json),
+                ("::foreign::Name", false),
+            ] {
+                let json_impl = format!("ProtoElemJson for {ty}");
+                let reflect_impl = format!("ReflectElement for {ty}");
+                assert_eq!(
+                    content.contains(&json_impl),
+                    json_impl_expected,
+                    "{json_impl} with {setup}: {content}"
+                );
+                assert_eq!(
+                    content.contains(&reflect_impl),
+                    vtable,
+                    "{reflect_impl} with {setup}: {content}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn test_message_enum_field() {
     let mut file = proto3_file("enumfield.proto");
@@ -2534,12 +2659,9 @@ fn editions_delimited_message_encoding() {
 
     // Field 2 (lp_child): explicit LENGTH_PREFIXED → regular message encoding.
     // prettyplease wraps Tag::new across lines for this field number, so
-    // check the decode arm instead (wire-type check on the next lines).
+    // check the decode arm instead.
     assert!(
-        content.contains(
-            "2u32 => {\n                ::buffa::encoding::check_wire_type(\n                    \
-             tag,\n                    ::buffa::encoding::WireType::LengthDelimited,"
-        ),
+        content.contains("(2u32, ::buffa::encoding::WireType::LengthDelimited) => {"),
         "lp_child should decode as length-delimited: {content}"
     );
     // And it should NOT have a StartGroup encode for field 2.
@@ -2898,19 +3020,165 @@ fn apply_companions_empty_is_noop() {
 }
 
 #[test]
-#[cfg(debug_assertions)]
-#[should_panic(expected = "contains a character that would break")]
-fn apply_companions_rejects_unsafe_name() {
+fn apply_companions_escapes_name_in_include() {
+    // The include! must name exactly this file, as buffa's own include sites
+    // do: the quote must not end the string literal early, and the control
+    // and bidi characters must be escaped.
+    let mut file = proto3_file("svc/echo.proto");
+    file.package = Some("svc".to_string());
+    let mut files = generate(
+        &[file],
+        &["svc/echo.proto".to_string()],
+        &CodeGenConfig::default(),
+    )
+    .expect("generate ok");
+
+    let name = "svc.we\"ird'\n\r\t\u{301}\u{202e}.__service.rs";
+    let companion = GeneratedFile {
+        name: name.to_string(),
+        package: "svc".to_string(),
+        kind: GeneratedFileKind::Companion,
+        content: "pub struct EchoService;".to_string(),
+    };
+    let stitcher = |files: &[GeneratedFile]| {
+        files
+            .iter()
+            .find(|f| f.kind == GeneratedFileKind::PackageMod)
+            .expect("stitcher present")
+            .content
+            .clone()
+    };
+    let before = stitcher(&files);
+    apply_companions(&mut files, vec![companion]);
+    let after = stitcher(&files);
+
+    let parsed = syn::parse_file(&after).expect("stitcher still parses");
+    let included: Vec<String> = parsed
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            syn::Item::Macro(m) if m.mac.path.is_ident("include") => m
+                .mac
+                .parse_body::<syn::LitStr>()
+                .ok()
+                .map(|lit| lit.value()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        included.iter().any(|path| path == name),
+        "no include! names {name:?}; included: {included:?}"
+    );
+    // A raw newline, tab or bidi character parses to the same value as its
+    // escape (a raw carriage return does not lex at all), so the appended
+    // text is checked as well: it is the escaped literal, and every control
+    // and non-ASCII character of the name is escaped in it.
+    let appended = after
+        .strip_prefix(before.as_str())
+        .expect("apply_companions only appends to the stitcher");
+    assert_eq!(appended, format!("include!({name:?});\n"));
+    let raw: Vec<char> = appended
+        .trim_end_matches('\n')
+        .chars()
+        .filter(|c| !c.is_ascii() || c.is_ascii_control())
+        .collect();
+    assert!(raw.is_empty(), "unescaped in the include line: {raw:?}");
+}
+
+#[test]
+fn apply_companions_rejects_names_that_are_not_files() {
+    // A good companion comes first: its include! must not be written before
+    // the panic for the bad name.
+    for bad in ["", ".", ".."] {
+        let mut file = proto3_file("svc/echo.proto");
+        file.package = Some("svc".to_string());
+        let mut files = generate(
+            &[file],
+            &["svc/echo.proto".to_string()],
+            &CodeGenConfig::default(),
+        )
+        .expect("generate ok");
+        let before: Vec<String> = files.iter().map(|f| f.content.clone()).collect();
+
+        let companion = |name: &str| GeneratedFile {
+            name: name.to_string(),
+            package: "svc".to_string(),
+            kind: GeneratedFileKind::Companion,
+            content: String::new(),
+        };
+        let companions = vec![companion("svc.echo.__good.rs"), companion(bad)];
+        let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            apply_companions(&mut files, companions)
+        }))
+        .expect_err("must panic");
+
+        let message = payload
+            .downcast_ref::<String>()
+            .expect("the assert! message is a String");
+        assert!(message.contains("names a directory"), "{bad:?}: {message}");
+        let after: Vec<String> = files.iter().map(|f| f.content.clone()).collect();
+        assert_eq!(before, after, "{bad:?}: files changed before the panic");
+    }
+}
+
+#[test]
+#[should_panic(expected = "contains a path separator")]
+fn apply_companions_rejects_name_with_slash() {
     let mut files: Vec<GeneratedFile> = vec![];
     apply_companions(
         &mut files,
         vec![GeneratedFile {
-            name: r#"bad".rs"#.to_string(),
+            name: "sub/bad.rs".to_string(),
             package: "svc".to_string(),
             kind: GeneratedFileKind::Companion,
             content: String::new(),
         }],
     );
+}
+
+#[test]
+#[should_panic(expected = "contains a path separator")]
+fn apply_companions_rejects_name_with_backslash() {
+    let mut files: Vec<GeneratedFile> = vec![];
+    apply_companions(
+        &mut files,
+        vec![GeneratedFile {
+            name: r"sub\bad.rs".to_string(),
+            package: "svc".to_string(),
+            kind: GeneratedFileKind::Companion,
+            content: String::new(),
+        }],
+    );
+}
+
+#[test]
+fn apply_companions_checks_every_name_before_changing_files() {
+    // The bad name is second: the first companion's include! must not be
+    // written before the panic.
+    let mut file = proto3_file("svc/echo.proto");
+    file.package = Some("svc".to_string());
+    let mut files = generate(
+        &[file],
+        &["svc/echo.proto".to_string()],
+        &CodeGenConfig::default(),
+    )
+    .expect("generate ok");
+    let before: Vec<String> = files.iter().map(|f| f.content.clone()).collect();
+
+    let companion = |name: &str| GeneratedFile {
+        name: name.to_string(),
+        package: "svc".to_string(),
+        kind: GeneratedFileKind::Companion,
+        content: String::new(),
+    };
+    let companions = vec![companion("svc.echo.__good.rs"), companion("sub/bad.rs")];
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        apply_companions(&mut files, companions)
+    }));
+
+    assert!(result.is_err(), "a name with '/' must panic");
+    let after: Vec<String> = files.iter().map(|f| f.content.clone()).collect();
+    assert_eq!(before, after, "files changed before the panic");
 }
 
 #[test]

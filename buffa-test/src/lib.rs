@@ -16,12 +16,22 @@ pub mod debug_redact {
     buffa::include_proto!("debug_redact");
 }
 
-/// `[deprecated = true]` — generated fields and enum values carry
-/// `#[deprecated]`, and the impls that must visit them carry
+/// `[deprecated = true]` — generated fields, oneof variants and enum values
+/// carry `#[deprecated]`, and the items that must visit them carry
 /// `#[allow(deprecated)]`, so this module compiles without warnings.
 #[allow(clippy::derivable_impls, clippy::match_single_binding)]
 pub mod deprecated {
     buffa::include_proto!("deprecated");
+}
+
+/// The same file with `deprecated_markers(false)`: only what `build.rs` marks
+/// by hand is `#[deprecated]`.
+#[allow(clippy::derivable_impls, clippy::match_single_binding)]
+pub mod deprecated_unmarked {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/deprecated_unmarked/deprecated.mod.rs"
+    ));
 }
 
 /// `[default = DEPRECATED_VALUE]` in proto2: no field is deprecated, yet the
@@ -395,6 +405,16 @@ pub mod proto3sem {
 /// generated code, exercised by `tests/map_type.rs`.
 pub mod map_type {
     buffa::include_proto!("map_type");
+}
+
+#[allow(clippy::derivable_impls)]
+pub mod map_omit_defaults {
+    buffa::include_proto!("map_omit_defaults");
+}
+
+#[allow(clippy::derivable_impls)]
+pub mod map_omit_defaults_proto2 {
+    buffa::include_proto!("map_omit_defaults_proto2");
 }
 
 /// `string_map` fixture: a crate-local `MapStr` newtype (a `ProtoString` impl,
@@ -808,6 +828,36 @@ pub mod view_json_p2 {
 #[allow(
     clippy::derivable_impls,
     clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod null_json {
+    buffa::include_proto!("test.nulljson");
+}
+
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod null_json_ed {
+    buffa::include_proto!("test.nulljson.ed");
+}
+
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod null_json_p2 {
+    buffa::include_proto!("test.nulljson.p2");
+}
+
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
     non_camel_case_types
 )]
 pub mod p2json {
@@ -879,6 +929,17 @@ pub mod extjson {
     buffa::include_proto!("buffa.test.extjson");
 }
 
+/// Lists of messages with a oneof, for tests of the element-memory limit.
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod stored_bytes {
+    buffa::include_proto!("test.storedbytes");
+}
+
 #[allow(
     clippy::derivable_impls,
     clippy::match_single_binding,
@@ -887,6 +948,30 @@ pub mod extjson {
 )]
 pub mod groupext {
     buffa::include_proto!("buffa.test.groupext");
+}
+
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod grouplike {
+    buffa::include_proto!("buffa.test.grouplike");
+}
+
+// The same package compiled with `text_accept_delimited_type_names(true)`.
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod grouplike_type_names {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/text_type_names_variant/buffa.test.grouplike.mod.rs"
+    ));
 }
 
 #[allow(
@@ -1059,7 +1144,8 @@ pub mod custom_bytes_proto2 {
 }
 
 // Views + preserve_unknown_fields=false: covers the else-branches in view
-// codegen that omit the unknown-fields view field. Compilation IS the test.
+// codegen that omit the unknown-fields view field. Also has
+// reject_wire_type_mismatch, which tests/view.rs checks.
 #[allow(
     clippy::derivable_impls,
     clippy::match_single_binding,

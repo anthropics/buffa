@@ -60,17 +60,14 @@
 //!
 //! # The `arbitrary_precision` feature of `serde_json`
 //!
-//! `buffa`'s JSON decoding does not support that feature. With it, a number
-//! that has a fraction or an exponent, or a whole number outside the `i64`
-//! and `u64` ranges, reaches a visitor as an object with the key
-//! `$serde_json::private::Number`. The numeric helpers, such as
-//! [`double`](super::double) and [`int64`](super::int64), reject that object,
-//! so an integer field also rejects `1.0` and `1e3`.
+//! In a build with that feature, a number that has a fraction or an exponent,
+//! or a whole number outside the `i64` and `u64` ranges, reaches a visitor as
+//! an object with the key `$serde_json::private::Number`. The types in this
+//! module read that object as a number and keep its text, as `Value` does.
 //!
-//! The types in this module read that key as data, so the JSON text
-//! `{"$serde_json::private::Number": "1"}` stays an object in every build.
-//! With the feature on, the number `1.5` therefore buffers as an object with
-//! that key, where `Value` holds a number.
+//! The JSON text `{"$serde_json::private::Number": "1"}` reaches a visitor in
+//! the same form, so in such a build it is the number `1`, here and in
+//! `Value`. In a build without the feature it is an object.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -80,18 +77,15 @@ use core::fmt;
 use serde::de::{Deserialize, DeserializeSeed, Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 
+use super::number::{classify, Object};
+
 /// A [`serde_json::Value`], deserialized with every object key read as data.
 ///
 /// The wrapper selects the `Deserialize` impl and carries no invariant: any
 /// `Value` can be wrapped. It accepts the input that `Value` accepts, and
-/// builds the same `Value` except in two cases:
-///
-/// - An object with the key `$serde_json::private::RawValue` stays an object.
-/// - In a build with `serde_json`'s `arbitrary_precision` feature, a number
-///   that has a fraction or an exponent, or that is outside the `i64` and
-///   `u64` ranges, buffers as an object and not as a number.
-///
-/// The [module documentation](self) explains both.
+/// builds the same `Value`, except that an object with the key
+/// `$serde_json::private::RawValue` stays an object. The
+/// [module documentation](self) explains why.
 ///
 /// # Examples
 ///
@@ -130,8 +124,8 @@ impl From<BufferedObject> for Map<String, Value> {
 /// Deserializes a [`serde_json::Value`] as [`BufferedValue`] does.
 ///
 /// Name it in `#[serde(deserialize_with = "...")]` on a field of type `Value`.
-/// The result differs from what `Value`'s own impl builds in the two cases
-/// that [`BufferedValue`] lists.
+/// The result differs from what `Value`'s own impl builds in the case that
+/// [`BufferedValue`] describes.
 ///
 /// # Errors
 ///
@@ -301,7 +295,10 @@ impl<'de> Visitor<'de> for ValueVisitor {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Value, A::Error> {
-        read_object(map).map(Value::Object)
+        match classify(map)? {
+            Object::Number(number) => Ok(Value::Number(number)),
+            Object::Map(entries) => read_object(entries).map(Value::Object),
+        }
     }
 }
 
@@ -471,7 +468,10 @@ impl<'de> Visitor<'de> for ChargingValueVisitor<'_> {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Value, A::Error> {
-        read_charging_object(map, self.0).map(Value::Object)
+        match classify(map)? {
+            Object::Number(number) => Ok(Value::Number(number)),
+            Object::Map(entries) => read_charging_object(entries, self.0).map(Value::Object),
+        }
     }
 }
 
