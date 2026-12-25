@@ -2545,7 +2545,8 @@ reflection surface:
 - **In-place mutation** — `field_mut(&FieldDescriptor)` /
   `field_by_number_mut(u32)` return `Option<&mut Value>`, so an interceptor
   can redact or rewrite a field at any nesting depth without a
-  read-clone-set-back dance.
+  read-clone-set-back dance. They don't reach
+  [undecoded fields](#undecoded-fields).
 - **Lenient JSON** — `from_json_ignoring_unknown` discards unknown JSON keys
   (recursively, including inside `Any`); the strict form rejects them, and
   both reject duplicate keys per the proto3 JSON spec.
@@ -2566,8 +2567,23 @@ reflection surface:
   `try_from_message` resolves the descriptor from the type's `MessageName`
   and returns a `BridgeError` when the pool lacks the type or the encoded
   bytes fail to decode against its descriptor
-  (`try_from_message_with_index` is the fallible index-taking form;
-  `from_message` is the panicking one).
+  (`try_from_message_with_index` is the same with an index). `from_message`
+  doesn't return an error: it keeps a field that doesn't decode against the
+  descriptor as an unknown field (see
+  [undecoded fields](#undecoded-fields)).
+
+#### Undecoded fields
+
+`to_dynamic()`, `from_message` and, in bridge mode, `reflect()` on a generated message keep a field that the reflective decoder can't read as an unknown field. A peer can send one: a `string` that isn't UTF-8 under `strict_utf8_mapping`, a malformed extension, or messages nested more than 100 levels deep. The generated type can still give your code its value, so a check or a redaction that works by reflection would miss it. Reject such a message before the check:
+
+```rust,ignore
+let snapshot = msg.reflect().to_dynamic();
+if snapshot.has_undecoded_fields() {
+    return Err(/* reject the message */);
+}
+```
+
+`has_undecoded_fields()` looks at every message in the snapshot. It is also `true` if a later value replaced one that didn't decode. `try_from_message` also returns an error for these messages. Setting or clearing a field drops what was kept of it, so the old value is not sent on. Changing a value in place through `field_mut` doesn't.
 
 ### Reflecting generated types
 

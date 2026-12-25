@@ -51,7 +51,8 @@ impl UnknownFields {
     ///
     /// `Vec` would make room for four, which costs the most memory in input
     /// made of many groups with one field each.
-    pub(crate) fn push_compact(&mut self, field: UnknownField) {
+    #[doc(hidden)]
+    pub fn push_compact(&mut self, field: UnknownField) {
         if self.fields.is_empty() {
             self.fields.reserve_exact(1);
         }

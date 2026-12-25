@@ -1,0 +1,6 @@
+kind: Security
+body: |-
+    **descriptor: `DynamicMessage::from_message` no longer panics on a field that it can't decode** (#945).
+    It keeps the field as an unknown field. Previously it panicked, and with it generated `to_dynamic()` and, in bridge mode, `reflect()`. A received message could cause that with a `string` that isn't UTF-8 under `strict_utf8_mapping`, with a malformed extension, or with messages or groups nested over 100 deep. `set` adopts a message with such a field from another pool, where it also panicked.
+    Reflection doesn't show such a field, so a check that must see every field should reject a snapshot for which the new `DynamicMessage::has_undecoded_fields()` returns `true`. `try_from_message` still returns an error.
+time: 2026-12-06T17:05:00+00:00

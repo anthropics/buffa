@@ -1026,6 +1026,31 @@ fn enum_links_with_proto3_open() {
 }
 
 #[test]
+fn leading_dot_in_package_keeps_other_enums() {
+    use buffa_descriptor::generated::descriptor::{
+        EnumDescriptorProto, FileDescriptorProto, FileDescriptorSet,
+    };
+
+    let file = |package: &str, value: &str| FileDescriptorProto {
+        name: Some(format!("{package}.proto")),
+        package: Some(package.into()),
+        syntax: Some("proto3".into()),
+        enum_type: vec![EnumDescriptorProto {
+            name: Some("E".into()),
+            value: vec![enum_value(value, 0)],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let pool = DescriptorPool::new(FileDescriptorSet {
+        file: vec![file("a", "OWN"), file(".a", "OTHER"), file(".b", "ALONE")],
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(pool.enum_by_name("a.E").unwrap().values()[0].name(), "OWN");
+}
+
+#[test]
 fn proto3_open_enum_first_value_must_be_zero() {
     use buffa_descriptor::generated::descriptor::{
         EnumDescriptorProto, EnumValueDescriptorProto, FileDescriptorProto, FileDescriptorSet,

@@ -1,0 +1,5 @@
+kind: Security
+body: |-
+    **descriptor: an enum in a package such as `.a` no longer replaces the one in `a`** (#945).
+    Where `a` had none, `DescriptorPool` panicked, also in `decode`, which is meant for untrusted descriptor sets.
+time: 2026-12-06T17:05:00+00:00
