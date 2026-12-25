@@ -127,8 +127,10 @@ impl DecodeError {
 /// An error that occurred while encoding a protobuf message.
 ///
 /// Returned by the `try_encode*` family
-/// ([`Message::try_encode`](crate::Message::try_encode) and friends). The
-/// panicking entry points ([`Message::encode`](crate::Message::encode) and
+/// ([`Message::try_encode`](crate::Message::try_encode) and friends) and by
+/// [`ExtensionSet::try_set_extension`](crate::ExtensionSet::try_set_extension).
+/// The panicking entry points ([`Message::encode`](crate::Message::encode),
+/// [`ExtensionSet::set_extension`](crate::ExtensionSet::set_extension) and
 /// friends) raise the same conditions as panics instead.
 ///
 /// The enum is `#[non_exhaustive]`: further variants may be added without a
@@ -159,4 +161,13 @@ pub enum EncodeError {
         /// The caller-supplied budget that was exceeded.
         max_bytes: u32,
     },
+
+    /// The value of a group-encoded extension cannot be stored as a group,
+    /// because a decoder with the default limits could not read it back. The
+    /// extension's own group counts towards both limits: its groups nest
+    /// deeper than [`RECURSION_LIMIT`](crate::RECURSION_LIMIT), or it has more
+    /// than [`DEFAULT_UNKNOWN_FIELD_LIMIT`](crate::DEFAULT_UNKNOWN_FIELD_LIMIT)
+    /// field records.
+    #[error("group extension value cannot be stored: {0}")]
+    InvalidGroup(#[source] DecodeError),
 }

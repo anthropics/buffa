@@ -37,7 +37,7 @@ pub mod number;
 #[doc(hidden)]
 pub mod wkt;
 
-use buffered::BufferedValue;
+use buffered::BufferedEnum;
 
 // ── Lenient base64 engines ──────────────────────────────────────────────────
 //
@@ -828,7 +828,7 @@ pub mod repeated_enum {
                 mut seq: A,
             ) -> Result<Vec<crate::EnumValue<E>>, A::Error> {
                 let mut out = Vec::with_capacity(super::clamp_size_hint(seq.size_hint()));
-                while let Some(super::BufferedValue(raw)) = seq.next_element()? {
+                while let Some(super::BufferedEnum(raw)) = seq.next_element()? {
                     match super::try_deserialize_enum::<crate::EnumValue<E>>(raw) {
                         Ok(Some(v)) => out.push(v),
                         Ok(None) => continue,
@@ -902,7 +902,7 @@ pub mod map_enum {
             ) -> Result<Self::Value, A::Error> {
                 let mut out = C::default();
                 while let Some(key) = map.next_key::<C::Key>()? {
-                    let super::BufferedValue(raw) = map.next_value()?;
+                    let super::BufferedEnum(raw) = map.next_value()?;
                     match super::try_deserialize_enum::<C::Value>(raw) {
                         Ok(Some(v)) => {
                             out.storage_insert(key, v);
@@ -962,7 +962,7 @@ pub mod opt_null_value {
     pub fn deserialize<'de, E: crate::Enumeration, D: Deserializer<'de>>(
         d: D,
     ) -> Result<Option<crate::EnumValue<E>>, D::Error> {
-        let super::BufferedValue(raw) = serde::Deserialize::deserialize(d)?;
+        let super::BufferedEnum(raw) = serde::Deserialize::deserialize(d)?;
         super::try_deserialize_enum::<crate::EnumValue<E>>(raw).map_err(serde::de::Error::custom)
     }
 }
@@ -991,14 +991,7 @@ pub mod repeated_null_value {
         C: From<Vec<crate::EnumValue<E>>>,
         D: Deserializer<'de>,
     {
-        let raw: Option<Vec<super::BufferedValue>> = serde::Deserialize::deserialize(d)?;
-        let mut out = Vec::new();
-        for super::BufferedValue(v) in raw.unwrap_or_default() {
-            if let Some(v) = super::try_deserialize_enum(v).map_err(serde::de::Error::custom)? {
-                out.push(v);
-            }
-        }
-        Ok(C::from(out))
+        super::repeated_enum::deserialize(d)
     }
 }
 
@@ -1097,7 +1090,7 @@ where
             let mut out = C::default();
             while let Some(k) = map.next_key::<K>()? {
                 let k = (self.0)(k).map_err(serde::de::Error::custom)?;
-                let BufferedValue(raw) = map.next_value()?;
+                let BufferedEnum(raw) = map.next_value()?;
                 if let Some(v) =
                     try_deserialize_enum::<C::Value>(raw).map_err(serde::de::Error::custom)?
                 {
@@ -2039,9 +2032,9 @@ pub mod opt_enum {
         d: D,
     ) -> Result<Option<crate::EnumValue<E>>, D::Error> {
         // First, deserialize the raw value. null → None immediately.
-        let raw: Option<super::BufferedValue> = serde::Deserialize::deserialize(d)?;
+        let raw: Option<super::BufferedEnum> = serde::Deserialize::deserialize(d)?;
         let raw = match raw {
-            Some(super::BufferedValue(v)) => v,
+            Some(super::BufferedEnum(v)) => v,
             None => return Ok(None),
         };
 
@@ -2308,9 +2301,9 @@ pub mod opt_closed_enum {
     pub fn deserialize<'de, E: crate::Enumeration + Default, D: Deserializer<'de>>(
         d: D,
     ) -> Result<Option<E>, D::Error> {
-        let raw: Option<super::BufferedValue> = serde::Deserialize::deserialize(d)?;
+        let raw: Option<super::BufferedEnum> = serde::Deserialize::deserialize(d)?;
         let raw = match raw {
-            Some(super::BufferedValue(v)) => v,
+            Some(super::BufferedEnum(v)) => v,
             None => return Ok(None),
         };
 
@@ -2366,7 +2359,7 @@ pub mod repeated_closed_enum {
                 mut seq: A,
             ) -> Result<Vec<E>, A::Error> {
                 let mut out = Vec::with_capacity(super::clamp_size_hint(seq.size_hint()));
-                while let Some(super::BufferedValue(raw)) = seq.next_element()? {
+                while let Some(super::BufferedEnum(raw)) = seq.next_element()? {
                     match super::try_deserialize_closed_enum::<E>(&raw) {
                         Ok(Some(v)) => out.push(v),
                         Ok(None) => continue,
@@ -2438,7 +2431,7 @@ pub mod map_closed_enum {
             ) -> Result<Self::Value, A::Error> {
                 let mut out = C::default();
                 while let Some(key) = map.next_key::<C::Key>()? {
-                    let super::BufferedValue(raw) = map.next_value()?;
+                    let super::BufferedEnum(raw) = map.next_value()?;
                     match super::try_deserialize_closed_enum::<C::Value>(&raw) {
                         Ok(Some(v)) => {
                             out.storage_insert(key, v);

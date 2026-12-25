@@ -2321,11 +2321,17 @@ let rules = field.options.extension_with_options(&FIELD, &options)?;
 It applies the limits as given and does not raise them for large records, so
 `DecodeOptions::new()` can reject a value that `extension()` returns whole.
 
-Message-typed extension values are encoded to wire bytes on `set`, so
-`set_extension()` panics if the value's encoded size exceeds the 2 GiB
-protobuf limit; `try_set_extension()` returns
-`Err(EncodeError::MessageTooLarge)` instead and leaves the extendee
-unchanged. (Scalar-typed extensions cannot fail.)
+Message-typed extension values are encoded on `set`, which can fail.
+`try_set_extension()` then returns one of these errors and leaves the extendee
+unchanged, and `set_extension()` panics:
+
+- `EncodeError::MessageTooLarge`: the value's encoded size exceeds the 2 GiB
+  protobuf limit.
+- `EncodeError::InvalidGroup`: a group-encoded value has 1,000,000 field
+  records or more, or groups nested 100 levels deep or more. A decoder with the
+  default limits could not read it back.
+
+Scalar-typed extensions cannot fail.
 
 ### Extendee identity check
 
