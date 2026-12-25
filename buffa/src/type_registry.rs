@@ -921,6 +921,11 @@ where
 
 /// Textproto merge for a message-typed extension: consume `{ ... }`,
 /// re-encode to a `LengthDelimited` unknown-field record.
+///
+/// # Errors
+///
+/// Returns a parse error for invalid text, an exceeded decode budget, or a
+/// message that exceeds the protobuf encode-size limit.
 #[cfg(feature = "text")]
 pub fn message_merge_text<M>(
     dec: &mut crate::text::TextDecoder<'_>,
@@ -929,6 +934,8 @@ pub fn message_merge_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
+    // Each occurrence of the extension adds a record.
+    dec.charge_element::<crate::unknown_fields::UnknownField>()?;
     Ok(alloc::vec![message_record::<M>(dec, n)?])
 }
 
@@ -981,6 +988,10 @@ where
 /// inner `UnknownFields` then serialize as `SGROUP … EGROUP` on binary
 /// output.
 ///
+/// # Errors
+///
+/// The same errors as [`message_merge_text`].
+///
 /// [`GroupCodec::encode`]: crate::extension::codecs::GroupCodec
 #[cfg(feature = "text")]
 pub fn group_merge_text<M>(
@@ -990,6 +1001,8 @@ pub fn group_merge_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
+    // Each occurrence of the extension adds a record.
+    dec.charge_element::<crate::unknown_fields::UnknownField>()?;
     Ok(alloc::vec![group_record::<M>(dec, n)?])
 }
 
@@ -1009,18 +1022,23 @@ where
     let bytes = m
         .try_encode_to_vec()
         .map_err(|_| oversized_message_error())?;
-    // Freshly-encoded → re-decode cannot fail short of an encoder bug.
-    // Surface as Internal rather than panicking so a library caller
-    // isn't taken down by it.
-    let inner = UnknownFields::decode_from_slice(&bytes).map_err(|_| {
-        crate::text::ParseError::new(
+    // The group's fields are charged too. The caller charged the group itself,
+    // which takes a slot of `limit` as well.
+    let slots = dec.elements_left::<UnknownField>().saturating_add(1);
+    let limit = core::cell::Cell::new(slots);
+    let inner = UnknownFields::decode_in_group(&bytes, &limit).map_err(|err| match err {
+        crate::DecodeError::UnknownFieldLimitExceeded => dec.element_memory_error(),
+        // The text parser allows no deeper nesting than this decoder, and the
+        // bytes are freshly encoded, so only an encoder bug gets here.
+        _ => crate::text::ParseError::new(
             0,
             0,
             crate::text::ParseErrorKind::Internal(
                 "re-decoding freshly-encoded group message bytes failed",
             ),
-        )
+        ),
     })?;
+    dec.charge_elements::<UnknownField>(slots - 1 - limit.get())?;
     Ok(UnknownField {
         number: n,
         data: UnknownFieldData::Group(inner),
@@ -1269,6 +1287,45 @@ mod tests {
             enc.write_extension_name("pkg.groupfield").unwrap();
             group_encode_text::<Inner>(121, &fields, &mut enc).unwrap();
             assert_eq!(s, "[pkg.groupfield] {n: 7}");
+        }
+
+        #[test]
+        fn each_singular_extension_record_is_charged() {
+            for merge in [message_merge_text::<Inner>, group_merge_text::<Inner>] {
+                let record = core::mem::size_of::<crate::unknown_fields::UnknownField>();
+                let mut dec = crate::text::TextDecoder::new("a {} b {} c {}")
+                    .with_element_memory_limit(2 * record);
+                for _ in 0..2 {
+                    dec.read_field_name().unwrap();
+                    assert_eq!(merge(&mut dec, 120).unwrap().len(), 1);
+                }
+                dec.read_field_name().unwrap();
+                let err = merge(&mut dec, 120).unwrap_err();
+                assert_eq!(
+                    err.kind,
+                    crate::text::ParseErrorKind::ElementMemoryLimitExceeded
+                );
+            }
+        }
+
+        #[test]
+        fn fields_of_a_group_extension_are_charged() {
+            let record = core::mem::size_of::<crate::unknown_fields::UnknownField>();
+            let merge = |records: usize| {
+                let mut dec = crate::text::TextDecoder::new("a {n: 1} b {n: 2}")
+                    .with_element_memory_limit(records * record);
+                dec.read_field_name().unwrap();
+                group_merge_text::<Inner>(&mut dec, 120)?;
+                dec.read_field_name().unwrap();
+                group_merge_text::<Inner>(&mut dec, 120)
+            };
+            // A record for each group, and one for the field in it.
+            merge(4).unwrap();
+            let err = merge(3).unwrap_err();
+            assert_eq!(
+                err.kind,
+                crate::text::ParseErrorKind::ElementMemoryLimitExceeded
+            );
         }
 
         type RepeatedHelpers = (
