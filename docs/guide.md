@@ -531,16 +531,21 @@ Download the binaries for your platform from the [releases page](https://github.
 gh release download v0.7.0 --repo anthropics/buffa \
     --pattern 'protoc-gen-buffa*-linux-x86_64*'
 
-# Verify with GitHub attestations (requires gh CLI ≥ 2.49)
-gh attestation verify protoc-gen-buffa-v0.7.0-linux-x86_64 --repo anthropics/buffa
-gh attestation verify protoc-gen-buffa-packaging-v0.7.0-linux-x86_64 --repo anthropics/buffa
+# The workflow and tag that must have built the binaries.
+# If the release was rebuilt by hand, this ends in @refs/heads/main.
+identity=https://github.com/anthropics/buffa/.github/workflows/release.yml@refs/tags/v0.7.0
 
-# Or with cosign (standalone, no gh required) — shown for one binary.
-# If the release was rebuilt by hand, the identity ends in @refs/heads/main.
+# Verify with GitHub attestations (requires gh CLI ≥ 2.49)
+gh attestation verify protoc-gen-buffa-v0.7.0-linux-x86_64 \
+    --repo anthropics/buffa --cert-identity "$identity"
+gh attestation verify protoc-gen-buffa-packaging-v0.7.0-linux-x86_64 \
+    --repo anthropics/buffa --cert-identity "$identity"
+
+# Or with cosign (standalone, no gh required) — shown for one binary
 cosign verify-blob \
     --signature protoc-gen-buffa-v0.7.0-linux-x86_64.sig \
     --certificate protoc-gen-buffa-v0.7.0-linux-x86_64.pem \
-    --certificate-identity https://github.com/anthropics/buffa/.github/workflows/release.yml@refs/tags/v0.7.0 \
+    --certificate-identity "$identity" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     protoc-gen-buffa-v0.7.0-linux-x86_64
 
