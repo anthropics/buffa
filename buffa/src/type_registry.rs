@@ -48,9 +48,9 @@ fn any_type_name(type_url: &str) -> Option<&str> {
     (!type_name.is_empty()).then_some(type_name)
 }
 
-/// Maximum nesting depth of expansions in one JSON or text serialization. An
-/// expansion is a `google.protobuf.Any` payload or the value of a message
-/// extension.
+/// Maximum nesting depth of expansions in one JSON or text serialization, and
+/// in one parse. An expansion is a `google.protobuf.Any` payload or the value
+/// of a message extension.
 ///
 /// Both are stored as encoded bytes, so a decoder spends one
 /// [`RECURSION_LIMIT`](crate::RECURSION_LIMIT) level on a chain of any length.
@@ -62,11 +62,22 @@ fn any_type_name(type_url: &str) -> Option<&str> {
 /// expansion, so the stack that a serialization needs grows with the product
 /// of the two limits.
 ///
-/// The cap is 10, or 100 without the `std` feature, because all threads then
-/// share one count of JSON expansions.
+/// A parse reads each expanded message by value, which takes stack in
+/// proportion to the size of the message's struct. Its cap is the same, so it
+/// accepts every expansion depth that serialization writes.
+///
+/// The cap is 10. Without the `std` feature, this constant is 100, because all
+/// threads then share one count of JSON expansions. Text format counts each
+/// serialization or parse by itself, so its cap is always 10. A text parse
+/// accepts an 11th level, because an extension past the cap is written with an
+/// empty body.
 /// [`DecodeOptions::with_recursion_limit`](crate::DecodeOptions::with_recursion_limit)
-/// does not move it, since it bounds serialization rather than decoding.
+/// does not move it, since that bounds the binary decoder.
 pub const MAX_ANY_EXPANSION_DEPTH: u32 = if cfg!(feature = "std") { 10 } else { 100 };
+
+/// [`MAX_ANY_EXPANSION_DEPTH`] for text format, with or without `std`.
+#[cfg(feature = "text")]
+pub(crate) const MAX_TEXT_EXPANSION_DEPTH: u32 = 10;
 
 // ── Any-expansion depth tracking ───────────────────────────────────────────
 //
@@ -141,7 +152,7 @@ mod any_depth {
 }
 
 /// Scope guard that releases one level of `Any` expansion depth on drop,
-/// including when the serializer returns early with an error.
+/// including when the conversion returns early with an error.
 #[cfg(feature = "json")]
 #[doc(hidden)]
 #[derive(Debug)]
@@ -156,7 +167,7 @@ impl Drop for AnyExpansionGuard {
 
 /// Enter one level of JSON expansion, or return `None` at the cap.
 ///
-/// Hold the returned guard for the duration of the nested serialization. A
+/// Hold the returned guard for the duration of the nested conversion. A
 /// `None` return means the caller should refuse rather than recurse — see
 /// [`MAX_ANY_EXPANSION_DEPTH`] for why the decoder's recursion limit does not
 /// already cover this.
@@ -175,6 +186,16 @@ pub fn enter_any_expansion() -> Option<AnyExpansionGuard> {
 pub(crate) fn is_outermost_expansion() -> bool {
     any_depth::is_outermost()
 }
+
+/// The error where [`enter_any_expansion`] returns `None`.
+#[cfg(feature = "json")]
+#[doc(hidden)]
+pub const ANY_EXPANSION_TOO_DEEP: &str = if cfg!(feature = "std") {
+    "Any values and extensions nested deeper than 10 levels (MAX_ANY_EXPANSION_DEPTH)"
+} else {
+    "Any values and extensions nested deeper than 100 levels (MAX_ANY_EXPANSION_DEPTH), \
+     which all threads share without the `std` feature"
+};
 
 // ── JSON re-exports ────────────────────────────────────────────────────────
 

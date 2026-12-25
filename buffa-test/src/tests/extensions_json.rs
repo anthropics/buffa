@@ -4,10 +4,12 @@
 
 use super::install_type_registry;
 use crate::extjson::__buffa::ext::{
-    ANN, ANNS, BIGS, COLOR, COLORS, KID, KIDS, NULL_VALUE, NULL_VALUES, NUMS, VALUE, VALUES, WEIGHT,
+    ANN, ANNS, BIGS, BRANCH, COLOR, COLORS, KID, KIDS, NULL_VALUE, NULL_VALUES, NUMS, VALUE,
+    VALUES, WEIGHT,
 };
-use crate::extjson::{Ann, Carrier, Color, Tree};
+use crate::extjson::{Ann, Branch, Carrier, Color, Tree};
 use buffa::{Enumeration, ExtensionSet};
+use buffa_types::google::protobuf::Any;
 
 /// Serialize `carrier` to JSON, then deserialize back. Asserts the intermediate
 /// JSON matches `expected`, and returns the round-tripped carrier.
@@ -270,6 +272,99 @@ fn nested_extensions_are_expanded_up_to_the_cap() {
         // The first extension past the cap has an empty body.
         let text = buffa::text::encode_to_string(&tree);
         assert_eq!(text.matches('[').count(), cap + 1, "{text}");
+    }
+}
+
+#[test]
+fn text_reads_nested_expansions_up_to_one_past_the_cap() {
+    let kid = |body: String| format!("[buffa.test.extjson.kid] {{{body}}}");
+    let kids = |body: String| format!("[buffa.test.extjson.kids]: [{{{body}}}]");
+    let branch = |body: String| format!("[buffa.test.extjson.branch] {{tree {{{body}}}}}");
+    let any = |body: String| format!("any {{[{}] {{{body}}}}}", Tree::TYPE_URL);
+
+    install_type_registry();
+    // The encoder writes an extension past its cap with an empty body.
+    let deepest = 11;
+    let wraps: [&[&dyn Fn(String) -> String]; 5] = [
+        &[&kid],
+        &[&kids],
+        &[&branch],
+        &[&any],
+        &[&any, &kid, &branch],
+    ];
+    for wraps in wraps {
+        let nest = |depth| {
+            let wraps = wraps.iter().cycle().take(depth);
+            wraps.fold(String::new(), |body, wrap| wrap(body))
+        };
+        let tree: Tree = buffa::text::decode_from_str(&nest(deepest)).expect("within the cap");
+        let written = buffa::text::encode_to_string(&tree);
+        buffa::text::decode_from_str::<Tree>(&written).expect("what the encoder writes");
+        // Nesting in an earlier value doesn't count for the next one.
+        let twice = format!("{} {}", nest(deepest), nest(deepest));
+        buffa::text::decode_from_str::<Tree>(&twice).expect("within the cap twice");
+
+        let err = buffa::text::decode_from_str::<Tree>(&nest(deepest + 1)).unwrap_err();
+        assert_eq!(
+            err.kind,
+            buffa::text::ParseErrorKind::RecursionLimitExceeded
+        );
+    }
+}
+
+#[test]
+fn json_reads_nested_expansions_up_to_the_cap() {
+    let kid = |tree| {
+        let mut parent = Tree::default();
+        parent.set_extension(&KID, tree);
+        parent
+    };
+    let kids = |tree| {
+        let mut parent = Tree::default();
+        parent.set_extension(&KIDS, vec![tree]);
+        parent
+    };
+    let branch = |tree| {
+        let mut parent = Tree::default();
+        parent.set_extension(
+            &BRANCH,
+            Branch {
+                tree: buffa::MessageField::some(tree),
+                ..Default::default()
+            },
+        );
+        parent
+    };
+    let any = |tree: Tree| Tree {
+        any: buffa::MessageField::some(Any::pack_message(&tree)),
+        ..Default::default()
+    };
+
+    install_type_registry();
+    let cap = buffa::type_registry::MAX_ANY_EXPANSION_DEPTH as usize;
+    // The last one alternates, so `Any` and extensions must share the count.
+    let wraps: [&[&dyn Fn(Tree) -> Tree]; 5] = [
+        &[&kid],
+        &[&kids],
+        &[&branch],
+        &[&any],
+        &[&any, &kid, &branch],
+    ];
+    for (case, wraps) in wraps.into_iter().enumerate() {
+        let nest = |depth| {
+            let wraps = wraps.iter().cycle().take(depth);
+            wraps.fold(Tree::default(), |tree, wrap| wrap(tree))
+        };
+        let at_cap = nest(cap);
+        let json = serde_json::to_string(&at_cap).expect("within the cap");
+        assert_eq!(serde_json::from_str::<Tree>(&json).unwrap(), at_cap);
+
+        let past_cap = format!(r#"{{"[buffa.test.extjson.kid]":{json}}}"#);
+        let err = serde_json::from_str::<Tree>(&past_cap).unwrap_err();
+        let err = err.to_string();
+        assert!(err.contains(&format!("{cap} levels")), "case {case}: {err}");
+        // The refusal released every level it had entered.
+        assert_eq!(serde_json::from_str::<Tree>(&json).unwrap(), at_cap);
     }
 }
 

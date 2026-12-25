@@ -1,0 +1,4 @@
+kind: Breaking changes
+body: |-
+    **Parsing JSON limits how deeply message extensions and `google.protobuf.Any` payloads nest** (#947). JSON that nests them more than `MAX_ANY_EXPANSION_DEPTH` (10) levels deep, counted together, is now an error for a generated message. Only the parser's own limit of 128 levels applied before. Each level takes stack in proportion to the size of the message's struct, so untrusted JSON could overflow the stack of a program that installs a type registry. Serialization has the same limit. For data that nests deeper, replace some of the `Any` values and extensions with ordinary message fields, or use `DynamicMessage`, which this doesn't affect. Without the `std` feature, the limit is 100, and what other threads convert at the same time counts towards it too.
+time: 2026-12-24T22:10:00+00:00

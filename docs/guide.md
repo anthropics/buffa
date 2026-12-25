@@ -1406,10 +1406,12 @@ If you accept untrusted JSON into a *generated* message, impose your own bound b
 
 Serializing a generated message as JSON or textproto expands the `google.protobuf.Any` payloads and registered message extensions in it: each is decoded and then serialized in turn. The decode limits cannot see that nesting, because both are stored as encoded bytes and a chain of any length costs the decoder a single recursion level. (The reflective `DynamicMessage` JSON codec bounds the same nesting with the serialization budget described above.)
 
-Expansion depth is capped at `buffa::type_registry::MAX_ANY_EXPANSION_DEPTH` (10, or 100 without the `std` feature), with `Any` payloads and extensions counted together. The cap is a constant and `DecodeOptions::with_recursion_limit` does not move it, because it bounds serialization rather than decoding. Past the cap:
+Expansion depth is capped at `buffa::type_registry::MAX_ANY_EXPANSION_DEPTH` (10), with `Any` payloads and extensions counted together. The cap is a constant and `DecodeOptions::with_recursion_limit` does not move it, because that bounds the binary decoder. Without the `std` feature, JSON has a cap of 100 that all threads share; text format keeps 10. Past the cap:
 
-- **JSON** serialization returns an error.
-- **Textproto** writes an `Any` in the unexpanded `type_url: "..." value: "..."` form, and an extension with an empty body, so the text can omit data. There is no error channel in that path beyond a writer failure.
+- **JSON** serialization returns an error. Parsing JSON into a generated message has the same cap and also returns an error.
+- **Textproto** writes an `Any` in the unexpanded `type_url: "..." value: "..."` form, and an extension with an empty body, so the text can omit data. There is no error channel in that path beyond a writer failure. Parsing text accepts that empty extension as an 11th level, and returns `ParseErrorKind::RecursionLimitExceeded` past it.
+
+For data that nests deeper, replace some of the `Any` values and extensions with ordinary message fields, which don't count. Or convert the JSON with `DynamicMessage`, whose own limit for serialization is 100 levels of messages, `Any` payloads and extensions together.
 
 ## Zero-copy views
 

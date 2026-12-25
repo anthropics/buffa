@@ -36,6 +36,10 @@ pub struct TextDecoder<'a> {
     /// [`ParseErrorKind::ElementMemoryLimitExceeded`] for the amplification
     /// it bounds.
     elem_remaining: usize,
+    /// Nesting depth of the `Any` and extension values being read. Each is
+    /// read into a message by value, which takes stack in proportion to the
+    /// size of its struct.
+    expansion_depth: u32,
 }
 
 impl<'a> TextDecoder<'a> {
@@ -45,6 +49,7 @@ impl<'a> TextDecoder<'a> {
             tok: Tokenizer::new(input),
             last_name_pos: 0,
             elem_remaining: crate::DEFAULT_ELEMENT_MEMORY_LIMIT,
+            expansion_depth: 0,
         }
     }
 
@@ -736,8 +741,24 @@ impl<'a> TextDecoder<'a> {
         let url = normalize_bracket_name(name).ok_or_else(|| self.unknown_field())?;
         let entry =
             crate::type_registry::global_text_any(&url).ok_or_else(|| self.unknown_field())?;
-        let bytes = (entry.text_merge)(self)?;
+        let bytes = self.read_expansion(entry.text_merge)?;
         Ok((url, bytes))
+    }
+
+    /// Run `read`, which reads the value of an `Any` or an extension.
+    fn read_expansion<T>(
+        &mut self,
+        read: impl FnOnce(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<T, ParseError> {
+        // One level more than `TextEncoder` expands, because it writes an
+        // extension past its cap with an empty body.
+        if self.expansion_depth > crate::type_registry::MAX_TEXT_EXPANSION_DEPTH {
+            return Err(self.tok.err_here(ParseErrorKind::RecursionLimitExceeded));
+        }
+        self.expansion_depth += 1;
+        let result = read(self);
+        self.expansion_depth -= 1;
+        result
     }
 
     /// Parse an extension bracket body: the `[pkg.ext] { ... }` form.
@@ -773,7 +794,7 @@ impl<'a> TextDecoder<'a> {
         if entry.extendee != extendee {
             return Err(self.unknown_field());
         }
-        (entry.text_merge)(self, entry.number)
+        self.read_expansion(|dec| (entry.text_merge)(dec, entry.number))
     }
 
     /// Consume a field's value without interpreting it.

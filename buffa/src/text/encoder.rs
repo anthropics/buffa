@@ -15,7 +15,7 @@ use alloc::string::String;
 use core::fmt::Write;
 
 use super::string::{escape_bytes, escape_str};
-use crate::type_registry::MAX_ANY_EXPANSION_DEPTH;
+use crate::type_registry::MAX_TEXT_EXPANSION_DEPTH;
 use crate::unknown_fields::{UnknownFieldData, UnknownFields};
 
 /// Depth cap for heuristically parsing length-delimited unknown fields as
@@ -55,8 +55,8 @@ pub struct TextEncoder<'a> {
     w: &'a mut dyn Write,
     depth: u32,
     /// Nesting depth of `Any` and extension expansions on the current path,
-    /// bounded by [`MAX_ANY_EXPANSION_DEPTH`]. Separate from `depth`, which counts
-    /// textproto braces for indentation and is not a bound.
+    /// bounded by [`MAX_TEXT_EXPANSION_DEPTH`]. Separate from `depth`, which
+    /// counts textproto braces for indentation and is not a bound.
     expansion_depth: u32,
     pretty: bool,
     emit_unknown: bool,
@@ -331,7 +331,7 @@ impl<'a> TextEncoder<'a> {
         // An `Any` whose payload is another `Any` re-enters here through the
         // registered encoder. Past the cap, fall back to the vanilla
         // `type_url`/`value` form: still valid textproto, and finite.
-        if self.expansion_depth >= MAX_ANY_EXPANSION_DEPTH {
+        if self.expansion_depth >= MAX_TEXT_EXPANSION_DEPTH {
             return Ok(false);
         }
         self.any_name = Some(type_url.into());
@@ -363,7 +363,7 @@ impl<'a> TextEncoder<'a> {
     /// message or group extension.
     /// Unregistered field numbers are left for the caller's
     /// [`write_unknown_fields`](Self::write_unknown_fields) (debug-only,
-    /// default off). An extension nested past [`MAX_ANY_EXPANSION_DEPTH`] is
+    /// default off). An extension nested more than 10 expansions deep is
     /// written with an empty body, and one that exceeds the element-memory limit
     /// as a bytes literal of its records.
     ///
@@ -398,7 +398,7 @@ impl<'a> TextEncoder<'a> {
                 continue;
             };
             self.write_extension_name(entry.full_name)?;
-            if self.expansion_depth >= MAX_ANY_EXPANSION_DEPTH {
+            if self.expansion_depth >= MAX_TEXT_EXPANSION_DEPTH {
                 self.write_map_entry(|_| Ok(()))?;
                 continue;
             }
