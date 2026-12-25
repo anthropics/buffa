@@ -1,0 +1,5 @@
+kind: Fixed
+body: |-
+    **A large `Any` or message extension no longer reads as empty when it exceeds the element-memory limit** (#927). Textproto printed `{}` for it, and text and JSON dropped the end of a repeated extension. Textproto now writes such an `Any` in its `type_url`/`value` form and such an extension as a bytes literal that holds its records in wire format, which does not parse as a message. JSON serialization fails with an error that names the limit. Textproto also writes an `Any` over the recursion or unknown-field limit in its `type_url`/`value` form. A malformed value still prints `{}` in textproto.
+    The element-memory limit for these values, and for `ExtensionSet::extension`, is now 32 bytes for each encoded byte, but at least 32 MiB and at most 256 MiB, so more valid data fits. A 4 MiB value can use 128 MiB, and one of 8 MiB or more 256 MiB. When JSON or textproto writes an `Any` or extension that is inside another one, the limit of the inner one stays 32 MiB. It also stays 32 MiB for JSON without the `std` feature.
+time: 2026-12-25T12:00:01.000000000+00:00

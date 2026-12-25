@@ -1,0 +1,5 @@
+kind: Fixed
+body: |-
+    **Links between types in proto comments work wherever the generated code is mounted** (#896).
+    Links to a type in another module only worked if the code was at the crate root, and never for packages with a keyword in their name, such as `google.type`. `ALLOW_LINTS` now includes `rustdoc::redundant_explicit_links`, which some links set off.
+time: 2026-12-13T18:32:00Z
