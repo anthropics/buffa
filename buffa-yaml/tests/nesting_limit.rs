@@ -16,5 +16,14 @@ fn nested_any_values_are_refused_past_ten_levels() {
     };
     buffa_yaml::from_str::<Any>(&nest(10)).expect("within the cap");
     let err = buffa_yaml::from_str::<Any>(&nest(11)).unwrap_err();
-    assert!(err.to_string().contains("deeper than 10 levels"), "{err}");
+    assert!(
+        err.to_string().starts_with("YAML deserialization failed"),
+        "{err}"
+    );
+    // Check the cause before the public YAML boundary removes carrier text.
+    let cause = serde_norway::from_str::<Any>(&nest(11)).unwrap_err();
+    assert!(
+        cause.to_string().contains("deeper than 10 levels"),
+        "{cause}"
+    );
 }

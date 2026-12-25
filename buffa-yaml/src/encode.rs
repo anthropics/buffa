@@ -17,7 +17,7 @@ pub fn to_string<M>(msg: &M) -> Result<String, Error>
 where
     M: Message + serde::Serialize,
 {
-    serde_norway::to_string(msg).map_err(Error::from_carrier)
+    serde_norway::to_string(msg).map_err(Error::from_encode_carrier)
 }
 
 /// Serialize a protobuf message to a YAML byte stream.
@@ -36,7 +36,7 @@ where
 {
     let capture = IoErrorCapture::default();
     serde_norway::to_writer(CapturedIo::new(w, capture.clone()), msg)
-        .map_err(|inner| Error::from_carrier_with_io_error_kind(inner, capture.error_kind()))
+        .map_err(|inner| Error::from_encode_carrier_with_io_error_kind(inner, capture.error_kind()))
 }
 
 /// Serialize a zero-copy message view to a YAML string.
@@ -59,7 +59,7 @@ pub fn to_string_view<'a, V>(view: &V) -> Result<String, Error>
 where
     V: MessageView<'a> + serde::Serialize,
 {
-    serde_norway::to_string(view).map_err(Error::from_carrier)
+    serde_norway::to_string(view).map_err(Error::from_encode_carrier)
 }
 
 /// Serialize a zero-copy message view to a YAML byte stream.
@@ -78,5 +78,5 @@ where
 {
     let capture = IoErrorCapture::default();
     serde_norway::to_writer(CapturedIo::new(w, capture.clone()), view)
-        .map_err(|inner| Error::from_carrier_with_io_error_kind(inner, capture.error_kind()))
+        .map_err(|inner| Error::from_encode_carrier_with_io_error_kind(inner, capture.error_kind()))
 }

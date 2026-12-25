@@ -27,12 +27,12 @@ use serde::de::{
 use serde_json::Number;
 
 /// The key under which `serde_json` hands over the text of a number.
-const KEY: &str = "$serde_json::private::Number";
+pub(super) const KEY: &str = "$serde_json::private::Number";
 
 /// Returns whether `serde_json` hands numbers to a visitor as objects, which
 /// it does when any crate in the build enables `arbitrary_precision`.
 #[inline]
-fn numbers_are_objects() -> bool {
+pub(super) fn numbers_are_objects() -> bool {
     const UNKNOWN: u8 = 0;
     const NO: u8 = 1;
     const YES: u8 = 2;
@@ -70,9 +70,9 @@ pub(super) fn classify<'de, A: MapAccess<'de>>(mut map: A) -> Result<Object<A>, 
     if !numbers_are_objects() {
         return Ok(Object::Map(Entries { first: None, map }));
     }
-    match map.next_key::<String>()? {
+    match map.next_key_seed(super::StringKeySeed)? {
         Some(key) if key == KEY => {
-            let text: String = map.next_value()?;
+            let text = map.next_value_seed(super::StringKeySeed)?;
             text.parse().map(Object::Number).map_err(A::Error::custom)
         }
         first => Ok(Object::Map(Entries {
@@ -197,12 +197,26 @@ pub fn deserialize_any<'de, D: Deserializer<'de>, V: Visitor<'de>>(
     deserializer: D,
     visitor: V,
 ) -> Result<V::Value, D::Error> {
-    deserializer.deserialize_any(NumberVisitor(visitor))
+    deserializer.deserialize_any(NumberVisitor::<_, false>(visitor))
+}
+
+/// Preserve the integer kind for enum visitors. They report an out-of-range
+/// integer differently from a fractional value, even when it exceeds 64 bits.
+///
+/// # Errors
+///
+/// Returns the errors of the deserializer and enum visitor.
+#[doc(hidden)]
+pub fn deserialize_enum_number<'de, D: Deserializer<'de>, V: Visitor<'de>>(
+    deserializer: D,
+    visitor: V,
+) -> Result<V::Value, D::Error> {
+    deserializer.deserialize_any(NumberVisitor::<_, true>(visitor))
 }
 
 /// Forwards every call to the visitor inside it, except that a number which
 /// arrives as an object goes to a number method.
-struct NumberVisitor<V>(V);
+struct NumberVisitor<V, const ENUM: bool>(V);
 
 macro_rules! forward {
     ($($method:ident($ty:ty),)*) => {$(
@@ -213,7 +227,7 @@ macro_rules! forward {
     )*};
 }
 
-impl<'de, V: Visitor<'de>> Visitor<'de> for NumberVisitor<V> {
+impl<'de, V: Visitor<'de>, const ENUM: bool> Visitor<'de> for NumberVisitor<V, ENUM> {
     type Value = V::Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -239,18 +253,26 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for NumberVisitor<V> {
     // buffered in a `serde_json::Value` arrives here. Without it, `serde_json`
     // has already parsed that integer as an `f64`.
     fn visit_i128<E: Error>(self, v: i128) -> Result<V::Value, E> {
-        if numbers_are_objects() {
-            self.0.visit_f64(v as f64)
+        if ENUM || !numbers_are_objects() {
+            return self.0.visit_i128(v);
+        }
+        if let Ok(value) = u64::try_from(v) {
+            self.0.visit_u64(value)
+        } else if let Ok(value) = i64::try_from(v) {
+            self.0.visit_i64(value)
         } else {
-            self.0.visit_i128(v)
+            self.0.visit_f64(v as f64)
         }
     }
 
     fn visit_u128<E: Error>(self, v: u128) -> Result<V::Value, E> {
-        if numbers_are_objects() {
-            self.0.visit_f64(v as f64)
+        if ENUM || !numbers_are_objects() {
+            return self.0.visit_u128(v);
+        }
+        if let Ok(value) = u64::try_from(v) {
+            self.0.visit_u64(value)
         } else {
-            self.0.visit_u128(v)
+            self.0.visit_f64(v as f64)
         }
     }
 
@@ -289,6 +311,14 @@ impl<'de, V: Visitor<'de>> Visitor<'de> for NumberVisitor<V> {
             Object::Map(entries) => return self.0.visit_map(entries),
             Object::Number(number) => number,
         };
+        if ENUM {
+            if let Some(v) = number.as_u128() {
+                return self.0.visit_u128(v);
+            }
+            if let Some(v) = number.as_i128() {
+                return self.0.visit_i128(v);
+            }
+        }
         if let Some(v) = number.as_u64() {
             self.0.visit_u64(v)
         } else if let Some(v) = number.as_i64() {

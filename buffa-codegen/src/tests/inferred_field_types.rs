@@ -148,7 +148,9 @@ fn an_untyped_field_generates_what_its_typed_form_does() {
         let untyped = generate_one(untyped_file(), &config).expect("untyped set generates");
         assert_eq!(untyped, typed);
         assert!(
-            !untyped.contains("f64"),
+            // The JSON kind-rejection macro mentions f64 as a visitor
+            // callback even when the schema contains no floating fields.
+            !untyped.replace("u128, f64, str, bytes", "").contains("f64"),
             "no field became a double:\n{untyped}"
         );
     }

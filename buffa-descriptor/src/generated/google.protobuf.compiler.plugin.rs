@@ -43,7 +43,11 @@ pub struct Version {
     /// Field 4: `suffix`
     #[cfg_attr(
         feature = "json",
-        serde(rename = "suffix", skip_serializing_if = "::core::option::Option::is_none")
+        serde(
+            rename = "suffix",
+            with = "::buffa::json_helpers::opt_string",
+            skip_serializing_if = "::core::option::Option::is_none"
+        )
     )]
     pub suffix: ::core::option::Option<::buffa::alloc::string::String>,
     #[cfg_attr(feature = "json", serde(skip))]
@@ -290,6 +294,20 @@ impl<'de> ::serde::Deserialize<'de> for Version {
             ) -> ::core::fmt::Result {
                 f.write_str("struct Version")
             }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
@@ -299,6 +317,14 @@ impl<'de> ::serde::Deserialize<'de> for Version {
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct Version",
+                                ),
+                            );
+                        }
                         "major" => {
                             ::buffa::json_helpers::check_duplicate(
                                 &mut __seen[0],
@@ -334,10 +360,11 @@ impl<'de> ::serde::Deserialize<'de> for Version {
                                 &mut __seen[3],
                                 "suffix",
                             )?;
-                            ::buffa::json_helpers::next_value_into(
-                                &mut map,
-                                &mut __r.suffix,
-                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.suffix, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
                         }
                         _ => {
                             map.next_value::<::serde::de::IgnoredAny>()?;
@@ -349,11 +376,15 @@ impl<'de> ::serde::Deserialize<'de> for Version {
         }
         ::buffa::Message::clear(place);
         let __visitor = __BuffaVisitor(place);
-        d.deserialize_struct(
-            "Version",
-            &["major", "minor", "patch", "suffix"],
-            __visitor,
-        )
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct(
+                "Version",
+                &["major", "minor", "patch", "suffix"],
+                __visitor,
+            )
+        }
     }
 }
 #[cfg(feature = "json")]
@@ -401,8 +432,8 @@ pub struct CodeGeneratorRequest {
         serde(
             rename = "fileToGenerate",
             alias = "file_to_generate",
-            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            with = "::buffa::json_helpers::native_seq",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec"
         )
     )]
     pub file_to_generate: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
@@ -413,6 +444,7 @@ pub struct CodeGeneratorRequest {
         feature = "json",
         serde(
             rename = "parameter",
+            with = "::buffa::json_helpers::opt_string",
             skip_serializing_if = "::core::option::Option::is_none"
         )
     )]
@@ -783,6 +815,20 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorRequest {
             ) -> ::core::fmt::Result {
                 f.write_str("struct CodeGeneratorRequest")
             }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
@@ -792,6 +838,14 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorRequest {
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct CodeGeneratorRequest",
+                                ),
+                            );
+                        }
                         "fileToGenerate" | "file_to_generate" => {
                             ::buffa::json_helpers::check_duplicate(
                                 &mut __seen[0],
@@ -800,7 +854,7 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorRequest {
                             ::buffa::__next_value_into!(
                                 map, __r.file_to_generate, ::buffa::alloc::vec::Vec <
                                 ::buffa::alloc::string::String >,
-                                ::buffa::json_helpers::null_as_default
+                                ::buffa::json_helpers::native_seq::deserialize
                             );
                         }
                         "parameter" => {
@@ -808,10 +862,11 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorRequest {
                                 &mut __seen[1],
                                 "parameter",
                             )?;
-                            ::buffa::json_helpers::next_value_into(
-                                &mut map,
-                                &mut __r.parameter,
-                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.parameter, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
                         }
                         "protoFile" | "proto_file" => {
                             ::buffa::json_helpers::check_duplicate(
@@ -855,21 +910,25 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorRequest {
         }
         ::buffa::Message::clear(place);
         let __visitor = __BuffaVisitor(place);
-        d.deserialize_struct(
-            "CodeGeneratorRequest",
-            &[
-                "fileToGenerate",
-                "file_to_generate",
-                "parameter",
-                "protoFile",
-                "proto_file",
-                "sourceFileDescriptors",
-                "source_file_descriptors",
-                "compilerVersion",
-                "compiler_version",
-            ],
-            __visitor,
-        )
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct(
+                "CodeGeneratorRequest",
+                &[
+                    "fileToGenerate",
+                    "file_to_generate",
+                    "parameter",
+                    "protoFile",
+                    "proto_file",
+                    "sourceFileDescriptors",
+                    "source_file_descriptors",
+                    "compilerVersion",
+                    "compiler_version",
+                ],
+                __visitor,
+            )
+        }
     }
 }
 #[cfg(feature = "json")]
@@ -919,7 +978,11 @@ pub struct CodeGeneratorResponse {
     /// Field 1: `error`
     #[cfg_attr(
         feature = "json",
-        serde(rename = "error", skip_serializing_if = "::core::option::Option::is_none")
+        serde(
+            rename = "error",
+            with = "::buffa::json_helpers::opt_string",
+            skip_serializing_if = "::core::option::Option::is_none"
+        )
     )]
     pub error: ::core::option::Option<::buffa::alloc::string::String>,
     /// A bitmask of supported features that the code generator supports.
@@ -1270,6 +1333,20 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorResponse {
             ) -> ::core::fmt::Result {
                 f.write_str("struct CodeGeneratorResponse")
             }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
@@ -1279,15 +1356,24 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorResponse {
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct CodeGeneratorResponse",
+                                ),
+                            );
+                        }
                         "error" => {
                             ::buffa::json_helpers::check_duplicate(
                                 &mut __seen[0],
                                 "error",
                             )?;
-                            ::buffa::json_helpers::next_value_into(
-                                &mut map,
-                                &mut __r.error,
-                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.error, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
                         }
                         "supportedFeatures" | "supported_features" => {
                             ::buffa::json_helpers::check_duplicate(
@@ -1340,20 +1426,24 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorResponse {
         }
         ::buffa::Message::clear(place);
         let __visitor = __BuffaVisitor(place);
-        d.deserialize_struct(
-            "CodeGeneratorResponse",
-            &[
-                "error",
-                "supportedFeatures",
-                "supported_features",
-                "minimumEdition",
-                "minimum_edition",
-                "maximumEdition",
-                "maximum_edition",
-                "file",
-            ],
-            __visitor,
-        )
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct(
+                "CodeGeneratorResponse",
+                &[
+                    "error",
+                    "supportedFeatures",
+                    "supported_features",
+                    "minimumEdition",
+                    "minimum_edition",
+                    "maximumEdition",
+                    "maximum_edition",
+                    "file",
+                ],
+                __visitor,
+            )
+        }
     }
 }
 #[cfg(feature = "json")]
@@ -1429,72 +1519,7 @@ pub mod code_generator_response {
             fn deserialize<__D: ::serde::Deserializer<'de>>(
                 d: __D,
             ) -> ::core::result::Result<Self, __D::Error> {
-                struct __BuffaVisitor;
-                impl ::serde::de::Visitor<'_> for __BuffaVisitor {
-                    type Value = Feature;
-                    fn expecting(
-                        &self,
-                        f: &mut ::core::fmt::Formatter<'_>,
-                    ) -> ::core::fmt::Result {
-                        f.write_str(
-                            concat!(
-                                "a string, integer, or null for ", stringify!(Feature)
-                            ),
-                        )
-                    }
-                    fn visit_str<__E: ::serde::de::Error>(
-                        self,
-                        v: &str,
-                    ) -> ::core::result::Result<Feature, __E> {
-                        <Feature as ::buffa::Enumeration>::from_proto_name(v)
-                            .ok_or_else(|| {
-                                ::serde::de::Error::invalid_value(
-                                    ::serde::de::Unexpected::Str(v),
-                                    &"a known enum variant name",
-                                )
-                            })
-                    }
-                    fn visit_i64<__E: ::serde::de::Error>(
-                        self,
-                        v: i64,
-                    ) -> ::core::result::Result<Feature, __E> {
-                        let v32 = i32::try_from(v)
-                            .map_err(|_| {
-                                ::serde::de::Error::custom(
-                                    ::buffa::alloc::format!("enum value {v} out of i32 range"),
-                                )
-                            })?;
-                        <Feature as ::buffa::Enumeration>::from_i32(v32)
-                            .ok_or_else(|| {
-                                ::serde::de::Error::custom(
-                                    ::buffa::alloc::format!("unknown enum value {v32}"),
-                                )
-                            })
-                    }
-                    fn visit_u64<__E: ::serde::de::Error>(
-                        self,
-                        v: u64,
-                    ) -> ::core::result::Result<Feature, __E> {
-                        let v32 = i32::try_from(v)
-                            .map_err(|_| {
-                                ::serde::de::Error::custom(
-                                    ::buffa::alloc::format!("enum value {v} out of i32 range"),
-                                )
-                            })?;
-                        <Feature as ::buffa::Enumeration>::from_i32(v32)
-                            .ok_or_else(|| {
-                                ::serde::de::Error::custom(
-                                    ::buffa::alloc::format!("unknown enum value {v32}"),
-                                )
-                            })
-                    }
-                    fn visit_unit<__E: ::serde::de::Error>(
-                        self,
-                    ) -> ::core::result::Result<Feature, __E> {
-                        ::core::result::Result::Ok(::core::default::Default::default())
-                    }
-                }
-                d.deserialize_any(__BuffaVisitor)
+                ::buffa::json_helpers::closed_enum::deserialize_strict(d)
             }
         }
         impl ::buffa::json_helpers::ProtoElemJson for Feature {
@@ -1573,6 +1598,7 @@ pub mod code_generator_response {
             feature = "json",
             serde(
                 rename = "name",
+                with = "::buffa::json_helpers::opt_string",
                 skip_serializing_if = "::core::option::Option::is_none"
             )
         )]
@@ -1621,6 +1647,7 @@ pub mod code_generator_response {
             serde(
                 rename = "insertionPoint",
                 alias = "insertion_point",
+                with = "::buffa::json_helpers::opt_string",
                 skip_serializing_if = "::core::option::Option::is_none"
             )
         )]
@@ -1632,6 +1659,7 @@ pub mod code_generator_response {
             feature = "json",
             serde(
                 rename = "content",
+                with = "::buffa::json_helpers::opt_string",
                 skip_serializing_if = "::core::option::Option::is_none"
             )
         )]
@@ -1937,6 +1965,20 @@ pub mod code_generator_response {
                 ) -> ::core::fmt::Result {
                     f.write_str("struct File")
                 }
+                ::buffa::json_helpers::reject_other_json_kinds!(
+                    bool, i64, u64, i128, u128, f64, str, bytes
+                );
+                fn visit_none<__E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<(), __E> {
+                    ::core::result::Result::Ok(())
+                }
+                fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                    self,
+                    tagged: __A,
+                ) -> ::core::result::Result<Self::Value, __A::Error> {
+                    ::buffa::json_helpers::deserialize_tagged(self, tagged)
+                }
                 fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                     self,
                     mut map: __A,
@@ -1947,35 +1989,46 @@ pub mod code_generator_response {
                         .next_key::<::buffa::json_helpers::FieldName>()?
                     {
                         match key.as_str() {
+                            ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                                return ::core::result::Result::Err(
+                                    <__A::Error as ::serde::de::Error>::invalid_type(
+                                        ::serde::de::Unexpected::Other("number"),
+                                        &"struct File",
+                                    ),
+                                );
+                            }
                             "name" => {
                                 ::buffa::json_helpers::check_duplicate(
                                     &mut __seen[0],
                                     "name",
                                 )?;
-                                ::buffa::json_helpers::next_value_into(
-                                    &mut map,
-                                    &mut __r.name,
-                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.name, ::core::option::Option <
+                                    ::buffa::alloc::string::String >,
+                                    ::buffa::json_helpers::opt_string::deserialize
+                                );
                             }
                             "insertionPoint" | "insertion_point" => {
                                 ::buffa::json_helpers::check_duplicate(
                                     &mut __seen[1],
                                     "insertionPoint",
                                 )?;
-                                ::buffa::json_helpers::next_value_into(
-                                    &mut map,
-                                    &mut __r.insertion_point,
-                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.insertion_point, ::core::option::Option <
+                                    ::buffa::alloc::string::String >,
+                                    ::buffa::json_helpers::opt_string::deserialize
+                                );
                             }
                             "content" => {
                                 ::buffa::json_helpers::check_duplicate(
                                     &mut __seen[2],
                                     "content",
                                 )?;
-                                ::buffa::json_helpers::next_value_into(
-                                    &mut map,
-                                    &mut __r.content,
-                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.content, ::core::option::Option <
+                                    ::buffa::alloc::string::String >,
+                                    ::buffa::json_helpers::opt_string::deserialize
+                                );
                             }
                             "generatedCodeInfo" | "generated_code_info" => {
                                 ::buffa::json_helpers::check_duplicate(
@@ -1997,18 +2050,22 @@ pub mod code_generator_response {
             }
             ::buffa::Message::clear(place);
             let __visitor = __BuffaVisitor(place);
-            d.deserialize_struct(
-                "File",
-                &[
-                    "name",
-                    "insertionPoint",
-                    "insertion_point",
-                    "content",
-                    "generatedCodeInfo",
-                    "generated_code_info",
-                ],
-                __visitor,
-            )
+            if d.is_human_readable() {
+                d.deserialize_any(__visitor)
+            } else {
+                d.deserialize_struct(
+                    "File",
+                    &[
+                        "name",
+                        "insertionPoint",
+                        "insertion_point",
+                        "content",
+                        "generatedCodeInfo",
+                        "generated_code_info",
+                    ],
+                    __visitor,
+                )
+            }
         }
     }
     #[cfg(feature = "json")]
