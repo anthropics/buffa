@@ -629,8 +629,11 @@ pub enum PoolError {
     /// legacy groups; editions use `message_encoding = DELIMITED`.
     GroupFieldInProto3 { field: String },
     /// A field or extension in an editions file (edition 2023 or later) has
-    /// `TYPE_GROUP`. Editions declare a message field with
-    /// `features.message_encoding = DELIMITED` instead.
+    /// `TYPE_GROUP`, but its `features.message_encoding` isn't `DELIMITED`.
+    ///
+    /// Editions declare a message field with that feature instead of a group.
+    /// A field that has both links, because some gRPC reflection servers send
+    /// the resolved type.
     GroupFieldInEditions { field: String },
     /// An extension declared in a proto3 file extends a message that is not
     /// an options message. A proto3 file declares extensions only to define
@@ -3178,7 +3181,10 @@ impl DescriptorPool {
         if scope.proto3 && f.r#type == Some(ProtoType::TYPE_GROUP) {
             return Err(PoolError::GroupFieldInProto3 { field: field_fqn });
         }
-        if scope.editions && f.r#type == Some(ProtoType::TYPE_GROUP) {
+        if scope.editions
+            && f.r#type == Some(ProtoType::TYPE_GROUP)
+            && resolved.message_encoding != MessageEncoding::Delimited
+        {
             return Err(PoolError::GroupFieldInEditions { field: field_fqn });
         }
 

@@ -153,6 +153,29 @@ fn group_field_is_rejected() {
 }
 
 #[test]
+fn group_field_with_delimited_encoding_links() {
+    // Some gRPC reflection servers send the resolved type.
+    let delimited = FeatureSet {
+        message_encoding: Some(MessageEncoding::DELIMITED),
+        ..Default::default()
+    };
+    let child = FieldDescriptorProto {
+        type_name: Some(".rules.test.Sample".into()),
+        ..field("child", Label::LABEL_OPTIONAL, Type::TYPE_GROUP)
+    };
+    let pool = link(file(vec![with_features(child.clone(), delimited.clone())])).unwrap();
+    let sample = pool.message_by_name("rules.test.Sample").unwrap();
+    assert!(sample.field_by_name("child").unwrap().is_delimited());
+
+    let mut extension = extension_file(delimited);
+    extension.extension[0].r#type = Some(Type::TYPE_GROUP);
+    extension.extension[0].type_name = child.type_name;
+    let pool = link(extension).unwrap();
+    let flag = pool.extension_by_name("rules.test.flag").unwrap();
+    assert!(flag.field().is_delimited());
+}
+
+#[test]
 fn packed_option_is_rejected() {
     // A string field reports this rule too, not `InvalidPackedOption`.
     for ty in [Type::TYPE_INT32, Type::TYPE_STRING] {
