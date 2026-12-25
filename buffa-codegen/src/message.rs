@@ -153,11 +153,9 @@ fn generate_message_with_nesting(
             let enum_fqn = format!("{}.{}", proto_fqn, enum_name);
             let enum_rust_name = ctx.config.prefixed_type_name(enum_name);
             crate::enumeration::generate_enum(
-                ctx,
+                scope.nested(&enum_fqn, features),
                 e,
                 &enum_rust_name,
-                &enum_fqn,
-                features,
                 resolver,
             )
         })
@@ -842,8 +840,7 @@ fn generate_message_with_nesting(
         }
     };
 
-    let message_doc =
-        crate::comments::doc_attrs_resolved(ctx.comment(proto_fqn), proto_fqn, &ctx.type_map);
+    let message_doc = crate::comments::doc_attrs_resolved(ctx.comment(proto_fqn), scope);
 
     // Scoped #[allow(non_snake_case)] for messages whose emitted member
     // names are non-snake (verbatim camelCase protos, or the collision
@@ -2052,12 +2049,8 @@ fn generate_field(
 
     let field_fqn = format!("{}.{}", proto_fqn, field_name);
     let tag_line = format!("Field {field_number}: `{field_name}`");
-    let doc = crate::comments::doc_attrs_with_tag_resolved(
-        ctx.comment(&field_fqn),
-        &tag_line,
-        proto_fqn,
-        &ctx.type_map,
-    );
+    let doc =
+        crate::comments::doc_attrs_with_tag_resolved(ctx.comment(&field_fqn), &tag_line, scope);
     let serde_attr = if ctx.config.generate_json {
         serde_field_attr(ctx, field, field_name, &info, features)
     } else {

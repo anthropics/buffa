@@ -1113,6 +1113,7 @@ pub const __CODE_GENERATOR_RESPONSE_TEXT_ANY: ::buffa::type_registry::TextAnyEnt
     text_encode: ::buffa::type_registry::any_encode_text::<CodeGeneratorResponse>,
     text_merge: ::buffa::type_registry::any_merge_text::<CodeGeneratorResponse>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod code_generator_response {
     #[allow(unused_imports)]
     use super::*;

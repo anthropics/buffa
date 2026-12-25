@@ -7,7 +7,7 @@ use crate::generated::descriptor::{
 use proc_macro2::{Ident, TokenStream};
 use quote::quote;
 
-use crate::context::CodeGenContext;
+use crate::context::{CodeGenContext, MessageScope};
 use crate::features::ResolvedFeatures;
 use crate::impl_message::{field_bytes_repr, field_string_repr};
 use crate::message::scalar_or_message_type_nested;
@@ -625,8 +625,17 @@ pub fn generate_oneof_enum(
     };
 
     let oneof_fqn = format!("{}.{}", proto_fqn, oneof_name);
-    let oneof_doc =
-        crate::comments::doc_attrs_resolved(ctx.comment(&oneof_fqn), proto_fqn, &ctx.type_map);
+    let oneof_doc = crate::comments::doc_attrs_resolved(
+        ctx.comment(&oneof_fqn),
+        MessageScope {
+            ctx,
+            current_package,
+            proto_fqn,
+            features,
+            // The enum is in `__buffa::oneof::<message>`.
+            nesting: nesting + 3,
+        },
+    );
     let custom_type_attrs =
         CodeGenContext::matching_attributes(&ctx.config.type_attributes, &oneof_fqn)?;
     // An inline (unboxed) message variant can dwarf its siblings, which trips

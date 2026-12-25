@@ -2356,6 +2356,7 @@ pub const __DESCRIPTOR_PROTO_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::
     text_encode: ::buffa::type_registry::any_encode_text::<DescriptorProto>,
     text_merge: ::buffa::type_registry::any_merge_text::<DescriptorProto>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod descriptor_proto {
     #[allow(unused_imports)]
     use super::*;
@@ -3447,6 +3448,7 @@ pub const __EXTENSION_RANGE_OPTIONS_TEXT_ANY: ::buffa::type_registry::TextAnyEnt
     text_encode: ::buffa::type_registry::any_encode_text::<ExtensionRangeOptions>,
     text_merge: ::buffa::type_registry::any_merge_text::<ExtensionRangeOptions>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod extension_range_options {
     #[allow(unused_imports)]
     use super::*;
@@ -4684,6 +4686,7 @@ pub const __FIELD_DESCRIPTOR_PROTO_TEXT_ANY: ::buffa::type_registry::TextAnyEntr
     text_encode: ::buffa::type_registry::any_encode_text::<FieldDescriptorProto>,
     text_merge: ::buffa::type_registry::any_merge_text::<FieldDescriptorProto>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod field_descriptor_proto {
     #[allow(unused_imports)]
     use super::*;
@@ -5803,6 +5806,7 @@ pub const __ENUM_DESCRIPTOR_PROTO_TEXT_ANY: ::buffa::type_registry::TextAnyEntry
     text_encode: ::buffa::type_registry::any_encode_text::<EnumDescriptorProto>,
     text_merge: ::buffa::type_registry::any_merge_text::<EnumDescriptorProto>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod enum_descriptor_proto {
     #[allow(unused_imports)]
     use super::*;
@@ -8684,6 +8688,7 @@ pub const __FILE_OPTIONS_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buff
     text_encode: ::buffa::type_registry::any_encode_text::<FileOptions>,
     text_merge: ::buffa::type_registry::any_merge_text::<FileOptions>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod file_options {
     #[allow(unused_imports)]
     use super::*;
@@ -10876,6 +10881,7 @@ pub const __FIELD_OPTIONS_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buf
     text_encode: ::buffa::type_registry::any_encode_text::<FieldOptions>,
     text_merge: ::buffa::type_registry::any_merge_text::<FieldOptions>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod field_options {
     #[allow(unused_imports)]
     use super::*;
@@ -14826,6 +14832,7 @@ pub const __METHOD_OPTIONS_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::bu
     text_encode: ::buffa::type_registry::any_encode_text::<MethodOptions>,
     text_merge: ::buffa::type_registry::any_merge_text::<MethodOptions>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod method_options {
     #[allow(unused_imports)]
     use super::*;
@@ -15468,6 +15475,7 @@ pub const __UNINTERPRETED_OPTION_TEXT_ANY: ::buffa::type_registry::TextAnyEntry 
     text_encode: ::buffa::type_registry::any_encode_text::<UninterpretedOption>,
     text_merge: ::buffa::type_registry::any_merge_text::<UninterpretedOption>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod uninterpreted_option {
     #[allow(unused_imports)]
     use super::*;
@@ -16619,6 +16627,7 @@ pub const __FEATURE_SET_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buffa
     text_encode: ::buffa::type_registry::any_encode_text::<FeatureSet>,
     text_merge: ::buffa::type_registry::any_merge_text::<FeatureSet>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod feature_set {
     #[allow(unused_imports)]
     use super::*;
@@ -18391,6 +18400,7 @@ pub const __FEATURE_SET_DEFAULTS_TEXT_ANY: ::buffa::type_registry::TextAnyEntry 
     text_encode: ::buffa::type_registry::any_encode_text::<FeatureSetDefaults>,
     text_merge: ::buffa::type_registry::any_merge_text::<FeatureSetDefaults>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod feature_set_defaults {
     #[allow(unused_imports)]
     use super::*;
@@ -19103,6 +19113,7 @@ pub const __SOURCE_CODE_INFO_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::
     text_encode: ::buffa::type_registry::any_encode_text::<SourceCodeInfo>,
     text_merge: ::buffa::type_registry::any_merge_text::<SourceCodeInfo>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod source_code_info {
     #[allow(unused_imports)]
     use super::*;
@@ -19841,6 +19852,7 @@ pub const __GENERATED_CODE_INFO_TEXT_ANY: ::buffa::type_registry::TextAnyEntry =
     text_encode: ::buffa::type_registry::any_encode_text::<GeneratedCodeInfo>,
     text_merge: ::buffa::type_registry::any_merge_text::<GeneratedCodeInfo>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod generated_code_info {
     #[allow(unused_imports)]
     use super::*;

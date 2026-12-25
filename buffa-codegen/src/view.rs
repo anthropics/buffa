@@ -332,8 +332,7 @@ pub(crate) fn generate_view_with_nesting(
         rust_path_to_tokens(&p)
     };
 
-    let view_doc =
-        crate::comments::doc_attrs_resolved(ctx.comment(proto_fqn), proto_fqn, &ctx.type_map);
+    let view_doc = crate::comments::doc_attrs_resolved(ctx.comment(proto_fqn), view_scope);
 
     // `FooOwnedView`: a `'static` OwnedView handle with per-field accessors.
     // Skipped for map-entry synthetic messages (never decoded standalone).
@@ -738,12 +737,7 @@ fn view_struct_field(
         let ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
         let number = field.number.unwrap_or(0);
         let tag_line = format!("Field {number}: `{field_name}` (map)");
-        let doc = crate::comments::doc_attrs_with_tag_resolved(
-            proto_comment,
-            &tag_line,
-            proto_fqn,
-            &ctx.type_map,
-        );
+        let doc = crate::comments::doc_attrs_with_tag_resolved(proto_comment, &tag_line, scope);
         let map_ty = view_map_type(scope, msg, field, &quote! { 'a })?;
         let deprecated_attr = view_field_deprecated_attr(ctx, field, &field_fqn);
         let tokens = quote! {
@@ -761,12 +755,7 @@ fn view_struct_field(
     let ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
     let number = field.number.unwrap_or(0);
     let tag_line = format!("Field {number}: `{field_name}`");
-    let doc = crate::comments::doc_attrs_with_tag_resolved(
-        proto_comment,
-        &tag_line,
-        proto_fqn,
-        &ctx.type_map,
-    );
+    let doc = crate::comments::doc_attrs_with_tag_resolved(proto_comment, &tag_line, scope);
 
     let rust_type = if is_repeated {
         view_repeated_type(scope, field, &quote! { 'a })?
