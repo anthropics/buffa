@@ -1,4 +1,0 @@
-kind: Fixed
-body: |-
-    **Messages named `_V` or `_S` compile with JSON on** (#940). Generated deserializers declared helper types with these names, which hid the messages.
-time: 2026-12-25T15:30:00+00:00

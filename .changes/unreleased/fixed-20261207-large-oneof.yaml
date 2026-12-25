@@ -1,4 +1,0 @@
-kind: Fixed
-body: |-
-    **`DynamicMessage` decodes a message with a large oneof faster** (#907). Each value of a oneof member used to look up every other member of that oneof.
-time: 2026-12-07T16:15:00+00:00

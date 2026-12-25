@@ -1,4 +1,0 @@
-kind: Fixed
-body: |-
-    **JSON decoding works in a build with `serde_json`'s `arbitrary_precision` feature** (closes #482). Cargo unifies features, so any crate in the build can turn the feature on. `buffa` then rejected every number with a fraction or an exponent and every whole number outside the `i64` and `u64` ranges, read such a number in a `google.protobuf.Value` as a struct, and read one given for a `map` field as an entry of the map. Generated messages, the well-known types, `Any` payloads, extensions and `DynamicMessage` now decode a number as they do without the feature. `buffa::json_helpers::buffered` keeps the text of a number, as `serde_json::Value` does. Builds without the feature decode as before.
-time: 2026-12-22T17:30:00+00:00

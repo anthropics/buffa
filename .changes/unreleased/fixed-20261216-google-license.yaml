@@ -1,4 +1,0 @@
-kind: Fixed
-body: |-
-    **The `buffa-descriptor` and `buffa-types` packages include the license of Google's `.proto` files** (#906).
-time: 2026-12-16T18:40:00Z
