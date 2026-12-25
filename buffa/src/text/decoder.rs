@@ -92,15 +92,29 @@ impl<'a> TextDecoder<'a> {
     /// effect is that a textproto scalar list above roughly
     /// `DEFAULT_ELEMENT_MEMORY_LIMIT / size_of::<T>()` elements is refused
     /// where the equivalent binary payload is not.
-    fn charge_element<T>(&mut self) -> Result<(), ParseError> {
-        let cost = core::mem::size_of::<T>();
+    pub(crate) fn charge_element<T>(&mut self) -> Result<(), ParseError> {
+        self.charge_elements::<T>(1)
+    }
+
+    /// Charge `count` elements of type `T` against the budget.
+    pub(crate) fn charge_elements<T>(&mut self, count: usize) -> Result<(), ParseError> {
+        let cost = core::mem::size_of::<T>().saturating_mul(count);
         if cost > self.elem_remaining {
-            return Err(self
-                .tok
-                .err_here(ParseErrorKind::ElementMemoryLimitExceeded));
+            return Err(self.element_memory_error());
         }
         self.elem_remaining -= cost;
         Ok(())
+    }
+
+    /// How many elements of type `T` the budget still has room for.
+    pub(crate) fn elements_left<T>(&self) -> usize {
+        self.elem_remaining / core::mem::size_of::<T>()
+    }
+
+    /// The error for input that needs more than the budget.
+    pub(crate) fn element_memory_error(&self) -> ParseError {
+        self.tok
+            .err_here(ParseErrorKind::ElementMemoryLimitExceeded)
     }
 
     /// Construct a parse error at a token's position.
