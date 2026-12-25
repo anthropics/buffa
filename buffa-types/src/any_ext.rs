@@ -466,7 +466,7 @@ impl serde::Serialize for Any {
                 // limit does not bound that.
                 let Some(_depth_guard) = buffa::type_registry::enter_any_expansion() else {
                     return Err(serde::ser::Error::custom(alloc::format!(
-                        "Any expansion nested deeper than {} levels",
+                        "Any values and extensions nested deeper than {} levels",
                         buffa::type_registry::MAX_ANY_EXPANSION_DEPTH
                     )));
                 };
