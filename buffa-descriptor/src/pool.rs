@@ -1549,8 +1549,6 @@ pub struct DescriptorPool {
     /// — the symbols gRPC server reflection's `FindFileContainingSymbol`
     /// resolves.
     symbol_file: NameMap<usize>,
-    /// Each file's package with a trailing dot, ordered for a search by prefix.
-    packages: BTreeSet<String>,
     /// Defining file (index into `files`) of each message, parallel to
     /// `messages`.
     message_file: Vec<usize>,
@@ -1821,7 +1819,6 @@ impl DescriptorPool {
         let first_new_message = self.messages.len();
         for (i, file) in new_files.iter().enumerate() {
             let pkg = file.package.as_deref().unwrap_or("");
-            self.packages.insert(format!("{pkg}."));
             for msg in &file.message_type {
                 self.register_message(pkg, msg, base + i)?;
             }
@@ -3090,60 +3087,54 @@ impl DescriptorPool {
     /// fully-qualified name. Any other name is relative to `referrer`, the
     /// full name of the field, extension or method that holds it: each
     /// enclosing scope is tried, innermost first, then the name on its own.
-    /// A compound name `A.B` stops at the innermost scope that defines `A`.
+    /// A compound name `A.B` stops at the innermost scope that has a type `A`.
     /// A definition in a file `scope` cannot see is passed over for a visible
     /// one further out, and is returned only when none matches, so that the
     /// caller reports it as not imported.
+    ///
+    /// protoc also stops a compound name at a package or service `A`. Here the
+    /// search goes on, so a name that protoc rejects there can still link.
+    ///
+    /// Without import visibility, every name is fully qualified.
     fn lookup_type_name(
         &self,
         type_name: &str,
         referrer: &str,
         scope: LinkScope<'_>,
     ) -> Option<Definition> {
-        if let Some(full_name) = type_name.strip_prefix('.') {
+        let full_name = type_name.strip_prefix('.').unwrap_or(type_name);
+        if type_name.starts_with('.') || scope.visible.is_none() {
             return self.by_name.get(full_name).copied();
         }
         let first = type_name.split('.').next().unwrap_or(type_name);
-        let compound = first.len() < type_name.len();
         let mut hidden = None;
         let mut enclosing = referrer;
+        let mut name = String::new();
         while let Some((outer, _)) = enclosing.rsplit_once('.') {
             enclosing = outer;
-            // No symbol is longer, except for a field: its name has no limit.
+            // No type has a longer name. The referrer's can be longer, because a
+            // field's name has no limit.
             if outer.len() + first.len() >= MAX_SYMBOL_LEN {
                 continue;
             }
-            if compound {
-                if self.is_aggregate(&format!("{outer}.{first}")) {
-                    return self.by_name.get(&format!("{outer}.{type_name}")).copied();
-                }
-            } else if let Some(&def) = self.by_name.get(&format!("{outer}.{type_name}")) {
+            name.clear();
+            name.extend([outer, ".", type_name]);
+            if let Some(&def) = self.by_name.get(&name) {
                 if self.is_visible(scope, def) {
                     return Some(def);
                 }
                 hidden.get_or_insert(def);
+            } else if first.len() < type_name.len() {
+                name.truncate(outer.len() + 1 + first.len());
+                if matches!(self.by_name.get(&name), Some(&def) if self.is_visible(scope, def)) {
+                    return hidden;
+                }
             }
         }
         match self.by_name.get(type_name).copied() {
             Some(def) if self.is_visible(scope, def) => Some(def),
             found => hidden.or(found),
         }
-    }
-
-    /// Whether `name` is a message, enum, service or package, the symbols a
-    /// compound type name can continue into.
-    fn is_aggregate(&self, name: &str) -> bool {
-        if matches!(
-            self.symbols.get(name),
-            Some(SymbolKind::Message | SymbolKind::Enum | SymbolKind::Service)
-        ) {
-            return true;
-        }
-        let prefix = format!("{name}.");
-        self.packages
-            .range::<String, _>(&prefix..)
-            .next()
-            .is_some_and(|next| next.starts_with(&prefix))
     }
 
     /// Whether `scope` may reference `def`.

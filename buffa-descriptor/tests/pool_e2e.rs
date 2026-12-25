@@ -2387,6 +2387,29 @@ mod relative_type_names {
             "unexpected error: {err}"
         );
     }
+
+    /// A file that the referring file does not import can't change what a
+    /// compound name refers to.
+    #[test]
+    fn a_compound_name_ignores_scopes_that_are_not_imported() {
+        let other = file("other.proto", Some("a.b"), &[], vec![empty("X")]);
+        let b_message = file("b.proto", Some("a"), &[], vec![empty("c")]);
+        let user = file(
+            "user.proto",
+            Some("a"),
+            &["b.proto2", "c.proto"],
+            vec![message(
+                "Holder",
+                vec![msg_field("b", 1, "b.M"), msg_field("c", 2, "c.M")],
+                vec![],
+            )],
+        );
+        let root_b = file("b.proto2", Some("b"), &[], vec![empty("M")]);
+        let root_c = file("c.proto", Some("c"), &[], vec![empty("M")]);
+        let pool = link(vec![other, b_message, root_b, root_c, user]).expect("both link");
+        assert_links(&pool, "a.Holder", 1, "b.M");
+        assert_links(&pool, "a.Holder", 2, "c.M");
+    }
 }
 
 #[test]
