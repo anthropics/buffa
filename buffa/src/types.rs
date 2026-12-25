@@ -385,17 +385,21 @@ macro_rules! extend_packed_varint_fn {
         /// trailing elements keep their exact error and partial-extension
         /// behavior.
         ///
-        /// `reserve` is the caller's pre-allocation hint: generated view
-        /// code passes the exact count from
-        /// [`crate::encoding::count_varints`], generated owned code passes
-        /// the payload byte length (an upper bound) — each path keeps the
-        /// allocation policy it had with the per-element loop.
+        /// `reserve` is a hint in elements. Owned decoders can pass the payload
+        /// byte length. Before growing the vector, cap the hint at the number
+        /// of varint terminators. A zero hint skips preallocation.
         #[inline]
         pub fn $name(payload: &[u8], out: &mut Vec<$ty>, reserve: usize) -> Result<(), DecodeError> {
-            out.reserve(reserve);
             match payload.last() {
                 None => Ok(()),
                 Some(&last) if last < 0x80 => {
+                    // Each ten-byte varint needs only one slot. Avoid a second
+                    // pass altogether when the destination has enough room.
+                    if reserve > out.spare_capacity_mut().len() {
+                        let slots = reserve.min(crate::encoding::count_varints(payload));
+                        out.try_reserve(slots)
+                            .map_err(|_| DecodeError::PackedVarintAllocationFailed)?;
+                    }
                     crate::encoding::for_each_packed_varint(payload, |v| out.push($conv(v)))
                 }
                 Some(_) => {
@@ -413,31 +417,31 @@ macro_rules! extend_packed_varint_fn {
 }
 
 extend_packed_varint_fn!(
-    /// Decode an entire packed `int32` payload into `out` in one pass.
+    /// Decode an entire packed `int32` payload into `out`.
     extend_packed_int32, i32, decode_int32, |v| v as i32
 );
 extend_packed_varint_fn!(
-    /// Decode an entire packed `int64` payload into `out` in one pass.
+    /// Decode an entire packed `int64` payload into `out`.
     extend_packed_int64, i64, decode_int64, |v| v as i64
 );
 extend_packed_varint_fn!(
-    /// Decode an entire packed `uint32` payload into `out` in one pass.
+    /// Decode an entire packed `uint32` payload into `out`.
     extend_packed_uint32, u32, decode_uint32, |v| v as u32
 );
 extend_packed_varint_fn!(
-    /// Decode an entire packed `uint64` payload into `out` in one pass.
+    /// Decode an entire packed `uint64` payload into `out`.
     extend_packed_uint64, u64, decode_uint64, |v| v
 );
 extend_packed_varint_fn!(
-    /// Decode an entire packed `sint32` payload into `out` in one pass.
+    /// Decode an entire packed `sint32` payload into `out`.
     extend_packed_sint32, i32, decode_sint32, |v| zigzag_decode_i32(v as u32)
 );
 extend_packed_varint_fn!(
-    /// Decode an entire packed `sint64` payload into `out` in one pass.
+    /// Decode an entire packed `sint64` payload into `out`.
     extend_packed_sint64, i64, decode_sint64, zigzag_decode_i64
 );
 extend_packed_varint_fn!(
-    /// Decode an entire packed `bool` payload into `out` in one pass.
+    /// Decode an entire packed `bool` payload into `out`.
     extend_packed_bool, bool, decode_bool, |v| v != 0
 );
 
@@ -4018,6 +4022,39 @@ mod tests {
     // -----------------------------------------------------------------------
     // bulk packed varint extender tests
     // -----------------------------------------------------------------------
+
+    #[test]
+    fn packed_varint_reservation_tracks_elements_instead_of_bytes() {
+        let mut payload = Vec::new();
+        for _ in 0..1024 {
+            encode_uint64(u64::MAX, &mut payload);
+        }
+        for hint in [0, 1024, payload.len(), usize::MAX] {
+            let mut out = vec![7];
+            extend_packed_uint64(&payload, &mut out, hint).unwrap();
+            assert_eq!(out[0], 7);
+            assert_eq!(&out[1..], &[u64::MAX; 1024]);
+            // Allow geometric growth without pinning the allocator's size class.
+            assert!(out.capacity() < payload.len());
+        }
+    }
+
+    #[test]
+    fn packed_varint_incomplete_payload_keeps_only_the_decoded_prefix() {
+        let mut out = Vec::new();
+        extend_packed_uint64(&[], &mut out, usize::MAX).unwrap();
+        assert_eq!(out.capacity(), 0);
+        assert_eq!(
+            extend_packed_uint64(&[0x80; 1024], &mut out, usize::MAX),
+            Err(DecodeError::VarintTooLong)
+        );
+        assert_eq!(out.capacity(), 0);
+        assert_eq!(
+            extend_packed_uint64(&[7, 0x80], &mut out, usize::MAX),
+            Err(DecodeError::UnexpectedEof)
+        );
+        assert_eq!(out, [7]);
+    }
 
     fn per_element_u32(payload: &[u8]) -> Result<Vec<u32>, DecodeError> {
         let mut out = Vec::new();

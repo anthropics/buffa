@@ -98,6 +98,11 @@ pub enum DecodeError {
     #[error("element memory limit exceeded")]
     ElementMemoryLimitExceeded,
 
+    /// Preallocating the output vector for a packed varint field failed.
+    /// This is independent of the configured element memory budget.
+    #[error("could not reserve storage for packed varints")]
+    PackedVarintAllocationFailed,
+
     /// A custom `string`/`bytes` representation rejected the decoded payload in
     /// its [`from_wire`](crate::ProtoString::from_wire) constructor — for
     /// example a length or domain check beyond UTF-8 validation. Carries a
@@ -113,13 +118,15 @@ pub enum DecodeError {
 }
 
 impl DecodeError {
-    /// Whether the input exceeded a limit of the decode, so it can be valid.
+    /// Whether a resource limit or allocation failure prevented decoding.
+    /// The input may still be valid, so callers must not discard it as malformed.
     pub(crate) fn is_limit(&self) -> bool {
         matches!(
             self,
             Self::RecursionLimitExceeded
                 | Self::UnknownFieldLimitExceeded
                 | Self::ElementMemoryLimitExceeded
+                | Self::PackedVarintAllocationFailed
         )
     }
 }
@@ -170,4 +177,15 @@ pub enum EncodeError {
     /// field records.
     #[error("group extension value cannot be stored: {0}")]
     InvalidGroup(#[source] DecodeError),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DecodeError;
+
+    #[test]
+    fn allocation_failure_does_not_imply_malformed_wire_data() {
+        assert!(DecodeError::PackedVarintAllocationFailed.is_limit());
+        assert!(!DecodeError::VarintTooLong.is_limit());
+    }
 }

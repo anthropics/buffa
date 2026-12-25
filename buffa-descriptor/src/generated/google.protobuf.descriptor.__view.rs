@@ -470,7 +470,7 @@ impl<'a> ::buffa::MessageView<'a> for FileDescriptorProtoView<'a> {
                 ::buffa::types::extend_packed_int32(
                     payload,
                     view.public_dependency.as_mut_vec(),
-                    ::buffa::encoding::count_varints(payload),
+                    payload.len(),
                 )?;
             }
             (10u32, ::buffa::encoding::WireType::Varint) => {
@@ -481,7 +481,7 @@ impl<'a> ::buffa::MessageView<'a> for FileDescriptorProtoView<'a> {
                 ::buffa::types::extend_packed_int32(
                     payload,
                     view.weak_dependency.as_mut_vec(),
-                    ::buffa::encoding::count_varints(payload),
+                    payload.len(),
                 )?;
             }
             (11u32, ::buffa::encoding::WireType::Varint) => {
@@ -14322,7 +14322,7 @@ pub mod source_code_info {
                     ::buffa::types::extend_packed_int32(
                         payload,
                         view.path.as_mut_vec(),
-                        ::buffa::encoding::count_varints(payload),
+                        payload.len(),
                     )?;
                 }
                 (1u32, ::buffa::encoding::WireType::Varint) => {
@@ -14333,7 +14333,7 @@ pub mod source_code_info {
                     ::buffa::types::extend_packed_int32(
                         payload,
                         view.span.as_mut_vec(),
-                        ::buffa::encoding::count_varints(payload),
+                        payload.len(),
                     )?;
                 }
                 (2u32, ::buffa::encoding::WireType::Varint) => {
@@ -15133,7 +15133,7 @@ pub mod generated_code_info {
                     ::buffa::types::extend_packed_int32(
                         payload,
                         view.path.as_mut_vec(),
-                        ::buffa::encoding::count_varints(payload),
+                        payload.len(),
                     )?;
                 }
                 (1u32, ::buffa::encoding::WireType::Varint) => {

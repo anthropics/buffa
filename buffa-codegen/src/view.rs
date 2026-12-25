@@ -1791,8 +1791,8 @@ pub(crate) fn repeated_decode_arm(
     let packed_body = if let Some(extend_fn) = extend_packed_fn_token(ty) {
         quote! { #extend_fn(payload, view.#ident.as_mut_vec())?; }
     } else if let Some(extend_fn) = extend_packed_varint_fn_token(ty) {
-        // The exact-count reserve policy this path had with the loop.
-        quote! { #extend_fn(payload, view.#ident.as_mut_vec(), ::buffa::encoding::count_varints(payload))?; }
+        // The bulk extender counts terminators only when it needs more space.
+        quote! { #extend_fn(payload, view.#ident.as_mut_vec(), payload.len())?; }
     } else {
         quote! {
             #reserve_stmt
