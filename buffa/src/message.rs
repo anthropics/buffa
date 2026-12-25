@@ -1448,6 +1448,51 @@ impl DecodeOptions {
         self.unbounded_reader_size
     }
 
+    /// Default options for decoding `len` bytes that a message stores encoded,
+    /// such as the value of an `Any` or the records of an extension, where the
+    /// caller cannot pass options.
+    ///
+    /// The element-memory limit is 32 bytes for each encoded byte if that is
+    /// more than the default, so a long list of small messages fits. It stays
+    /// finite because the bytes can come from a peer.
+    ///
+    /// `expansion_depth` counts the `Any` values and extensions being written
+    /// around and including this one. Their messages are all live at once and
+    /// hold these bytes again, so only the outermost one gets the larger limit.
+    pub(crate) fn for_stored_bytes(len: usize, expansion_depth: u32) -> Self {
+        let scaled = if expansion_depth <= 1 {
+            len.saturating_mul(32)
+        } else {
+            0
+        };
+        Self::new().with_element_memory_limit(scaled.max(DEFAULT_ELEMENT_MEMORY_LIMIT))
+    }
+
+    /// The text of `error`, with the value of the limit that it reports.
+    #[cfg(feature = "json")]
+    pub(crate) fn describe_error(&self, error: &DecodeError) -> alloc::string::String {
+        use alloc::format;
+        match error {
+            DecodeError::ElementMemoryLimitExceeded => {
+                format!("{error} (the limit is {} bytes)", self.element_memory_limit)
+            }
+            DecodeError::UnknownFieldLimitExceeded => {
+                format!("{error} (the limit is {})", self.unknown_field_limit)
+            }
+            DecodeError::RecursionLimitExceeded => {
+                format!("{error} (the limit is {})", self.recursion_limit)
+            }
+            _ => format!("{error}"),
+        }
+    }
+
+    /// Run `f` with a context that has these limits.
+    pub(crate) fn with_context<R>(&self, f: impl FnOnce(DecodeContext<'_>) -> R) -> R {
+        let limit = core::cell::Cell::new(self.unknown_field_limit);
+        let elem_budget = core::cell::Cell::new(self.element_memory_limit);
+        f(DecodeContext::new(self.recursion_limit, &limit).with_element_memory(&elem_budget))
+    }
+
     /// Decode a message from a buffer.
     pub fn decode<M: Message>(&self, buf: &mut impl Buf) -> Result<M, DecodeError> {
         if buf.remaining() > self.max_message_size {

@@ -1373,7 +1373,11 @@ The default `Message::decode` / `decode_from_slice` methods apply the default li
 
 ### What these limits do and do not bound
 
-Every option above applies to the protobuf binary decoders — owned, view, and the reflective `DynamicMessage` codec. The carve-outs are `ReflectMessage::to_dynamic` and the generated-message bridge (`DynamicMessage::from_message` / `try_from_message*`), whose internal round-trip re-decodes bytes buffa just encoded with memory bounds scaled to the encoded length: 128 bytes of element memory per encoded byte and one unknown-field slot per encoded byte, each floored at its default. They read messages you already hold, not wire input, so this avoids false rejection by the fixed defaults without making the second representation unbounded. `DynamicMessage::to_message` uses the same bounds in the other direction. It does not charge for the singular messages that the generated type stores behind a pointer, because the snapshot already holds each of them. If the snapshot came from untrusted input and those messages are large structs, use `to_message_with_options`, which applies your `DecodeOptions` and charges for them. It does not scale the limits, so `DecodeOptions::new()` can reject a snapshot that `to_message` converts. **None of the options above applies to JSON.** Decoding from JSON runs `serde_json` (or another `Deserializer`) directly into the generated `Deserialize` impls, which never receive a `DecodeOptions`, so a message parsed from JSON is bounded by none of the limits that bound the same message parsed from protobuf. The element amplification is very nearly as large there — `{}` is three JSON bytes for the same element footprint that costs two on the wire.
+Every option above applies to the protobuf binary decoders — owned, view, and the reflective `DynamicMessage` codec. The carve-outs are `ReflectMessage::to_dynamic` and the generated-message bridge (`DynamicMessage::from_message` / `try_from_message*`), whose internal round-trip re-decodes bytes buffa just encoded with memory bounds scaled to the encoded length: 128 bytes of element memory per encoded byte and one unknown-field slot per encoded byte, each floored at its default. They read messages you already hold, not wire input, so this avoids false rejection by the fixed defaults without making the second representation unbounded. `DynamicMessage::to_message` uses the same bounds in the other direction. It does not charge for the singular messages that the generated type stores behind a pointer, because the snapshot already holds each of them. If the snapshot came from untrusted input and those messages are large structs, use `to_message_with_options`, which applies your `DecodeOptions` and charges for them. It does not scale the limits, so `DecodeOptions::new()` can reject a snapshot that `to_message` converts.
+
+Some bytes are decoded later, where you cannot pass options: the value of an `Any` when it is written as JSON or text, and the records of a message extension. There the element-memory limit is 32 bytes for each encoded byte, or 32 MiB if that is larger. Inside another such value it is 32 MiB, because the messages of all levels are in memory together. JSON serialization of a value over that limit fails. Textproto writes an `Any` over that limit in its `type_url`/`value` form, and an extension as a bytes literal that holds its records in wire format and does not parse as a message.
+
+**None of the options above applies to JSON.** Decoding from JSON runs `serde_json` (or another `Deserializer`) directly into the generated `Deserialize` impls, which never receive a `DecodeOptions`, so a message parsed from JSON is bounded by none of the limits that bound the same message parsed from protobuf. The element amplification is very nearly as large there — `{}` is three JSON bytes for the same element footprint that costs two on the wire.
 
 The reflective JSON parser applies an element-memory limit of its own. `DynamicMessage::from_json` owns its `Deserializer`, so it carries the budget the way textproto does: 32 MiB by default, charged per repeated element, map entry, `Struct` member, `ListValue` element and `FieldMask` path, with the charges the reflective binary decoder applies, and shared across the whole parse rather than reset per nested message. To parse with another limit, call `DynamicMessage::from_json_with_element_memory_limit(pool, index, json, n)`. To combine a limit with lenient unknown-field handling, build a seed: `DynamicMessageSeed::new(pool, index).ignore_unknown_fields(true).with_element_memory_limit(n).parse_json(json)`. `parse_json` consumes the seed, so a server that sets the options once builds the seed once and calls `seed.clone().parse_json(json)` for each request. A parse that exceeds the limit fails with a `serde_json::Error`, and `DynamicMessageSeed::is_element_memory_limit_error(&err)` tells that error from a malformed-input one, for a server that answers the two differently. The recursion and message-size limits still do not reach this parser, and generated-message JSON is unbounded as described above.
 
@@ -2269,14 +2273,23 @@ field_opts.set_extension(&FIELD, my_rules);
 field_opts.clear_extension(&FIELD);
 ```
 
-`extension()` decodes under the default decode limits, whatever
-`DecodeOptions` decoded the extendee, and it has no error channel. For a
-repeated message or group extension it charges each element's `size_of` to
-`DEFAULT_ELEMENT_MEMORY_LIMIT` and stops at the first element that exceeds
-the budget, so the `Vec<T>` can be shorter than the list on the wire. Each
-record of such an extension is one element: compare the returned length with
-the number of `unknown_fields()` records whose `number` is the extension's to
-learn whether elements are missing.
+`extension()` ignores the `DecodeOptions` that decoded the extendee, and it has
+no error channel. The element-memory limit of a message or group extension is 32
+bytes for each encoded byte, or `DEFAULT_ELEMENT_MEMORY_LIMIT` if that is
+larger. A singular extension over the limit reads as `None`. A repeated one is
+charged each element's `size_of` and stops at the first element that does not
+fit, so the `Vec<T>` can be shorter than the list on the wire. To get an error
+for a value over the element-memory, recursion or unknown-field limit, or to
+change these limits, use `extension_with_options()`:
+
+```rust,ignore
+// This schema is trusted, so its options need no memory limit.
+let options = DecodeOptions::new().with_element_memory_limit(usize::MAX);
+let rules = field.options.extension_with_options(&FIELD, &options)?;
+```
+
+It applies the limits as given and does not raise them for large records, so
+`DecodeOptions::new()` can reject a value that `extension()` returns whole.
 
 Message-typed extension values are encoded to wire bytes on `set`, so
 `set_extension()` panics if the value's encoded size exceeds the 2 GiB
@@ -2287,9 +2300,9 @@ unchanged. (Scalar-typed extensions cannot fail.)
 ### Extendee identity check
 
 The accessors that read, write or clear an extension (`extension()`,
-`extension_or_default()`, `set_extension()`, `try_set_extension()` and
-`clear_extension()`; the `buffa::extension` module docs keep the list under
-"Panics") **panic** if you pass an extension declared for a different message
+`extension_with_options()`, `extension_or_default()`, `set_extension()`,
+`try_set_extension()` and `clear_extension()`; the `buffa::extension` module
+docs keep the list under "Panics") **panic** if you pass an extension declared for a different message
 — for example, passing a message-level option to a field-level options struct:
 
 ```rust,ignore

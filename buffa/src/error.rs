@@ -111,6 +111,18 @@ pub enum DecodeError {
     Custom(&'static str),
 }
 
+impl DecodeError {
+    /// Whether the input exceeded a limit of the decode, so it can be valid.
+    pub(crate) fn is_limit(&self) -> bool {
+        matches!(
+            self,
+            Self::RecursionLimitExceeded
+                | Self::UnknownFieldLimitExceeded
+                | Self::ElementMemoryLimitExceeded
+        )
+    }
+}
+
 /// An error that occurred while encoding a protobuf message.
 ///
 /// Returned by the `try_encode*` family
