@@ -78,6 +78,36 @@ fn vtable_without_reflection_is_rejected() {
 }
 
 #[test]
+fn reflection_rejects_only_strings_mapped_to_bytes() {
+    let mut file = msg_file();
+    file.syntax = Some("proto2".into()); // Strings default to utf8_validation = NONE.
+    let generate_msg = |file: &FileDescriptorProto, config: &CodeGenConfig| {
+        generate(std::slice::from_ref(file), &["vt.proto".into()], config)
+    };
+    let mut config = vtable_config();
+    generate_msg(&file, &config).unwrap();
+
+    config.strict_utf8_mapping = true;
+    for mode in [ReflectMode::Bridge, ReflectMode::VTable] {
+        mode.apply(&mut config);
+        let err = generate_msg(&file, &config).expect_err("reflection still expects a string");
+        let text = err.to_string();
+        assert!(
+            text.contains("Msg.name") && text.contains("strict_utf8_mapping"),
+            "{text}"
+        );
+    }
+
+    // Proto3 strings are validated. A proto2 import we don't generate
+    // must not prevent generation of the proto3 file either.
+    file.name = Some("dep.proto".into());
+    file.package = Some("dep".into());
+    let mut main = msg_file();
+    main.dependency.push("dep.proto".into());
+    generate(&[main, file], &["vt.proto".into()], &config).unwrap();
+}
+
+#[test]
 fn vtable_without_views_emits_owned_only() {
     // Owned vtable is self-contained, so views-off + vtable is allowed: it
     // emits the owned `impl ReflectMessage` but no view impls (there are no

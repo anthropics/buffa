@@ -142,6 +142,35 @@ pub(crate) fn effective_type(
     }
 }
 
+/// Reflection decodes against the original string descriptor. A generated
+/// byte field could therefore make `to_dynamic()` panic or change its JSON.
+pub(crate) fn check_reflection_mapping(
+    ctx: &CodeGenContext,
+    msg: Option<&DescriptorProto>,
+    field: &FieldDescriptorProto,
+    features: &ResolvedFeatures,
+    full_name: &str,
+) -> Result<(), CodeGenError> {
+    if !ctx.config.generate_reflection || !ctx.config.strict_utf8_mapping {
+        return Ok(());
+    }
+    // Map entries aren't generated as messages. Check both synthetic fields
+    // under the enclosing message's features and report the user's map name.
+    let fields = msg
+        .filter(|_| field.label == Some(Label::LABEL_REPEATED))
+        .and_then(|m| find_map_entry(m, field))
+        .map_or(std::slice::from_ref(field), |entry| &entry.field);
+    if fields.iter().any(|f| {
+        f.r#type == Some(Type::TYPE_STRING) && effective_type(ctx, f, features) == Type::TYPE_BYTES
+    }) {
+        return Err(CodeGenError::Other(format!(
+            "strict_utf8_mapping turns a string in '{full_name}' into bytes, but reflection \
+             expects UTF-8. Disable strict_utf8_mapping or reflection"
+        )));
+    }
+    Ok(())
+}
+
 /// [`effective_type`] for map-entry key/value fields.
 ///
 /// The protobuf wire spec hard-codes map entries as length-prefixed,

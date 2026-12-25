@@ -87,6 +87,7 @@ fn generate_one(
     } else {
         format!("{scope_fqn}.{proto_name}")
     };
+    crate::impl_message::check_reflection_mapping(ctx, None, field, features, &full_name)?;
 
     let codec = if repeated {
         if crate::impl_message::is_field_packed(field, features) {
