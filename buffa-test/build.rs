@@ -1367,6 +1367,17 @@ fn main() {
         .compile()
         .expect("buffa_build failed for ext_json.proto");
 
+    // Lists of messages with a oneof, for tests of the element-memory limit.
+    buffa_build::Config::new()
+        .files(&["protos/stored_bytes.proto"])
+        .includes(&["protos/"])
+        .generate_views(false)
+        .generate_json(true)
+        .generate_text(true)
+        .reflect_mode(buffa_build::ReflectMode::VTable)
+        .compile()
+        .expect("buffa_build failed for stored_bytes.proto");
+
     // Idiomatic imports (experimental, requires file_per_package) —
     // package-root type references emitted as `use`-backed short names.
     // Compiling the output (cross-package use, extern use, parent-module

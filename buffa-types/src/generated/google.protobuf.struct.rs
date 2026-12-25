@@ -725,7 +725,7 @@ impl ::buffa::Message for Value {
                     ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
                 } else {
                     let mut val = ::core::default::Default::default();
-                    ctx.register_element_memory(
+                    ctx.register_boxed_message(
                         ::buffa::__private::element_footprint(&val),
                     )?;
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
@@ -744,7 +744,7 @@ impl ::buffa::Message for Value {
                     ::buffa::Message::merge_length_delimited(&mut **existing, buf, ctx)?;
                 } else {
                     let mut val = ::core::default::Default::default();
-                    ctx.register_element_memory(
+                    ctx.register_boxed_message(
                         ::buffa::__private::element_footprint(&val),
                     )?;
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;

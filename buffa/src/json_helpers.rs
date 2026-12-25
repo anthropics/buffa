@@ -33,6 +33,8 @@
 
 pub mod buffered;
 #[doc(hidden)]
+pub mod number;
+#[doc(hidden)]
 pub mod wkt;
 
 use buffered::BufferedValue;
@@ -407,7 +409,7 @@ pub mod proto_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(Vis::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, Vis::<C>(core::marker::PhantomData))
     }
 }
 
@@ -477,7 +479,7 @@ pub mod proto_str_key_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(Vis::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, Vis::<C>(core::marker::PhantomData))
     }
 }
 
@@ -630,7 +632,7 @@ pub mod proto_enum {
                 }
             }
         }
-        d.deserialize_any(V(core::marker::PhantomData))
+        super::number::deserialize_any(d, V(core::marker::PhantomData))
     }
 }
 
@@ -836,8 +838,7 @@ pub mod repeated_enum {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<E>(core::marker::PhantomData))
-            .map(C::from)
+        super::number::deserialize_any(d, V::<E>(core::marker::PhantomData)).map(C::from)
     }
 }
 
@@ -913,7 +914,7 @@ pub mod map_enum {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, V::<C>(core::marker::PhantomData))
     }
 }
 
@@ -1314,7 +1315,7 @@ macro_rules! int_serde_module {
                         convert(v, &self)
                     }
                 }
-                d.deserialize_any(Vis)
+                number::deserialize_any(d, Vis)
             }
         }
     };
@@ -1521,7 +1522,7 @@ pub mod float {
                 Ok(v as f32)
             }
         }
-        d.deserialize_any(V)
+        super::number::deserialize_any(d, V)
     }
 }
 
@@ -1597,7 +1598,7 @@ pub mod double {
                 Ok(v as f64)
             }
         }
-        d.deserialize_any(V)
+        super::number::deserialize_any(d, V)
     }
 }
 
@@ -1772,7 +1773,7 @@ pub mod bytes_key_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(Vis::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, Vis::<C>(core::marker::PhantomData))
     }
 }
 
@@ -1831,7 +1832,7 @@ pub mod bytes_key_bytes_val_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, V::<C>(core::marker::PhantomData))
     }
 }
 
@@ -1909,7 +1910,7 @@ pub mod string_key_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(MapVisitor::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, MapVisitor::<C>(core::marker::PhantomData))
     }
 }
 
@@ -2280,7 +2281,7 @@ pub mod closed_enum {
                 }
             }
         }
-        d.deserialize_any(V(core::marker::PhantomData))
+        super::number::deserialize_any(d, V(core::marker::PhantomData))
     }
 }
 
@@ -2375,8 +2376,7 @@ pub mod repeated_closed_enum {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<E>(core::marker::PhantomData))
-            .map(C::from)
+        super::number::deserialize_any(d, V::<E>(core::marker::PhantomData)).map(C::from)
     }
 }
 
@@ -2450,7 +2450,7 @@ pub mod map_closed_enum {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, V::<C>(core::marker::PhantomData))
     }
 }
 
