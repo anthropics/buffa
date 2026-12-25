@@ -67,6 +67,7 @@ mod json_codegen;
 mod keyword_escaped_fields;
 mod lifetime_anchor;
 mod map_type;
+mod name_warnings;
 mod naming;
 mod owned_view_codegen;
 mod plugin_response;

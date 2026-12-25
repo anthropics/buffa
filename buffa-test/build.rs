@@ -627,9 +627,11 @@ fn main() {
 
     // Members that share a name after keyword escaping (`self` next to
     // `self_`). JSON, text, lazy views and vtable reflection each resolve
-    // the member name separately, so all four are on.
+    // the member name separately, so all four are on. The collisions are
+    // deliberate, so their warnings are silenced.
     buffa_build::Config::new()
         .files(&["protos/keyword_collisions.proto"])
+        .allow_adjusted_names(&[".test.keyword_collisions"])
         .includes(&["protos/"])
         .generate_json(true)
         .generate_text(true)

@@ -2009,11 +2009,33 @@ pub struct CodeGenConfig {
     /// [`CodeGenWarning::IdiomaticFieldNamesAdjusted`]. protoc rejects the
     /// underlying name collisions for proto3 and editions files (conflicting
     /// `json_name`s), so adjustments are only reachable from proto2 inputs.
+    /// [`allow_adjusted_names`](Self::allow_adjusted_names) silences the
+    /// report for a schema that you cannot edit.
     ///
     /// Defaults to `false`: a rename is not backward-compatible for existing
     /// consumers of generated camelCase fields, and verbatim emission keeps
     /// the `.proto` file the source of truth. Opt in for prost parity.
     pub idiomatic_field_names: bool,
+    /// Proto paths of the messages whose adjusted field and oneof names are
+    /// acknowledged: codegen reports no
+    /// [`CodeGenWarning::KeywordEscapedNamesAdjusted`] and no
+    /// [`CodeGenWarning::IdiomaticFieldNamesAdjusted`] for them. The names
+    /// and the generated code do not change.
+    ///
+    /// Use it for a schema that you cannot edit, where the warning would
+    /// repeat on every build. A later change to a covered schema can adjust
+    /// another name, which is not reported either, so prefer a rule for one
+    /// message or package to `"."`.
+    ///
+    /// Each entry is a proto-segment-aware prefix: `".pkg.Msg"` matches that
+    /// message and the messages nested inside it, `".pkg"` matches every
+    /// message in the package and its sub-packages, and `"."` matches every
+    /// message. A message that no rule covers is still reported when it takes
+    /// an adjusted name from a covered message that declares the same member.
+    ///
+    /// A rule that matches no message, in the generated files or the imported
+    /// ones, produces [`CodeGenWarning::AllowAdjustedNamesRuleMatchedNothing`].
+    pub allow_adjusted_names: Vec<String>,
     /// Crate feature names used by the `#[cfg(feature = "...")]` gates that
     /// [`gate_impls_on_crate_features`](Self::gate_impls_on_crate_features)
     /// and
@@ -2167,6 +2189,7 @@ impl Default for CodeGenConfig {
             idiomatic_enum_aliases: true,
             idiomatic_imports: false,
             idiomatic_field_names: false,
+            allow_adjusted_names: Vec::new(),
             feature_gate_names: FeatureGateNames::default(),
             type_name_prefix: String::new(),
             exclude_packages: Vec::new(),
@@ -2456,7 +2479,9 @@ pub enum CodeGenWarning {
     /// snake_case conversions collide, and adjusted the affected Rust names
     /// deterministically (`_f<number>` suffix for fields, verbatim fallback
     /// for oneofs — see [`CodeGenConfig::idiomatic_field_names`]). Wire,
-    /// JSON, and text-format names are unaffected.
+    /// JSON, and text-format names are unaffected. Not reported for a message
+    /// that [`allow_adjusted_names`](CodeGenConfig::allow_adjusted_names)
+    /// covers.
     #[non_exhaustive]
     IdiomaticFieldNamesAdjusted {
         /// Fully-qualified proto name of the affected message.
@@ -2478,7 +2503,9 @@ pub enum CodeGenWarning {
     /// A field is identified by its name and number, and a oneof by its
     /// name, across the messages of every generated file. A message that
     /// declares the same member gets the same Rust name and this warning,
-    /// even when it has no `self_` member of its own.
+    /// even when it has no `self_` member of its own. Not reported for a
+    /// message that
+    /// [`allow_adjusted_names`](CodeGenConfig::allow_adjusted_names) covers.
     #[non_exhaustive]
     KeywordEscapedNamesAdjusted {
         /// Fully-qualified proto name of the affected message.
@@ -2590,6 +2617,15 @@ pub enum CodeGenWarning {
         /// The rule's path as configured.
         rule: String,
     },
+    /// An [`allow_adjusted_names`](CodeGenConfig::allow_adjusted_names) rule
+    /// matched no message, in the generated files or the imported ones, so it
+    /// changed nothing. Usually a typo, or a field or oneof path instead of a
+    /// message path.
+    #[non_exhaustive]
+    AllowAdjustedNamesRuleMatchedNothing {
+        /// The rule's path as configured.
+        rule: String,
+    },
     /// A [`bytes_fields`](CodeGenConfig::bytes_fields),
     /// [`string_fields`](CodeGenConfig::string_fields),
     /// [`map_fields`](CodeGenConfig::map_fields),
@@ -2663,6 +2699,29 @@ fn field_type_rule_builders(option: &str) -> &'static str {
         "pointer_fields" => "box_type_in / box_type_custom_in",
         "unboxed_oneof_fields" => "unbox_oneof_in",
         _ => "",
+    }
+}
+
+/// How to silence an adjusted-name warning for `message_name`, for the text of
+/// the two warnings that
+/// [`allow_adjusted_names`](CodeGenConfig::allow_adjusted_names) covers.
+fn allow_adjusted_names_hint(message_name: &str) -> String {
+    format!(
+        "To silence this warning, allow the adjusted names (buffa-build: \
+         `.allow_adjusted_names(&[\".{message_name}\"])`; plugin: \
+         `allow_adjusted_names=.{message_name}`)"
+    )
+}
+
+impl CodeGenWarning {
+    /// The message whose adjusted member names this warning reports, without a
+    /// leading dot; `None` for every other warning.
+    fn adjusted_names_message(&self) -> Option<&str> {
+        match self {
+            Self::IdiomaticFieldNamesAdjusted { message_name, .. }
+            | Self::KeywordEscapedNamesAdjusted { message_name, .. } => Some(message_name),
+            _ => None,
+        }
     }
 }
 
@@ -2743,8 +2802,9 @@ impl core::fmt::Display for CodeGenWarning {
                 write!(
                     f,
                     "message `{message_name}`: idiomatic snake_case field names collide; \
-                     adjusted: {} (wire/JSON/text names are unaffected)",
-                    parts.join(", ")
+                     adjusted: {} (wire/JSON/text names are unaffected). {}",
+                    parts.join(", "),
+                    allow_adjusted_names_hint(message_name)
                 )
             }
             Self::KeywordEscapedNamesAdjusted {
@@ -2759,8 +2819,9 @@ impl core::fmt::Display for CodeGenWarning {
                     f,
                     "message `{message_name}`: a member's keyword-escaped Rust name is the \
                      name of another member, in this message or in one that declares the \
-                     same member; adjusted: {} (wire/JSON/text names are unaffected)",
-                    parts.join(", ")
+                     same member; adjusted: {} (wire/JSON/text names are unaffected). {}",
+                    parts.join(", "),
+                    allow_adjusted_names_hint(message_name)
                 )
             }
             Self::ExcludedPackageFieldRef {
@@ -2874,6 +2935,14 @@ impl core::fmt::Display for CodeGenWarning {
                      so a hand-written Debug impl will conflict with the generated one — \
                      use the fully-qualified proto type name \
                      (a oneof is covered by its message's rule)"
+                )
+            }
+            Self::AllowAdjustedNamesRuleMatchedNothing { rule } => {
+                write!(
+                    f,
+                    "allow_adjusted_names rule '{rule}' matched no message, generated or \
+                     imported, so it silenced no warning — check the path against the \
+                     fully-qualified proto message names"
                 )
             }
             Self::FieldTypeRuleMatchedNothing {
@@ -3793,6 +3862,21 @@ pub fn generate_with_diagnostics(
             && !rule_names_generated_enum(rule, file_descriptors, files_to_generate)
         {
             ctx.warn(CodeGenWarning::SkipDebugRuleMatchedNothing { rule: rule.clone() });
+        }
+    }
+
+    // The name plans reported every adjusted name when the context was built.
+    // A rule that matches only imported messages is not inert: the idiomatic
+    // plan reports those too, and where each package has its own call, all
+    // calls can share one list of rules.
+    ctx.drop_allowed_name_warnings();
+    for rule in &config.allow_adjusted_names {
+        let mut matched = rule == ".";
+        field_names::for_each_message(file_descriptors, |fqn, _| {
+            matched = matched || context::matches_proto_prefix(rule, &format!(".{fqn}"));
+        });
+        if !matched {
+            ctx.warn(CodeGenWarning::AllowAdjustedNamesRuleMatchedNothing { rule: rule.clone() });
         }
     }
 

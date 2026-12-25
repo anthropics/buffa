@@ -342,6 +342,22 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
             "idiomatic_field_names" => {
                 codegen.idiomatic_field_names = parse_bool("idiomatic_field_names", value)?
             }
+            // `allow_adjusted_names=<path>` silences the warnings about
+            // adjusted field and oneof names under the path. Like
+            // `skip_debug`, it takes a path, so a boolean is rejected instead
+            // of becoming the rule `.true`.
+            "allow_adjusted_names" => {
+                let path = value.trim();
+                if matches!(path, "true" | "false") {
+                    return Err(format!(
+                        "allow_adjusted_names takes a proto path, not '{path}'; \
+                         use 'allow_adjusted_names=.' to match every message"
+                    ));
+                }
+                codegen
+                    .allow_adjusted_names
+                    .push(normalize_proto_path(path, "allow_adjusted_names")?);
+            }
             // `idiomatic_enum_aliases=false` omits the `UpperCamelCase`
             // associated-const aliases for enum values. The
             // `SHOUTY_SNAKE_CASE` variants are unaffected. Default on.
@@ -705,6 +721,21 @@ mod tests {
         assert_eq!(config.codegen.skip_debug, [".demo.Uuid4", ".demo.Level"]);
         assert!(parse_config("skip_debug=").is_err());
         let err = parse_err("skip_debug=true");
+        assert!(err.contains("takes a proto path"), "{err}");
+    }
+
+    #[test]
+    fn allow_adjusted_names_is_repeatable_and_normalized() {
+        let config = parse_config(
+            "allow_adjusted_names=vendor.api,allow_adjusted_names= .own.Msg. ,allow_adjusted_names=.",
+        )
+        .unwrap();
+        assert_eq!(
+            config.codegen.allow_adjusted_names,
+            [".vendor.api", ".own.Msg", "."]
+        );
+        assert!(parse_config("allow_adjusted_names=").is_err());
+        let err = parse_err("allow_adjusted_names=true");
         assert!(err.contains("takes a proto path"), "{err}");
     }
 

@@ -744,9 +744,50 @@ impl Config {
     /// `user_name` — rejected by protoc for proto3/editions, so proto2 only),
     /// the names are adjusted deterministically and a build warning is
     /// emitted; see [`CodeGenConfig::idiomatic_field_names`] for the rules.
+    /// [`allow_adjusted_names`](Self::allow_adjusted_names) silences the
+    /// warning.
     #[must_use]
     pub fn idiomatic_field_names(mut self, enabled: bool) -> Self {
         self.codegen_config.idiomatic_field_names = enabled;
+        self
+    }
+
+    /// Silence the build warning about adjusted field and oneof names for the
+    /// messages under each proto path. The names do not change.
+    ///
+    /// Codegen adjusts a name that collides with another member's: `self` next
+    /// to `self_` becomes `self__`, and with
+    /// [`idiomatic_field_names`](Self::idiomatic_field_names) `userName` next
+    /// to `user_name` gets an `_f<number>` suffix. Each affected message
+    /// prints a `cargo:warning`, on every build. Use this for a schema that
+    /// you cannot edit.
+    ///
+    /// Each path is a fully-qualified proto path prefix, with or without a
+    /// leading dot: `".my.pkg.Msg"` covers that message and the messages
+    /// nested in it, `".my.pkg"` covers the package and its sub-packages, and
+    /// `"."` covers every message. Repeated calls accumulate. A path that
+    /// matches no message prints a `cargo:warning`. See
+    /// [`CodeGenConfig::allow_adjusted_names`].
+    ///
+    /// # Example
+    ///
+    /// ```rust,ignore
+    /// buffa_build::Config::new()
+    ///     .allow_adjusted_names(&[".vendor.api"])
+    /// ```
+    #[must_use]
+    pub fn allow_adjusted_names(mut self, paths: &[impl AsRef<str>]) -> Self {
+        for raw in paths.iter().map(AsRef::as_ref) {
+            let normalized = normalize_override_path(raw);
+            if normalized.is_empty() {
+                println!(
+                    "cargo:warning=buffa: allow_adjusted_names path '{raw}' \
+                     normalizes to empty and will be ignored"
+                );
+                continue;
+            }
+            self.codegen_config.allow_adjusted_names.push(normalized);
+        }
         self
     }
 
@@ -3570,6 +3611,19 @@ mod tests {
         assert_eq!(
             config.skip_debug,
             [".demo.Uuid4", ".demo.Level", ".demo.Other", "."]
+        );
+    }
+
+    #[test]
+    fn allow_adjusted_names_normalizes_and_accumulates_paths() {
+        let config = Config::new()
+            .allow_adjusted_names(&["vendor.api", ".vendor.Msg.", "..."])
+            .allow_adjusted_names(&[" .own ", "."])
+            .codegen_config;
+        // `"..."` normalizes to empty and is dropped.
+        assert_eq!(
+            config.allow_adjusted_names,
+            [".vendor.api", ".vendor.Msg", ".own", "."]
         );
     }
 
