@@ -1,0 +1,5 @@
+kind: Fixed
+body: |-
+    **`DynamicMessage` JSON writes a field as `null` if it holds a message of another type or pool** (#898), as the docs say. It wrote the message in full. Only `field_mut` and `field_by_number_mut` can store one.
+    In release builds, `get` on an unset field also accepts a descriptor from the same message type in another pool. It could panic or give the wrong type.
+time: 2026-12-06T19:13:00-08:00

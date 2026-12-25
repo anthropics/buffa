@@ -1,6 +1,6 @@
-//! `[deprecated = true]`: marking a field or enum value deprecated must not
-//! change what the codec does — the value still round-trips, prints, and
-//! serializes. Reading these fields from consumer code is exactly what the
+//! `[deprecated = true]`: marking a field, oneof variant or enum value
+//! deprecated must not change what the codec does — the value still
+//! round-trips, prints, and serializes. Reading these fields from consumer code is exactly what the
 //! `#[deprecated]` markers exist to warn about, hence the module-level allow.
 
 #![allow(deprecated)]
@@ -119,6 +119,128 @@ fn text_and_json_still_carry_deprecated_fields() {
     assert_eq!(decoded.display_name, "Ada");
 }
 
+#[test]
+fn deprecated_oneof_variants_round_trip_in_every_format() {
+    use crate::deprecated::__buffa::view::LegacyContactView;
+    use oneof::legacy_contact::Method;
+
+    for method in [
+        Method::Fax("555".to_string()),
+        Method::from(Levels {
+            low: 1,
+            high: 9,
+            ..Default::default()
+        }),
+        Method::Raw(vec![0, 159]),
+        Method::Routing(Routing::LEGACY.into()),
+        Method::Pager("42".to_string()),
+    ] {
+        let msg = LegacyContact {
+            method: Some(method),
+            ..Default::default()
+        };
+        assert_eq!(crate::tests::round_trip(&msg), msg);
+
+        let bytes = msg.encode_to_vec();
+        let view = LegacyContactView::decode_view(&bytes).expect("view decode");
+        assert_eq!(view.to_owned_message().expect("view to_owned"), msg);
+
+        let json = serde_json::to_string(&msg).expect("json encode");
+        assert_eq!(serde_json::to_string(&view).expect("view json"), json);
+        let decoded: LegacyContact = serde_json::from_str(&json).expect("json decode");
+        assert_eq!(decoded, msg, "json: {json}");
+
+        let text = encode_to_string(&msg);
+        let decoded: LegacyContact = buffa::text::decode_from_str(&text).expect("text decode");
+        assert_eq!(decoded, msg, "text: {text}");
+    }
+}
+
+#[test]
+fn deprecated_oneof_variants_round_trip_through_the_lazy_view() {
+    use crate::deprecated::__buffa::lazy_view::LegacyContactLazyView;
+    use crate::deprecated::legacy_contact::MethodLazyView;
+    use buffa::LazyMessageView;
+    use oneof::legacy_contact::Method;
+
+    for method in [
+        Method::Fax("555".to_string()),
+        Method::from(Levels {
+            low: 1,
+            high: 9,
+            ..Default::default()
+        }),
+        Method::Pager("42".to_string()),
+    ] {
+        let msg = LegacyContact {
+            method: Some(method),
+            ..Default::default()
+        };
+        let bytes = msg.encode_to_vec();
+        let view = LegacyContactLazyView::decode_lazy(&bytes).expect("lazy decode");
+        match (&view.method, &msg.method) {
+            (Some(MethodLazyView::Fax(v)), Some(Method::Fax(m))) => assert_eq!(v, m),
+            (Some(MethodLazyView::Pager(v)), Some(Method::Pager(m))) => assert_eq!(v, m),
+            (Some(MethodLazyView::Levels(v)), Some(Method::Levels(m))) => {
+                let levels = v.get_or_default().expect("deferred decode");
+                assert_eq!((levels.low, levels.high), (m.low, m.high));
+            }
+            other => panic!("variants differ: {other:?}"),
+        }
+        assert_eq!(view.to_owned_message().expect("lazy to_owned"), msg);
+        assert_eq!(view.encode_to_vec(), bytes);
+    }
+}
+
+/// With `deprecated_markers(false)`, code that denies the lint may name the
+/// variants, the fields and the enum values that have the option.
+#[deny(deprecated)]
+#[test]
+fn markers_turned_off_leave_variants_quiet() {
+    use crate::deprecated_unmarked::__buffa::lazy_view::LegacyContactLazyView;
+    use crate::deprecated_unmarked::legacy_contact::{Method, MethodLazyView, MethodView};
+    use crate::deprecated_unmarked::{Audit, LegacyContact, LegacyContactView, Levels, Routing};
+    use buffa::LazyMessageView;
+
+    let msg = LegacyContact {
+        method: Some(Method::Levels(Box::new(Levels {
+            low: 1,
+            ..Default::default()
+        }))),
+        ..Default::default()
+    };
+    let bytes = msg.encode_to_vec();
+    let view = LegacyContactView::decode_view(&bytes).expect("view decode");
+    assert!(matches!(&view.method, Some(MethodView::Levels(l)) if l.low == 1));
+    let lazy = LegacyContactLazyView::decode_lazy(&bytes).expect("lazy decode");
+    assert!(matches!(&lazy.method, Some(MethodLazyView::Levels(_))));
+    assert_eq!(lazy.to_owned_message().expect("lazy to_owned"), msg);
+
+    assert_eq!(Audit::default().legacy_action, "");
+    assert_eq!(Routing::LEGACY.to_i32(), 1);
+}
+
+#[test]
+fn deprecated_oneof_variants_round_trip_through_the_table_codec() {
+    use oneof::table_contact::Method;
+
+    for method in [
+        Method::Fax("555".to_string()),
+        Method::from(Levels {
+            low: 1,
+            high: 9,
+            ..Default::default()
+        }),
+        Method::Code(7),
+    ] {
+        let msg = TableContact {
+            method: Some(method),
+            ..Default::default()
+        };
+        assert_eq!(crate::tests::round_trip(&msg), msg);
+    }
+}
+
 /// The proto2 half: `[default = OLD]` where `OLD` is deprecated stays the
 /// declared default. That default is also why the generated `Default` impl and
 /// `clear` need the guard — they name the deprecated variant.
@@ -194,4 +316,22 @@ fn arbitrary_for_a_deprecated_enum_matches_the_derive() {
 
     // The messages keep the derive.
     LegacyProfile::arbitrary(&mut Unstructured::new(&[7; 64])).expect("arbitrary message");
+}
+
+/// A oneof enum with deprecated variants keeps the derive, which reaches each
+/// of them.
+#[cfg(feature = "arbitrary")]
+#[test]
+fn arbitrary_reaches_deprecated_oneof_variants() {
+    use arbitrary::{Arbitrary, Unstructured};
+    use oneof::legacy_contact::Method;
+
+    let mut seen = std::collections::HashSet::new();
+    for seed in 0..=u8::MAX {
+        // The high byte of the first little-endian `u32` picks the variant.
+        let raw = [0, 0, 0, seed, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 9];
+        let method = Method::arbitrary(&mut Unstructured::new(&raw)).expect("arbitrary oneof");
+        seen.insert(std::mem::discriminant(&method));
+    }
+    assert_eq!(seen.len(), 6, "every variant of `method` is reachable");
 }

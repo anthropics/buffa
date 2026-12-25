@@ -34,8 +34,9 @@ pub enum DecodeError {
     #[error("message length exceeds the size limit (2 GiB protobuf maximum, or a configured DecodeOptions limit)")]
     MessageTooLarge,
 
-    /// The wire type of an incoming field did not match the type expected for
-    /// that field number.
+    /// The key or value of a map entry did not have the wire type expected for
+    /// it. Any other field with an unexpected wire type is an unknown field,
+    /// unless the code was generated with `reject_wire_type_mismatch`.
     ///
     /// Carries the field number and the raw wire type values (as `u8` to keep
     /// this type independent of the encoding module).
@@ -82,7 +83,8 @@ pub enum DecodeError {
 
     /// A decode would materialize more memory in the elements of
     /// length-delimited containers — repeated message, string and bytes fields,
-    /// and map entries — than its budget allows.
+    /// and map entries — and in singular messages stored behind a pointer than
+    /// its budget allows.
     ///
     /// These elements cost far more decoded than encoded: an empty message
     /// element is two bytes on the wire and `size_of::<T>()` in the `Vec` it
@@ -108,6 +110,18 @@ pub enum DecodeError {
     /// [`InvalidMessageSet`]: DecodeError::InvalidMessageSet
     #[error("custom representation rejected the field value: {0}")]
     Custom(&'static str),
+}
+
+impl DecodeError {
+    /// Whether the input exceeded a limit of the decode, so it can be valid.
+    pub(crate) fn is_limit(&self) -> bool {
+        matches!(
+            self,
+            Self::RecursionLimitExceeded
+                | Self::UnknownFieldLimitExceeded
+                | Self::ElementMemoryLimitExceeded
+        )
+    }
 }
 
 /// An error that occurred while encoding a protobuf message.

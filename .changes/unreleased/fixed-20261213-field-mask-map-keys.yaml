@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **`FieldMask` paths with map keys such as `labels.us-east1` can be read and written as JSON again** (#890). 0.9.2 rejected them. An uppercase letter right after a hyphen, at the start of a key with a hyphen, or in a part of the key that starts with a digit is still an error in JSON (`labels.us-East1`), because it could stand for another key. So is the key that it would be read as, such as `us-_east1` or `2024_q1`, when a mask is written. Other uppercase letters are read as an underscore and the lowercase letter, as in field names.
+time: 2026-12-13T22:10:00.000000000+00:00
