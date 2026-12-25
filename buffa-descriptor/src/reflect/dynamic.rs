@@ -497,14 +497,24 @@ impl DynamicMessage {
         let Some(o) = md.oneofs.get(oi as usize) else {
             return;
         };
-        // Collect the numbers to clear without holding the descriptor borrow.
-        let to_clear: alloc::vec::Vec<u32> = o
-            .field_indices
-            .iter()
-            .filter_map(|&fi| md.fields.get(fi as usize))
-            .map(|f| f.number)
-            .filter(|&n| n != keep_number)
-            .collect();
+        // Collect the numbers to clear without holding the descriptor borrow,
+        // from the shorter of the set fields and the oneof's members: a decode
+        // comes here for each record of a member.
+        let to_clear: alloc::vec::Vec<u32> = if self.fields.len() < o.field_indices.len() {
+            self.fields
+                .keys()
+                .copied()
+                .filter(|&n| n != keep_number)
+                .filter(|&n| md.field(n).is_some_and(|f| f.oneof_index == Some(oi)))
+                .collect()
+        } else {
+            o.field_indices
+                .iter()
+                .filter_map(|&fi| md.fields.get(fi as usize))
+                .map(|f| f.number)
+                .filter(|&n| n != keep_number)
+                .collect()
+        };
         for n in to_clear {
             self.fields.remove(&n);
         }
