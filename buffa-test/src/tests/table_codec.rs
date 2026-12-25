@@ -1633,6 +1633,27 @@ fn the_element_memory_limit_covers_repeated_children_without_a_table() {
 }
 
 #[test]
+fn the_element_memory_limit_covers_boxed_messages() {
+    use core::mem::size_of;
+    // `Held.leaf` (2) and `Held.again` (3) are in a oneof, `Held.single` (5) is
+    // not. Each occurs twice, and only the first allocates.
+    for (tag, size) in [
+        (0x12, size_of::<crate::tc5t::Leaf>()),
+        (0x1a, size_of::<crate::tc5t::Held>()),
+        (0x2a, size_of::<crate::tc5t::Leaf>()),
+    ] {
+        for limit in [size, size - 1] {
+            let options = buffa::DecodeOptions::new().with_element_memory_limit(limit);
+            let wire = [tag, 0, tag, 0];
+            let u = options.decode_from_slice::<crate::tc5u::Held>(&wire);
+            let t = options.decode_from_slice::<crate::tc5t::Held>(&wire);
+            assert_eq!(u.is_ok(), limit == size, "unrolled, tag {tag:#x}");
+            assert_eq!(t.is_ok(), limit == size, "table, tag {tag:#x}");
+        }
+    }
+}
+
+#[test]
 fn a_child_split_across_occurrences_merges_alike() {
     // `Cold.hot` (1) twice: {a = 1}, then {leaf = {x = 5}}; and `Cold.leaf` (3).
     let wire = [

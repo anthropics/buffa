@@ -403,6 +403,33 @@ fn view_elements_are_charged_at_their_owned_size() {
     );
 }
 
+/// A message that its parent stores behind a pointer is charged when decoding
+/// allocates it. An inline one is already part of its parent's size.
+#[test]
+fn boxed_messages_are_charged() {
+    use crate::lazyviews::__buffa::view::{NodeView, PayloadView};
+    use crate::lazyviews::{Node, Pair};
+    use buffa::{DecodeContext, MessageView, RECURSION_LIMIT};
+    use core::{cell::Cell, mem::size_of};
+
+    #[track_caller]
+    fn assert_charge<'a, V: MessageView<'a>>(wire: &'a [u8], expected: usize) {
+        let (unknown_fields, budget) = (Cell::new(0), Cell::new(usize::MAX));
+        let ctx = DecodeContext::new(RECURSION_LIMIT, &unknown_fields).with_element_memory(&budget);
+        V::Owned::default().merge(&mut &wire[..], ctx).unwrap();
+        assert_eq!(usize::MAX - budget.replace(usize::MAX), expected, "owned");
+        V::decode_view_with_ctx(wire, ctx).unwrap();
+        assert_eq!(usize::MAX - budget.get(), expected, "view");
+    }
+
+    // `Payload.pair_kind`, a oneof member. The second one merges into the first.
+    assert_charge::<PayloadView>(&[0x32, 0, 0x32, 0], size_of::<Pair>());
+    // `Node.child`, which is recursive.
+    assert_charge::<NodeView>(&[0x12, 0, 0x12, 0], size_of::<Node>());
+    // `Payload.pair`, which is inline.
+    assert_charge::<PayloadView>(&[0x1A, 0], 0);
+}
+
 /// Recording a deferred element is charged, not free.
 ///
 /// Lazy decode stores byte ranges instead of materializing elements, but the

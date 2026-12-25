@@ -1962,6 +1962,22 @@ fn explicit_presence_merge_arm(
     }
 }
 
+/// Charge the element-memory budget for the message that decoding the singular
+/// field `ident` allocates. An inline message is part of the parent's size.
+fn charge_boxed_message(
+    ctx: &CodeGenContext,
+    proto_fqn: &str,
+    field_name: &str,
+    ident: &Ident,
+) -> TokenStream {
+    if field_pointer_repr(ctx, proto_fqn, field_name) == crate::PointerRepr::Inline {
+        return quote! {};
+    }
+    quote! {
+        ctx.register_element_memory(::buffa::__private::boxed_message_footprint(&self.#ident))?;
+    }
+}
+
 fn scalar_merge_arm(
     ctx: &CodeGenContext,
     field: &FieldDescriptorProto,
@@ -2070,9 +2086,11 @@ fn scalar_merge_arm(
             });
         }
         Type::TYPE_MESSAGE => {
+            let charge = charge_boxed_message(ctx, proto_fqn, field_name, &ident);
             return Ok(quote! {
                 #field_number => {
                     #wire_check
+                    #charge
                     // Merge into the existing sub-message value (proto merge semantics).
                     ::buffa::Message::merge_length_delimited(
                         self.#ident.get_or_insert_default(),
@@ -2083,9 +2101,11 @@ fn scalar_merge_arm(
             });
         }
         Type::TYPE_GROUP => {
+            let charge = charge_boxed_message(ctx, proto_fqn, field_name, &ident);
             return Ok(quote! {
                 #field_number => {
                     #wire_check
+                    #charge
                     // Merge group: read fields until EndGroup tag.
                     ::buffa::Message::merge_group(
                         self.#ident.get_or_insert_default(),
@@ -2776,6 +2796,12 @@ fn oneof_merge_arm(
     } else {
         quote! { existing }
     };
+    // A boxed value is allocated outside the parent message, so it is charged.
+    let charge = if boxed {
+        quote! { ctx.register_element_memory(::buffa::__private::element_footprint(&val))?; }
+    } else {
+        quote! {}
+    };
     // The freshly-decoded value's wrapping. A custom pointer constructs via the
     // trait (fully-qualified, so an inherent `new` can't shadow it); the default
     // `Box` keeps `Box::new` (byte-identical). The matching `val` ascription
@@ -2859,6 +2885,7 @@ fn oneof_merge_arm(
                     ::buffa::Message::merge_length_delimited(#existing_ref, buf, ctx)?;
                 } else {
                     let mut val #val_ascription = ::core::default::Default::default();
+                    #charge
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.#field_ident = ::core::option::Option::Some(
                         #enum_ident::#variant_ident(#wrapped_val)
@@ -2875,6 +2902,7 @@ fn oneof_merge_arm(
                     ::buffa::Message::merge_group(#existing_ref, buf, ctx, #field_number)?;
                 } else {
                     let mut val #val_ascription = ::core::default::Default::default();
+                    #charge
                     ::buffa::Message::merge_group(&mut val, buf, ctx, #field_number)?;
                     self.#field_ident = ::core::option::Option::Some(
                         #enum_ident::#variant_ident(#wrapped_val)
