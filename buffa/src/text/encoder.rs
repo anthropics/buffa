@@ -15,7 +15,7 @@ use alloc::string::String;
 use core::fmt::Write;
 
 use super::string::{escape_bytes, escape_str};
-use crate::type_registry::MAX_ANY_EXPANSION_DEPTH;
+use crate::type_registry::MAX_OWN_EXPANSION_DEPTH;
 use crate::unknown_fields::{UnknownFieldData, UnknownFields};
 
 /// Depth cap for heuristically parsing length-delimited unknown fields as
@@ -55,8 +55,8 @@ pub struct TextEncoder<'a> {
     w: &'a mut dyn Write,
     depth: u32,
     /// Nesting depth of `Any` and extension expansions on the current path,
-    /// bounded by [`MAX_ANY_EXPANSION_DEPTH`]. Separate from `depth`, which counts
-    /// textproto braces for indentation and is not a bound.
+    /// bounded by [`MAX_OWN_EXPANSION_DEPTH`]. Separate from `depth`, which
+    /// counts textproto braces for indentation and is not a bound.
     expansion_depth: u32,
     pretty: bool,
     emit_unknown: bool,
@@ -331,7 +331,7 @@ impl<'a> TextEncoder<'a> {
         // An `Any` whose payload is another `Any` re-enters here through the
         // registered encoder. Past the cap, fall back to the vanilla
         // `type_url`/`value` form: still valid textproto, and finite.
-        if self.expansion_depth >= MAX_ANY_EXPANSION_DEPTH {
+        if self.expansion_depth >= MAX_OWN_EXPANSION_DEPTH {
             return Ok(false);
         }
         self.any_name = Some(type_url.into());
@@ -363,9 +363,11 @@ impl<'a> TextEncoder<'a> {
     /// message or group extension.
     /// Unregistered field numbers are left for the caller's
     /// [`write_unknown_fields`](Self::write_unknown_fields) (debug-only,
-    /// default off). An extension nested past [`MAX_ANY_EXPANSION_DEPTH`] is
-    /// written with an empty body, and one that exceeds the element-memory limit
-    /// as a bytes literal of its records.
+    /// default off). An extension nested more than 10 expansions deep, or one
+    /// that exceeds the element-memory limit, is written as a bytes literal of
+    /// its records in wire format, `[full_name]: "..."`. That keeps the data,
+    /// and a parser rejects it, because it is not a message or is nested too
+    /// deep.
     ///
     /// Called by generated `encode_text` on messages with extension ranges.
     /// Never a no-op in the way `write_unknown_fields` is — extensions in
@@ -398,8 +400,8 @@ impl<'a> TextEncoder<'a> {
                 continue;
             };
             self.write_extension_name(entry.full_name)?;
-            if self.expansion_depth >= MAX_ANY_EXPANSION_DEPTH {
-                self.write_map_entry(|_| Ok(()))?;
+            if self.expansion_depth >= MAX_OWN_EXPANSION_DEPTH {
+                self.write_extension_records(uf.number, fields)?;
                 continue;
             }
             self.ext_name = Some(entry.full_name);
@@ -410,6 +412,20 @@ impl<'a> TextEncoder<'a> {
             self.ext_name = None;
         }
         Ok(())
+    }
+
+    /// Write the records of extension `number` in wire format as one bytes
+    /// literal, after its name.
+    pub(crate) fn write_extension_records(
+        &mut self,
+        number: u32,
+        fields: &UnknownFields,
+    ) -> core::fmt::Result {
+        let mut records = alloc::vec::Vec::new();
+        for record in fields.iter().filter(|record| record.number == number) {
+            record.write_to(&mut records);
+        }
+        self.write_bytes(&records)
     }
 
     /// Write a message's preserved unknown fields by field number.

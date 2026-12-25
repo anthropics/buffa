@@ -1,0 +1,4 @@
+kind: Breaking changes
+body: |-
+    **Parsing text format limits how deeply message extensions and `google.protobuf.Any` payloads nest** (#947). Text that nests them more than 10 levels deep, counted together, now fails with `ParseErrorKind::RecursionLimitExceeded`. Only the limit of 100 levels for messages applied before. Each level takes stack in proportion to the size of the message's struct, so untrusted text could overflow the stack of a program that installs a type registry. The limit is the same without the `std` feature. Serialization in this release expands at most 10 levels too, and writes an extension past them as a bytes literal, which does not parse. Release 0.9.2 could write text that nests deeper, and no option raises the limit to read it.
+time: 2026-12-24T22:40:00+00:00
