@@ -40,7 +40,7 @@ fn whole_field_null_and_null_value_elements_remain_supported() {
             }
             let input = r#"{"values":[1,0,99],"nulls":[null,0,"NULL_VALUE",99]}"#;
             let expected =
-                serde_json::json!({"values":["READY","ZERO",99],"nulls":[null,null,null,99]});
+                serde_json::json!({"values":["READY","ZERO",99],"nulls":[null,null,null,null]});
             assert_eq!(
                 serde_json::to_value(serde_json::from_str::<Plain>(input).unwrap()).unwrap(),
                 expected
@@ -69,5 +69,17 @@ fn owned_and_borrowed_null_value_json_agree() {
     assert_eq!(
         serde_json::to_value(CustomView::decode_view(&custom_bytes).unwrap()).unwrap(),
         serde_json::to_value(custom).unwrap()
+    );
+}
+
+#[test]
+fn a_shared_variant_name_does_not_grant_null_semantics() {
+    use buffa::EnumValue;
+    use buffa_test::enum_nulls::Impostor;
+    use buffa_types::google::protobuf::NullValue;
+    assert!(serde_json::from_str::<EnumValue<Impostor>>("null").is_err());
+    assert_eq!(
+        serde_json::from_str::<EnumValue<NullValue>>("null").unwrap(),
+        EnumValue::Known(NullValue::NULL_VALUE)
     );
 }

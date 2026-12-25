@@ -217,10 +217,14 @@ impl<'de, E: Enumeration> serde::Deserialize<'de> for EnumValue<E> {
                 f.write_str("a protobuf enum name string or integer value")
             }
 
-            /// Handles JSON `null` input, used for `google.protobuf.NullValue`
-            /// whose JSON representation is the literal `null`.
+            /// `null` is valid only for `google.protobuf.NullValue`, which is
+            /// identified by its generated marker, even if another enum uses the same name.
             fn visit_unit<Err: serde::de::Error>(self) -> Result<EnumValue<E>, Err> {
-                Ok(EnumValue::from(0))
+                E::IS_NULL_VALUE
+                    .then(|| E::from_i32(0))
+                    .flatten()
+                    .map(EnumValue::Known)
+                    .ok_or_else(|| Err::invalid_type(serde::de::Unexpected::Unit, &self))
             }
 
             fn visit_str<Err: serde::de::Error>(self, v: &str) -> Result<EnumValue<E>, Err> {
@@ -542,7 +546,7 @@ mod tests {
                 (r#""RED""#,    Some(Known(Color::Red))),    // proto name string
                 ("1",           Some(Known(Color::Green))),  // integer (known)
                 ("99",          Some(Unknown(99))),          // integer (unknown)
-                ("null",        Some(Known(Color::Red))),    // null → default (Red = 0)
+                ("null",        None),                       // null → error
                 (r#""PURPLE""#, None),                       // unknown string → error
                 ("9223372036854775807", None),               // i64::MAX > i32 → error
             ];

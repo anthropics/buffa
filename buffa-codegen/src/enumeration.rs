@@ -6,8 +6,7 @@ use crate::generated::descriptor::EnumDescriptorProto;
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
 
-use crate::context::CodeGenContext;
-use crate::features::ResolvedFeatures;
+use crate::context::{CodeGenContext, MessageScope};
 use crate::CodeGenError;
 
 /// Generate custom `Serialize` and `Deserialize` impls for a proto enum.
@@ -130,13 +129,17 @@ pub(crate) fn deprecated_items(enum_desc: &EnumDescriptorProto) -> Vec<bool> {
 /// the proto enum name; for nested enums it is the parent-prefixed flat name
 /// (e.g. `TestAllTypesProto3NestedEnum`) matching the type-map convention.
 pub fn generate_enum(
-    ctx: &CodeGenContext,
+    scope: MessageScope<'_>,
     enum_desc: &EnumDescriptorProto,
     rust_name: &str,
-    proto_fqn: &str,
-    features: &ResolvedFeatures,
     _resolver: &crate::imports::ImportResolver,
 ) -> Result<TokenStream, CodeGenError> {
+    let MessageScope {
+        ctx,
+        proto_fqn,
+        features,
+        ..
+    } = scope;
     let name_ident = format_ident!("{}", rust_name);
 
     // Track which discriminant values have been seen to identify aliases.
@@ -164,7 +167,10 @@ pub fn generate_enum(
     // a CamelCase alias must not duplicate, and which keys `deprecated_idents`)
     // and `alias_target` is the variant a generated `const` would point at.
     let mut value_records: Vec<(String, Ident, String)> = Vec::new();
-    let item_deprecated = deprecated_items(enum_desc);
+    let item_deprecated: Vec<bool> = deprecated_items(enum_desc)
+        .into_iter()
+        .map(|deprecated| deprecated && ctx.config.deprecated_markers)
+        .collect();
     // Drives the `#[allow(deprecated)]` on the items that name variants. The
     // generated code names an alias const nowhere, so a deprecated alias of a
     // live variant needs no guard.
@@ -183,8 +189,7 @@ pub fn generate_enum(
             .ok_or(CodeGenError::MissingField("enum_value.number"))?;
         let variant_ident = crate::message::make_field_ident(value_name);
         let value_fqn = format!("{}.{}", proto_fqn, value_name);
-        let variant_doc =
-            crate::comments::doc_attrs_resolved(ctx.comment(&value_fqn), proto_fqn, &ctx.type_map);
+        let variant_doc = crate::comments::doc_attrs_resolved(ctx.comment(&value_fqn), scope);
         // `#[deprecated]` from the value's `[deprecated = true]` option, as
         // prost-build emits it; see `deprecated_items` for the alias rule.
         let deprecated_attr = deprecated.then(|| quote! { #[deprecated] });
@@ -366,8 +371,7 @@ pub fn generate_enum(
     };
 
     let enum_doc = {
-        let base =
-            crate::comments::doc_attrs_resolved(ctx.comment(proto_fqn), proto_fqn, &ctx.type_map);
+        let base = crate::comments::doc_attrs_resolved(ctx.comment(proto_fqn), scope);
         quote! { #base #idiomatic_doc_note }
     };
     let custom_type_attrs = crate::context::CodeGenContext::matching_attributes(
