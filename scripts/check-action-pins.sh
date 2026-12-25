@@ -49,9 +49,9 @@ pin_matches() {
 # skipped. A lone carriage return also ends a line in YAML.
 pins="$(
   find "${scan_dir}" -type f \( -name '*.yml' -o -name '*.yaml' \) -print0 |
-    xargs -0 cat | tr '\r' '\n' |
+    xargs -0 awk 1 | tr '\r' '\n' |
     { grep -E "(^|[^A-Za-z0-9_-])uses[\"']?[[:space:]]*:" || true; } |
-    { grep -vE '^[[:space:]]*(#|(- )?uses: \./)' || true; } |
+    { grep -vE '^[[:space:]]*(#|(- )?uses: \./\.github/)' || true; } |
     sed -E 's/^[[:space:]]*(- )?//' | sort -u
 )"
 
