@@ -48,7 +48,9 @@
 //! # Defaults
 //!
 //! Proto2 `[default = ...]` values are surfaced by [`extension_or_default`],
-//! which returns the declared default when the extension is absent. Presence
+//! which returns the declared default when the extension is absent. A
+//! closed-enum extension with no declared default returns the enum's first
+//! value, as an unset field of that enum does. Presence
 //! is still distinguishable via [`extension`] (returns `None`) or
 //! [`has_extension`].
 //!
@@ -168,7 +170,9 @@ impl<C: ExtensionCodec> Extension<C> {
     /// The function pointer is called lazily on each `extension_or_default`
     /// call. For `Copy` scalars codegen emits a `const fn`; for `String` and
     /// `bytes` a regular `fn` (allocates on each call — same cost as a
-    /// hand-written `.unwrap_or_else(|| "x".into())`).
+    /// hand-written `.unwrap_or_else(|| "x".into())`). Codegen also passes a
+    /// regular `fn` for a closed-enum extension that declares no default,
+    /// returning the enum's first value.
     ///
     /// # Panics
     ///
@@ -450,6 +454,11 @@ pub trait ExtensionSet {
 
     /// Read a singular extension value, returning the proto2 `[default = ...]`
     /// value if absent, or the type's `Default` if no proto default was declared.
+    ///
+    /// Generated code gives a closed-enum extension without a declared default
+    /// the enum's first value, which need not be 0, so this returns the same
+    /// number an unset field of that enum reads as. An open enum's first value
+    /// is always 0.
     ///
     /// Only meaningful for singular codecs (`Output = Option<Value>`). For
     /// repeated codecs use [`extension`](Self::extension) — there is no such
@@ -944,6 +953,32 @@ pub mod codecs {
     /// the merge and returns `None`.
     pub struct MessageCodec<M>(PhantomData<fn() -> M>);
 
+    /// Both wire representations share the JSON expansion budget. Keep groups
+    /// distinct so an unrelated record at the same field number is ignored.
+    #[cfg(feature = "json")]
+    #[derive(Clone, Copy)]
+    pub(crate) enum ExtensionEncoding {
+        LengthDelimited,
+        Group,
+    }
+
+    #[cfg(feature = "json")]
+    impl ExtensionEncoding {
+        fn payload(self, data: &UnknownFieldData) -> Option<alloc::borrow::Cow<'_, [u8]>> {
+            match (self, data) {
+                (Self::LengthDelimited, UnknownFieldData::LengthDelimited(bytes)) => {
+                    Some(alloc::borrow::Cow::Borrowed(bytes))
+                }
+                (Self::Group, UnknownFieldData::Group(inner)) => {
+                    let mut buf = Vec::new();
+                    inner.write_to(&mut buf);
+                    Some(alloc::borrow::Cow::Owned(buf))
+                }
+                _ => None,
+            }
+        }
+    }
+
     impl<M: Message + Default> MessageCodec<M> {
         /// Decode a singular message extension with an explicit recursion
         /// limit, returning `(message, max_submessage_depth_used)` or
@@ -954,6 +989,7 @@ pub mod codecs {
             number: u32,
             fields: &UnknownFields,
             recursion_limit: u32,
+            encoding: ExtensionEncoding,
         ) -> Result<Option<(M, u32)>, crate::DecodeError> {
             let mut msg: Option<M> = None;
             let (limit, elem) = extension_decode_cells();
@@ -962,7 +998,7 @@ pub mod codecs {
                 .with_element_memory(&elem)
                 .with_min_depth_seen(&min_depth);
             for f in fields.iter().filter(|f| f.number == number) {
-                if let UnknownFieldData::LengthDelimited(bytes) = &f.data {
+                if let Some(bytes) = encoding.payload(&f.data) {
                     let m = msg.get_or_insert_with(M::default);
                     if let Err(err) = m.merge(&mut &bytes[..], ctx) {
                         if matches!(err, crate::DecodeError::RecursionLimitExceeded) {
@@ -985,16 +1021,18 @@ pub mod codecs {
             number: u32,
             fields: &UnknownFields,
             recursion_limit: u32,
+            encoding: ExtensionEncoding,
         ) -> Result<Vec<(M, u32)>, crate::DecodeError> {
             let (limit, elem) = extension_decode_cells();
             let mut out = Vec::new();
             for f in fields.iter().filter(|f| f.number == number) {
-                let UnknownFieldData::LengthDelimited(bytes) = &f.data else {
-                    continue;
-                };
                 if elem.get() == 0 {
                     break;
                 }
+                let Some(bytes) = encoding.payload(&f.data) else {
+                    continue;
+                };
+
                 let min_depth = core::cell::Cell::new(recursion_limit);
                 let ctx = crate::DecodeContext::new(recursion_limit, &limit)
                     .with_element_memory(&elem)
@@ -2180,6 +2218,34 @@ mod tests {
         fn clear(&mut self) {
             *self = Self::default();
         }
+    }
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn group_extensions_use_the_remaining_json_depth() {
+        // Extension 1 contains one nested empty group (field 2).
+        let fields = UnknownFields::decode_from_slice(&[0x0b, 0x13, 0x14, 0x0c]).unwrap();
+        type Codec = MessageCodec<BudgetMsg>;
+        let group = ExtensionEncoding::Group;
+        assert_eq!(
+            Codec::decode_with_depth_limit(1, &fields, 1, group)
+                .unwrap()
+                .unwrap()
+                .1,
+            1
+        );
+        assert_eq!(
+            Codec::decode_repeated_with_depth_limit(1, &fields, 1, group).unwrap()[0].1,
+            1
+        );
+        assert!(matches!(
+            Codec::decode_with_depth_limit(1, &fields, 0, group),
+            Err(crate::DecodeError::RecursionLimitExceeded)
+        ));
+        assert!(matches!(
+            Codec::decode_repeated_with_depth_limit(1, &fields, 0, group),
+            Err(crate::DecodeError::RecursionLimitExceeded)
+        ));
     }
 
     /// Wire bytes for a message carrying `n` unknown varint fields at field

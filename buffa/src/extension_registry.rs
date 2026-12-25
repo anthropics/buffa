@@ -644,8 +644,19 @@ pub mod helpers {
     where
         M: crate::Message + Default + serde::Serialize,
     {
+        payload_to_json::<M>(n, f, ExtensionEncoding::LengthDelimited)
+    }
+
+    fn payload_to_json<M>(
+        n: u32,
+        f: &UnknownFields,
+        encoding: ExtensionEncoding,
+    ) -> Result<serde_json::Value, String>
+    where
+        M: crate::Message + Default + serde::Serialize,
+    {
         let rem = crate::type_registry::remaining_expansion_depth();
-        let (m, used) = MessageCodec::<M>::decode_with_depth_limit(n, f, rem)
+        let (m, used) = MessageCodec::<M>::decode_with_depth_limit(n, f, rem, encoding)
             .map_err(|_| {
                 alloc::format!(
                     "field {n}: extension expansion nested deeper than {} levels",
@@ -674,6 +685,32 @@ pub mod helpers {
         Ok(alloc::vec![UnknownField {
             number: n,
             data: UnknownFieldData::LengthDelimited(bytes),
+        }])
+    }
+
+    /// JSON encode for a group-encoded extension. The JSON is the same as for
+    /// a length-delimited message.
+    pub fn group_to_json<M>(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String>
+    where
+        M: crate::Message + Default + serde::Serialize,
+    {
+        payload_to_json::<M>(n, f, ExtensionEncoding::Group)
+    }
+
+    /// JSON decode for a group-encoded extension.
+    pub fn group_from_json<M>(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String>
+    where
+        M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
+    {
+        let m: M = serde_json::from_value(v).map_err(|e| alloc::format!("field {n}: {e}"))?;
+        let bytes = m
+            .try_encode_to_vec()
+            .map_err(|e| alloc::format!("field {n}: {e}"))?;
+        let fields = UnknownFields::decode_from_slice(&bytes)
+            .map_err(|e| alloc::format!("field {n}: {e}"))?;
+        Ok(alloc::vec![UnknownField {
+            number: n,
+            data: UnknownFieldData::Group(fields),
         }])
     }
 
@@ -913,13 +950,26 @@ pub mod helpers {
     where
         M: crate::Message + Default + serde::Serialize,
     {
+        repeated_payload_to_json::<M>(n, f, ExtensionEncoding::LengthDelimited)
+    }
+
+    fn repeated_payload_to_json<M>(
+        n: u32,
+        f: &UnknownFields,
+        encoding: ExtensionEncoding,
+    ) -> Result<serde_json::Value, String>
+    where
+        M: crate::Message + Default + serde::Serialize,
+    {
         let rem = crate::type_registry::remaining_expansion_depth();
-        let ms = MessageCodec::<M>::decode_repeated_with_depth_limit(n, f, rem).map_err(|_| {
-            alloc::format!(
-                "field {n}: extension expansion nested deeper than {} levels",
-                crate::type_registry::MAX_ANY_EXPANSION_DEPTH
-            )
-        })?;
+        let ms = MessageCodec::<M>::decode_repeated_with_depth_limit(n, f, rem, encoding).map_err(
+            |_| {
+                alloc::format!(
+                    "field {n}: extension expansion nested deeper than {} levels",
+                    crate::type_registry::MAX_ANY_EXPANSION_DEPTH
+                )
+            },
+        )?;
         let mut arr = Vec::with_capacity(ms.len());
         for (m, used) in ms {
             let Some(_guard) = crate::type_registry::enter_expansion(used) else {
@@ -942,6 +992,25 @@ pub mod helpers {
         M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
     {
         repeated_from_array(v, n, message_from_json::<M>)
+    }
+
+    /// JSON encode for a repeated group-encoded extension.
+    pub fn repeated_group_to_json<M>(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String>
+    where
+        M: crate::Message + Default + serde::Serialize,
+    {
+        repeated_payload_to_json::<M>(n, f, ExtensionEncoding::Group)
+    }
+
+    /// JSON decode for a repeated group-encoded extension.
+    pub fn repeated_group_from_json<M>(
+        v: serde_json::Value,
+        n: u32,
+    ) -> Result<Vec<UnknownField>, String>
+    where
+        M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
+    {
+        repeated_from_array(v, n, group_from_json::<M>)
     }
 }
 
@@ -1788,6 +1857,8 @@ mod tests {
         let handle = std::thread::Builder::new()
             .stack_size(2 * 1024 * 1024)
             .spawn(|| {
+                let limit =
+                    alloc::format!("{} levels", crate::type_registry::MAX_ANY_EXPANSION_DEPTH);
                 // 1) Pure nested extensions: 300 levels deep in UnknownFields.
                 let mut cur = ExtNode::default();
                 for _ in 0..300 {
@@ -1801,7 +1872,7 @@ mod tests {
                 }
                 let err = serde_json::to_string(&cur)
                     .expect_err("300-deep nested extension must fail, not stack-overflow");
-                assert!(err.to_string().contains("100 levels"), "{err}");
+                assert!(err.to_string().contains(&limit), "{err}");
 
                 // 2) Alternating 30-deep regular submessages + extension hop × 10 hops (300 total).
                 let mut cur = ExtNode::default();
@@ -1822,7 +1893,7 @@ mod tests {
                 }
                 let err = serde_json::to_string(&cur)
                     .expect_err("total depth across submessages + extensions must be bounded");
-                assert!(err.to_string().contains("100 levels"), "{err}");
+                assert!(err.to_string().contains(&limit), "{err}");
 
                 // 3) JSON deserialize of 150-deep nested extension Value.
                 let mut val = serde_json::json!({});
@@ -1833,7 +1904,7 @@ mod tests {
                 }
                 let err = serde_json::from_value::<ExtNode>(val)
                     .expect_err("150-deep JSON extension deserialize must fail, not overflow");
-                assert!(err.to_string().contains("100 levels"), "{err}");
+                assert!(err.to_string().contains(&limit), "{err}");
             })
             .expect("spawn 2 MiB test thread");
         handle.join().expect("2 MiB thread must not overflow stack");
