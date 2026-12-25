@@ -29,8 +29,8 @@ use crate::view::{
     custom_view_default_impl, map_decode_arm, map_to_owned_expr, message_view_anchors_lifetime,
     oneof_decode_arms, oneof_variant_to_owned, oneof_view_struct_fields, repeated_decode_arm,
     repeated_to_owned, required_presence, resolve_lazy_view_path, resolve_lazy_view_ty_tokens,
-    resolve_owned_path, scalar_decode_arm, singular_to_owned, view_field_serialize_stmt,
-    view_map_type, view_repeated_type, view_singular_type,
+    resolve_owned_path, resolve_owned_self_path, scalar_decode_arm, singular_to_owned,
+    view_field_serialize_stmt, view_map_type, view_repeated_type, view_singular_type,
 };
 use crate::CodeGenError;
 
@@ -202,17 +202,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
         quote! {}
     };
 
-    let owned_path: TokenStream = {
-        let dotted = format!(".{proto_fqn}");
-        let p = ctx
-            .rust_type_relative(&dotted, current_package, view_depth)
-            .ok_or_else(|| {
-                CodeGenError::Other(format!(
-                    "owned type for '{proto_fqn}' not resolvable from lazy view tree"
-                ))
-            })?;
-        rust_path_to_tokens(&p)
-    };
+    let owned_path = resolve_owned_self_path(view_scope)?;
 
     let doc = format!(
         " Lazy view of `{proto_fqn}`: nested and repeated message fields are\n \

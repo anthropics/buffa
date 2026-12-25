@@ -277,7 +277,7 @@ fn view_repeated_elements_are_charged() {
 }
 
 /// Enough `Holder.items` elements to exceed the default budget four times
-/// over. Field 2 is `repeated Payload`, so the view arm charges
+/// over. Field 2 is `repeated Payload`, so the view arm charges at least
 /// `size_of::<PayloadView>()` per element — the element type, not the
 /// container.
 fn over_budget_view_elements() -> Vec<u8> {
@@ -331,6 +331,75 @@ fn the_view_wrappers_inherit_the_default_budget() {
     assert_eq!(
         <HolderMsg as HasMessageView>::decode_view(&wire).unwrap_err(),
         DecodeError::ElementMemoryLimitExceeded
+    );
+}
+
+/// Converting a view does not charge, so decoding it charges for its owned
+/// elements. A view that decodes within the budget also converts within it.
+#[test]
+fn view_decodes_only_if_owned_elements_fit_budget() {
+    use crate::lazyviews::__buffa::view::HolderView;
+    use buffa::MessageView;
+
+    let n = DEFAULT_ELEMENT_MEMORY_LIMIT / core::mem::size_of::<Payload>();
+    let wire = empty_elements(2, n); // Holder.items
+    let view = HolderView::decode_view(&wire).unwrap();
+    assert_eq!(view.to_owned_message().unwrap().items.len(), n);
+
+    let wire = empty_elements(2, n + 1);
+    assert_eq!(
+        HolderView::decode_view(&wire).unwrap_err(),
+        DecodeError::ElementMemoryLimitExceeded
+    );
+}
+
+/// The owned elements already exist, so `from_owned` does not limit them.
+#[test]
+fn from_owned_accepts_message_over_budget() {
+    use crate::lazyviews::__buffa::view::HolderView;
+
+    let n = DEFAULT_ELEMENT_MEMORY_LIMIT / core::mem::size_of::<Payload>() + 1;
+    let message = Holder {
+        items: vec![Payload::default(); n],
+        ..Default::default()
+    };
+    let view = buffa::OwnedView::<HolderView<'static>>::from_owned(&message).unwrap();
+    assert_eq!(view.reborrow().items.len(), n);
+}
+
+/// Every kind of element is charged at its owned size, in the representation
+/// that the field is configured with.
+#[test]
+fn view_elements_are_charged_at_their_owned_size() {
+    use crate::basic::{__buffa::view::InventoryView, Address};
+    use crate::basic_bytes::__buffa::view::BytesContextsView;
+    use crate::lazyviews::__buffa::view::HolderView;
+    use crate::proto2::__buffa::view::{Proto2MessageView, WithGroupsView};
+    use buffa::{DecodeContext, MessageView, RECURSION_LIMIT};
+    use core::{cell::Cell, mem::size_of};
+
+    fn charge<'a, V: MessageView<'a>>(wire: &'a [u8]) -> usize {
+        let (unknown_fields, budget) = (Cell::new(0), Cell::new(usize::MAX));
+        let ctx = DecodeContext::new(RECURSION_LIMIT, &unknown_fields);
+        V::decode_view_with_ctx(wire, ctx.with_element_memory(&budget)).unwrap();
+        usize::MAX - budget.get()
+    }
+
+    // One empty element each: of a message, group, string and bytes field,
+    // and of a `map<string, Address>`.
+    assert_eq!(charge::<HolderView>(&[0x12, 0]), size_of::<Payload>());
+    assert_eq!(
+        charge::<WithGroupsView>(&[0x23, 0x24]),
+        size_of::<crate::proto2::with_groups::Item>()
+    );
+    assert_eq!(charge::<Proto2MessageView>(&[0x1A, 0]), size_of::<String>());
+    assert_eq!(
+        charge::<BytesContextsView>(&[0x1A, 0]),
+        size_of::<buffa::bytes::Bytes>()
+    );
+    assert_eq!(
+        charge::<InventoryView>(&[0x12, 0]),
+        size_of::<String>() + size_of::<Address>()
     );
 }
 
