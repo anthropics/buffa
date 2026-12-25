@@ -73,8 +73,9 @@ jobs:
       # fails with E0463 (this bit the v0.7.1 darwin-x86_64 job). Keep in
       # sync with rust-toolchain.toml and ci.yml; bump together.
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@46817827a5bfabe028bf34e1cce71fd40e2ff697 # 1.95.0 (sha-pinned)
+        uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master (sha-pinned)
         with:
+          toolchain: 1.95.0
           targets: ${{ matrix.target }}
 
       # musl cross-compilation tools for Linux targets.
