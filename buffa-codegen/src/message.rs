@@ -412,18 +412,16 @@ fn generate_message_with_nesting(
     // Does this message have real (non-synthetic) oneofs?
     let has_real_oneofs = !oneof_struct_fields.is_empty();
 
-    // Messages declaring `extensions N to M;` accept `"[...]"` JSON keys.
-    // With only `#[derive(Deserialize)]`, serde's flatten already routes them
-    // to the wrapper's Deserialize — but that path buffers every unclaimed
-    // key first. The custom impl matches them inline.
-
-    // When serde is enabled and the message has oneofs, we generate a custom
-    // Deserialize impl so that duplicate-oneof-field and null-value errors
-    // propagate correctly (serde's #[serde(flatten)] + Option<T> swallows them).
-    // Extension ranges also force the custom impl so `"[...]"` keys are
-    // handled inline without buffering.
+    // Messages get a generated Deserialize impl, see
+    // `generate_custom_deserialize`. Only a message with serde attributes from
+    // the user derives it, because the generated impl can't honour them. Oneofs
+    // and extension ranges always need the generated impl: the derive would
+    // flatten them, which swallows errors in a oneof and buffers every
+    // extension key.
     let needs_custom_deserialize = ctx.config.generate_json
-        && (has_real_oneofs || (has_extension_ranges && ctx.preserve_unknown_fields(proto_fqn)));
+        && (has_real_oneofs
+            || (has_extension_ranges && ctx.preserve_unknown_fields(proto_fqn))
+            || !has_user_serde_attribute(ctx, msg, proto_fqn)?);
 
     // Per-message JSON strictness: the derive path turns it into a serde
     // attribute, the custom visitor into a strict terminal arm. Both ask
@@ -1198,15 +1196,37 @@ pub(crate) fn emit_surviving_reexports(
     out
 }
 
-// ── Custom Deserialize for messages with oneofs ──────────────────────────────
-//
-// serde's `#[serde(flatten)]` on `Option<T>` silently swallows deserialization
-// errors from `T::deserialize`, converting them to `None`.  This prevents
-// oneof duplicate-field rejection from propagating.  For messages that contain
-// at least one real oneof, we generate a hand-written `Deserialize` impl that
-// handles oneof fields inline in the message visitor.
+/// Whether `type_attribute`, `message_attribute` or `field_attribute` puts a
+/// serde attribute on the message or one of its fields.
+fn has_user_serde_attribute(
+    ctx: &CodeGenContext,
+    msg: &DescriptorProto,
+    proto_fqn: &str,
+) -> Result<bool, CodeGenError> {
+    let config = &ctx.config;
+    let mut attrs = CodeGenContext::matching_attributes(&config.type_attributes, proto_fqn)?;
+    attrs.extend(CodeGenContext::matching_attributes(
+        &config.message_attributes,
+        proto_fqn,
+    )?);
+    for field in &msg.field {
+        let field_fqn = format!("{proto_fqn}.{}", field.name.as_deref().unwrap_or(""));
+        attrs.extend(CodeGenContext::matching_attributes(
+            &config.field_attributes,
+            &field_fqn,
+        )?);
+    }
+    Ok(attrs.to_string().contains("serde"))
+}
 
-/// Generate a custom `Deserialize` impl for a message that has oneofs.
+// ── Generated Deserialize ────────────────────────────────────────────────────
+
+/// Generate the `Deserialize` impl of a message.
+///
+/// It reads each field straight into the message (`deserialize_in_place`), and
+/// a nested message straight into its place in the parent. serde's derive
+/// passes messages by value, which takes several times their size in stack at
+/// each level of nesting.
 ///
 /// Regular fields are deserialized using the same serde helpers as the
 /// derive-based approach.  Oneof fields are handled inline with
@@ -1229,27 +1249,14 @@ fn generate_custom_deserialize(
         nesting,
         ..
     } = scope;
-    let mut field_vars = Vec::new();
-    let mut match_arms = Vec::new();
-    let mut field_inits = Vec::new();
-    // Every JSON key the arms below accept, in arm order.
-    let mut accepted_keys: Vec<String> = Vec::new();
-
-    // Regular (non-oneof) fields.
+    let mut arms = Vec::new();
     for field in &msg.field {
-        if is_real_oneof_member(field) {
-            continue;
+        if !is_real_oneof_member(field) {
+            arms.push(custom_deser_regular_field(scope, msg, field, resolver)?);
         }
-        let field_tokens = custom_deser_regular_field(scope, msg, field, resolver)?;
-        field_vars.push(field_tokens.var_decl);
-        match_arms.push(field_tokens.arm);
-        field_inits.push(field_tokens.field_init);
-        accepted_keys.extend(field_tokens.accepted_keys);
     }
-
-    // Oneof groups.
     for (idx, oneof) in msg.oneof_decl.iter().enumerate() {
-        let result = custom_deser_oneof_group(
+        arms.extend(custom_deser_oneof_group(
             ctx,
             msg,
             idx,
@@ -1261,70 +1268,62 @@ fn generate_custom_deserialize(
             resolver,
             oneof_idents,
             nesting,
-        )?;
-        let Some(oneof_tokens) = result else {
-            continue;
-        };
-        field_vars.push(oneof_tokens.var_decl);
-        match_arms.extend(oneof_tokens.arms);
-        field_inits.push(oneof_tokens.field_init);
-        accepted_keys.extend(oneof_tokens.accepted_keys);
+        )?);
     }
+    let field_count = arms.len();
+    let accepted_keys: Vec<&String> = arms.iter().flat_map(|(keys, _)| keys).collect();
+    let match_arms = arms.iter().enumerate().map(|(i, (keys, read))| {
+        let name = &keys[0];
+        let i = proc_macro2::Literal::usize_unsuffixed(i);
+        quote! {
+            #(#keys)|* => {
+                ::buffa::json_helpers::check_duplicate(&mut __seen[#i], #name)?;
+                #read
+            }
+        }
+    });
 
-    // `"[pkg.ext]"` keys — collect the decoded UnknownField records in a
-    // local Vec, then push into `__r.__buffa_unknown_fields` after `__r` is
-    // built below (it doesn't exist yet inside the match loop).
+    // `"[pkg.ext]"` keys.
     // Emitted only when the message declares `extensions N to M;` AND
     // preserve_unknown_fields is on (otherwise there's nowhere to store them).
-    let (ext_var, ext_arm, ext_init) =
-        if has_extension_ranges && ctx.preserve_unknown_fields(proto_fqn) {
-            let proto_fqn_lit = proto_fqn;
-            let var = quote! {
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField>
-                    = ::buffa::alloc::vec::Vec::new();
-            };
-            // Both brackets, matching `deserialize_extension_key`'s own
-            // `strip_prefix('[')?.strip_suffix(']')?`. A key like `"[oops"`
-            // is not an extension key, so it must fall through to the
-            // terminal arm rather than be swallowed here: under
-            // `deny_unknown_json_fields` that is the difference between
-            // rejecting it and silently accepting it, and in the lenient case
-            // the fall-through is also cheaper — an `IgnoredAny` skip instead
-            // of buffering the value.
-            //
-            // The value is buffered with `BufferedValue`, never with
-            // `serde_json::Value`'s own `Deserialize`: see
-            // `buffa::json_helpers::buffered`.
-            let arm = quote! {
-                __k if __k.starts_with('[') && __k.ends_with(']') => {
-                    let ::buffa::json_helpers::buffered::BufferedValue(__v) =
-                        map.next_value()?;
-                    match ::buffa::extension_registry::deserialize_extension_key(
-                        #proto_fqn_lit, __k, __v,
-                    ) {
-                        ::core::option::Option::Some(::core::result::Result::Ok(__recs)) => {
-                            for __rec in __recs {
-                                __ext_records.push(__rec);
-                            }
+    let ext_arm = if has_extension_ranges && ctx.preserve_unknown_fields(proto_fqn) {
+        let proto_fqn_lit = proto_fqn;
+        // Both brackets, matching `deserialize_extension_key`'s own
+        // `strip_prefix('[')?.strip_suffix(']')?`. A key like `"[oops"`
+        // is not an extension key, so it must fall through to the
+        // terminal arm rather than be swallowed here: under
+        // `deny_unknown_json_fields` that is the difference between
+        // rejecting it and silently accepting it, and in the lenient case
+        // the fall-through is also cheaper — an `IgnoredAny` skip instead
+        // of buffering the value.
+        //
+        // The value is buffered with `BufferedValue`, never with
+        // `serde_json::Value`'s own `Deserialize`: see
+        // `buffa::json_helpers::buffered`.
+        quote! {
+            __k if __k.starts_with('[') && __k.ends_with(']') => {
+                let ::buffa::json_helpers::buffered::BufferedValue(__v) =
+                    map.next_value()?;
+                match ::buffa::extension_registry::deserialize_extension_key(
+                    #proto_fqn_lit, __k, __v,
+                ) {
+                    ::core::option::Option::Some(::core::result::Result::Ok(__recs)) => {
+                        for __rec in __recs {
+                            __r.__buffa_unknown_fields.push(__rec);
                         }
-                        ::core::option::Option::Some(::core::result::Result::Err(__e)) => {
-                            return ::core::result::Result::Err(
-                                <__A::Error as ::serde::de::Error>::custom(__e),
-                            );
-                        }
-                        ::core::option::Option::None => {}
                     }
+                    ::core::option::Option::Some(::core::result::Result::Err(__e)) => {
+                        return ::core::result::Result::Err(
+                            <__A::Error as ::serde::de::Error>::custom(__e),
+                        );
+                    }
+                    ::core::option::Option::None => {}
                 }
-            };
-            let init = quote! {
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-            };
-            (var, arm, init)
-        } else {
-            (quote! {}, quote! {}, quote! {})
-        };
+            }
+        }
+    } else {
+        quote! {}
+    };
 
     // Terminal arm for keys no field, oneof variant or extension arm claimed.
     //
@@ -1337,13 +1336,12 @@ fn generate_custom_deserialize(
     // Lenient (the default) skips the value with `IgnoredAny`, which costs no
     // allocation.
     let terminal_arm = if scope.deny_unknown_json_fields() {
-        let accepted = &accepted_keys;
         quote! {
             __unknown => {
                 return ::core::result::Result::Err(
                     <__A::Error as ::serde::de::Error>::unknown_field(
                         __unknown,
-                        &[#(#accepted),*],
+                        &[#(#accepted_keys),*],
                     ),
                 );
             }
@@ -1352,8 +1350,17 @@ fn generate_custom_deserialize(
         quote! { _ => { map.next_value::<::serde::de::IgnoredAny>()?; } }
     };
 
-    // Assemble the impl block. The non-snake allow covers the `__f_<name>` /
-    // `__oneof_<name>` locals bound inside the visitor.
+    // The listed keys are what serde removes from the input if a user's type
+    // flattens the message. Extension keys can't be listed.
+    let deserialize = if ext_arm.is_empty() {
+        let name = name_ident.to_string();
+        quote! { deserialize_struct(#name, &[#(#accepted_keys),*], __visitor) }
+    } else {
+        quote! { deserialize_map(__visitor) }
+    };
+
+    // Assemble the impl block. The non-snake allow covers the fields that the
+    // visitor names.
     let expecting_msg = format!("struct {name_ident}");
     let non_snake_attr = ctx.message_non_snake_attr(msg);
     let deprecated_field_allow = deprecated_field_allow(ctx, msg, proto_fqn);
@@ -1363,23 +1370,31 @@ fn generate_custom_deserialize(
         #deprecated_field_allow
         impl<'de> ::serde::Deserialize<'de> for #name_ident {
             fn deserialize<__D: ::serde::Deserializer<'de>>(d: __D) -> ::core::result::Result<Self, __D::Error> {
-                struct __BuffaVisitor;
-                impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor {
-                    type Value = #name_ident;
+                let mut __r = <Self as ::core::default::Default>::default();
+                <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+                Ok(__r)
+            }
+
+            fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+                d: __D,
+                place: &mut Self,
+            ) -> ::core::result::Result<(), __D::Error> {
+                struct __Visitor<'a>(&'a mut #name_ident);
+                impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+                    type Value = ();
 
                     fn expecting(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
                         f.write_str(#expecting_msg)
                     }
 
-                    #[allow(clippy::field_reassign_with_default)]
                     fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                         self,
                         mut map: __A,
-                    ) -> ::core::result::Result<#name_ident, __A::Error> {
-                        #(#field_vars)*
-                        #ext_var
+                    ) -> ::core::result::Result<(), __A::Error> {
+                        let __r = self.0;
+                        let mut __seen = [false; #field_count];
 
-                        while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
+                        while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()? {
                             match key.as_str() {
                                 #(#match_arms)*
                                 #ext_arm
@@ -1387,16 +1402,12 @@ fn generate_custom_deserialize(
                             }
                         }
 
-                        // Start from the struct's Default (which may be a
-                        // custom impl honouring proto2 [default = ...]
-                        // annotations), then overwrite fields present in JSON.
-                        let mut __r = <#name_ident as ::core::default::Default>::default();
-                        #(#field_inits)*
-                        #ext_init
-                        Ok(__r)
+                        Ok(())
                     }
                 }
-                d.deserialize_map(__BuffaVisitor)
+                ::buffa::Message::clear(place);
+                let __visitor = __Visitor(place);
+                d.#deserialize
             }
         }
     })
@@ -1425,113 +1436,71 @@ pub(crate) fn deser_seed_expr(rust_type: &TokenStream, inner: TokenStream) -> To
     }}
 }
 
-/// The variable declaration, match arm and field initializer for one regular
-/// (non-oneof) field in a custom `Deserialize` impl.
-///
-/// `accepted_keys` lists the JSON keys the arm matches (the field's JSON name
-/// and, when it differs, its proto name), so the terminal arm emitted under
-/// [`CodeGenConfig::deny_unknown_json_fields`](crate::CodeGenConfig::deny_unknown_json_fields)
-/// can report the same set serde's derive would.
-struct CustomDeserField {
-    var_decl: TokenStream,
-    arm: TokenStream,
-    field_init: TokenStream,
-    accepted_keys: Vec<String>,
-}
+/// The JSON keys of a field (its JSON name, then its proto name if that
+/// differs), and the statements that read its value from `map` into `__r`.
+type DeserArm = (Vec<String>, TokenStream);
 
-/// One oneof group's contribution to a custom `Deserialize` visitor: one
-/// arm per variant, and the keys those arms accept (see [`CustomDeserField`]).
-struct CustomDeserOneof {
-    var_decl: TokenStream,
-    arms: Vec<TokenStream>,
-    field_init: TokenStream,
-    accepted_keys: Vec<String>,
-}
-
-/// Emit the variable declaration, match arm and field initializer for one
-/// regular (non-oneof) field of a custom `Deserialize` impl, together with
-/// the JSON keys that arm accepts.
+/// One regular (non-oneof) field's arm of a generated `Deserialize` impl.
 fn custom_deser_regular_field(
     scope: MessageScope<'_>,
     msg: &DescriptorProto,
     field: &crate::generated::descriptor::FieldDescriptorProto,
     resolver: &crate::imports::ImportResolver,
-) -> Result<CustomDeserField, CodeGenError> {
+) -> Result<DeserArm, CodeGenError> {
     let MessageScope { ctx, features, .. } = scope;
     let field_name = field
         .name
         .as_deref()
         .ok_or(CodeGenError::MissingField("field.name"))?;
     let json_name = field.json_name.as_deref().unwrap_or(field_name);
-    // The local is derived from the *resolved* Rust name so renamed-mode
-    // output stays free of non_snake_case warnings.
-    let var_ident = format_ident!(
-        "__f_{}",
-        ctx.field_rust_name(field_name, field.number.unwrap_or(0))
-    );
     let field_ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
 
     let info = classify_field(scope, msg, field, resolver)?;
     let rust_type = &info.rust_type;
 
     let field_features = crate::features::resolve_field(ctx, field, features);
-    let (with_module, null_deser) = field_deser_modules(
-        crate::impl_message::effective_type(ctx, field, features),
-        &info,
-        &field_features,
-    );
+    let field_type = crate::impl_message::effective_type(ctx, field, features);
+    let is_message = matches!(field_type, Type::TYPE_MESSAGE | Type::TYPE_GROUP);
+    let (with_module, null_deser) = field_deser_modules(field_type, &info, &field_features);
 
-    // Deserialization expression for the field value.
-    let deser_expr = if is_value_field(field, info.is_repeated, info.is_map) {
+    let read_with = |deserialize: TokenStream| {
+        quote! {
+            ::buffa::__next_value_into!(map, __r.#field_ident, #rust_type, #deserialize);
+        }
+    };
+    let read = if is_value_field(field, info.is_repeated, info.is_map) {
         // MessageField<Value> must forward null to Value::deserialize
         // rather than treating it as "field absent".
-        let inner = quote! { ::buffa::json_helpers::message_field_always_present(d) };
-        deser_seed_expr(rust_type, inner)
+        read_with(quote! { ::buffa::json_helpers::message_field_always_present })
+    } else if matches!(info.map_value_type, Some(Type::TYPE_MESSAGE))
+        && matches!(
+            with_module,
+            None | Some("::buffa::json_helpers::string_key_map")
+        )
+        && !info.map_key_custom_string
+    {
+        read_with(quote! { ::buffa::json_helpers::string_key_map::deserialize_messages })
     } else if let Some(module) = with_module {
         let module_path: syn::Path = syn::parse_str(module)
             .map_err(|_| CodeGenError::InvalidTypePath(module.to_string()))?;
-        let inner = quote! { #module_path::deserialize(d) };
-        deser_seed_expr(rust_type, inner)
+        read_with(quote! { #module_path::deserialize })
+    } else if is_message && !info.is_map && info.is_repeated {
+        read_with(quote! { ::buffa::json_helpers::repeated_message })
     } else if null_deser.is_some() {
         // repeated / map without a specific helper -> null_as_default
-        let inner = quote! { ::buffa::json_helpers::null_as_default(d) };
-        deser_seed_expr(rust_type, inner)
+        read_with(quote! { ::buffa::json_helpers::null_as_default })
     } else {
-        quote! { map.next_value::<#rust_type>()? }
+        quote! { ::buffa::json_helpers::next_value_into(&mut map, &mut __r.#field_ident)?; }
     };
-
-    // Match arm accepting both json_name and proto_name. `accepted_keys`
-    // lists the same two names.
-    let (arm, accepted_keys) = if json_name != field_name {
-        (
-            quote! { #json_name | #field_name => { #var_ident = Some(#deser_expr); } },
-            vec![json_name.to_string(), field_name.to_string()],
-        )
-    } else {
-        (
-            quote! { #json_name => { #var_ident = Some(#deser_expr); } },
-            vec![json_name.to_string()],
-        )
-    };
-
-    let var_decl = quote! { let mut #var_ident: ::core::option::Option<#rust_type> = None; };
-    // Overwrite only if present — missing fields keep the struct's Default
-    // (which honours proto2 [default = X], unlike <T>::default()).
-    let field_init = quote! {
-        if let ::core::option::Option::Some(v) = #var_ident { __r.#field_ident = v; }
-    };
-    Ok(CustomDeserField {
-        var_decl,
-        arm,
-        field_init,
-        accepted_keys,
-    })
+    let mut keys = vec![json_name.to_string()];
+    if json_name != field_name {
+        keys.push(field_name.to_string());
+    }
+    Ok((keys, read))
 }
 
-/// Emit the variable declaration, match arms, and field initializer for one
-/// oneof group in a custom `Deserialize` impl.
-///
-/// Returns `None` if the oneof has no real (non-synthetic) fields.
+/// One oneof group's arms of a generated `Deserialize` impl, one per variant.
+/// A oneof without real (non-synthetic) fields has none.
 #[allow(clippy::too_many_arguments)]
 fn custom_deser_oneof_group(
     ctx: &CodeGenContext,
@@ -1545,7 +1514,7 @@ fn custom_deser_oneof_group(
     resolver: &crate::imports::ImportResolver,
     oneof_idents: &std::collections::HashMap<usize, Ident>,
     nesting: usize,
-) -> Result<Option<CustomDeserOneof>, CodeGenError> {
+) -> Result<Vec<DeserArm>, CodeGenError> {
     let oneof_name = oneof
         .name
         .as_deref()
@@ -1553,16 +1522,12 @@ fn custom_deser_oneof_group(
 
     let enum_ident = match oneof_idents.get(&idx) {
         Some(id) => id.clone(),
-        None => return Ok(None),
+        None => return Ok(Vec::new()),
     };
 
-    let var_ident = format_ident!("__oneof_{}", ctx.oneof_rust_name(oneof_name));
     let field_ident = ctx.oneof_ident(oneof_name);
 
-    let var_decl =
-        quote! { let mut #var_ident: ::core::option::Option<#oneof_prefix #enum_ident> = None; };
     let mut arms = Vec::new();
-    let mut accepted_keys = Vec::new();
 
     for field in &msg.field {
         if !is_real_oneof_member(field) || field.oneof_index != Some(idx as i32) {
@@ -1611,20 +1576,16 @@ fn custom_deser_oneof_group(
             is_boxed: crate::oneof::variant_boxed(ctx, field_type, &variant_fqn),
             pointer_repr: &variant_pointer_repr,
             enum_ident: &qualified_enum,
-            result_var: &var_ident,
+            result: &quote! { __r.#field_ident },
             oneof_name,
         };
-        accepted_keys.extend(deser_input.accepted_keys());
-        arms.push(crate::oneof::oneof_variant_deser_arm(&deser_input)?);
+        arms.push((
+            deser_input.accepted_keys(),
+            crate::oneof::oneof_variant_deser(&deser_input)?,
+        ));
     }
 
-    let field_init = quote! { __r.#field_ident = #var_ident; };
-    Ok(Some(CustomDeserOneof {
-        var_decl,
-        arms,
-        field_init,
-        accepted_keys,
-    }))
+    Ok(arms)
 }
 
 /// Returns `true` for singular `google.protobuf.Value` fields.
@@ -1911,8 +1872,8 @@ pub(crate) fn classify_field(
     // Self-referential struct fields (e.g. DescriptorProto.nested_type) can
     // use `Self` in the struct declaration. Only message-typed, non-map
     // fields qualify. `rust_type` stays concrete for the serde-deserialize
-    // path — that codegen runs inside `impl Visitor for __BuffaVisitor` where `Self`
-    // means `__BuffaVisitor`, not the message.
+    // path — that codegen runs inside `impl Visitor for __Visitor` where `Self`
+    // means `__Visitor`, not the message.
     let self_fqn = format!(".{proto_fqn}");
     let is_self_ref = field.type_name.as_deref() == Some(self_fqn.as_str()) && !is_map;
     let struct_field_type = if is_self_ref {

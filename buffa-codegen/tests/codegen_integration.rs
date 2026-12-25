@@ -2598,7 +2598,9 @@ fn deny_unknown_json_fields_off_by_default() {
 
 #[test]
 fn deny_unknown_json_fields_uses_serdes_attribute_on_the_derive_path() {
-    let content = generate_proto(STRICT_JSON_PROTO, &json_strict());
+    let mut config = json_strict();
+    config.field_attributes = vec![(".t.Plain.value".into(), "#[serde(skip)]".into())];
+    let content = generate_proto(STRICT_JSON_PROTO, &config);
     assert!(content.contains("serde(deny_unknown_fields)"));
 }
 

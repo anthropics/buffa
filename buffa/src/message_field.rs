@@ -674,10 +674,40 @@ impl<'de, T: Default + serde::Deserialize<'de>, P: ProtoBox<T>> serde::Deseriali
     for MessageField<T, P>
 {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Option::<T>::deserialize(d).map(|opt| match opt {
-            Some(v) => Self::some(v),
-            None => Self::none(),
-        })
+        let mut field = Self::none();
+        Self::deserialize_in_place(d, &mut field)?;
+        Ok(field)
+    }
+
+    fn deserialize_in_place<D: serde::Deserializer<'de>>(
+        d: D,
+        place: &mut Self,
+    ) -> Result<(), D::Error> {
+        use serde::de::DeserializeSeed;
+
+        struct Set<'a, T: Default, P>(&'a mut MessageField<T, P>);
+        impl<'de, T, P> DeserializeSeed<'de> for Set<'_, T, P>
+        where
+            T: Default + serde::Deserialize<'de>,
+            P: ProtoBox<T>,
+        {
+            type Value = ();
+            fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+                // Not inlined, so that the message is not on the stack while
+                // it is read.
+                #[inline(never)]
+                fn set_default<T: Default, P: ProtoBox<T>>(
+                    field: &mut MessageField<T, P>,
+                ) -> &mut T {
+                    field.get_or_insert_default()
+                }
+                T::deserialize_in_place(d, set_default(self.0))
+            }
+        }
+
+        *place = Self::none();
+        crate::json_helpers::NullableDeserializeSeed(Set(place)).deserialize(d)?;
+        Ok(())
     }
 }
 

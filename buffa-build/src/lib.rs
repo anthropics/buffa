@@ -1993,6 +1993,11 @@ impl Config {
     /// or more `#[...]` attributes, an empty one included, makes
     /// [`compile`](Self::compile) fail.
     ///
+    /// With [`generate_json(true)`](Self::generate_json), a message with a serde
+    /// attribute on it or on one of its fields derives `Deserialize`, so that
+    /// the attribute applies, unless it has a oneof or preserves extensions.
+    /// Other messages get a `Deserialize` impl that takes less stack.
+    ///
     /// A `#[deprecated]` supplied here wins over the one codegen derives from
     /// the field's `[deprecated = true]` option — rustc permits only one
     /// `deprecated` attribute per item — so this is also how to attach a note

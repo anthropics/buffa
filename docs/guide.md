@@ -1775,7 +1775,7 @@ cargo add serde --features derive
 cargo add serde_json
 ```
 
-The direct `serde` dependency is required: the generated `#[derive(::serde::Serialize, ::serde::Deserialize)]` expands to `extern crate serde as _serde;`, so the consuming crate must depend on `serde` itself. `serde_json` is *not* required by generated code (buffa re-exports it where it needs `Value`); add it only if you call `serde_json::to_string` / `from_str` directly, as below.
+The direct `serde` dependency is required: the generated `#[derive(::serde::Serialize)]` expands to `extern crate serde as _serde;`, so the consuming crate must depend on `serde` itself. `serde_json` is *not* required by generated code (buffa re-exports it where it needs `Value`); add it only if you call `serde_json::to_string` / `from_str` directly, as below.
 
 ```rust,ignore
 // build.rs
@@ -1895,26 +1895,20 @@ unknown field `maxItemsTypo`, expected one of `maxItems`, `max_items`, `name`, `
 ```
 
 Both spellings of every field stay accepted — the option rejects keys that
-match *no* field, not the proto-name spelling. Messages whose `Deserialize` is
-hand-written (those with a oneof, or with extension ranges under preservation)
-report through the same serde constructor as the derived ones, so the
-diagnostic does not depend on a message's shape.
+match *no* field, not the proto-name spelling. Messages that derive
+`Deserialize` (those to which you add serde attributes) report through the same
+serde constructor as the others, so the diagnostic does not depend on how the
+impl is generated.
 
 The option is a codegen-time switch rather than a
-[`JsonParseOptions`](#json-parse-options) flag, because serde's derive has no
-runtime hook. A runtime flag has two possible designs. The first leaves
-derive-path messages lenient, which makes strictness depend on whether a
-message happens to declare a oneof. The second emits the hand-written visitor
-for the messages a rule names, so their terminal arm can consult the ambient
-state. The codegen-time switch costs nothing when off and needs no ambient
-state on `no_std`.
+[`JsonParseOptions`](#json-parse-options) flag, so it costs nothing when off and
+needs no ambient state on `no_std`.
 
 A codegen-time switch fixes strictness in the generated type. A library crate
 that publishes those types decides for its consumers, who have no override
 short of regenerating, and one process cannot hold both behaviours for the
 same type. A caller that must be lenient for some inputs and strict for others
-needs a runtime override, which buffa does not have yet. The second design
-would provide one, and only opted-in messages would pay for it;
+needs a runtime override, which buffa does not have yet;
 [#444](https://github.com/anthropics/buffa/issues/444) tracks it.
 
 Weigh these consequences before you enable the option for every message:
