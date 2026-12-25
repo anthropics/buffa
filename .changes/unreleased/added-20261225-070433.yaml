@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+  **`allow_adjusted_names` silences the build warning about a field or oneof whose Rust name was adjusted to avoid a collision** (#631). The warning (`self` next to `self_` becomes `self__`, or an `_f<n>` suffix under `idiomatic_field_names`) repeated on every build, and there was no way to keep the names and silence it without editing the schema. `buffa_build::Config::allow_adjusted_names(&[".vendor.api"])`, or `allow_adjusted_names=.vendor.api` for `protoc-gen-buffa`, acknowledges the names of the messages under a proto path. The names do not change, and a message outside the path still warns. Both warnings now name the option. A path that matches no message produces `CodeGenWarning::AllowAdjustedNamesRuleMatchedNothing`.
+time: 2026-12-25T07:04:33+01:00

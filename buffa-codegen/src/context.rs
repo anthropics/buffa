@@ -852,6 +852,22 @@ impl<'a> CodeGenContext<'a> {
         self.warnings.borrow().len()
     }
 
+    /// Drop the adjusted-name warnings of the messages that an
+    /// [`allow_adjusted_names`](crate::CodeGenConfig::allow_adjusted_names)
+    /// rule covers.
+    pub(crate) fn drop_allowed_name_warnings(&self) {
+        let allowed = |message_name: &str| {
+            let dotted = format!(".{message_name}");
+            self.config
+                .allow_adjusted_names
+                .iter()
+                .any(|rule| matches_proto_prefix(rule, &dotted))
+        };
+        self.warnings
+            .borrow_mut()
+            .retain(|warning| !warning.adjusted_names_message().is_some_and(allowed));
+    }
+
     /// Look up the proto package that owns a fully-qualified type name.
     ///
     /// `proto_fqn` is the leading-dot form (e.g. `.my.pkg.MyMessage`).
