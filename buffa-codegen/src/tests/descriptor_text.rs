@@ -127,6 +127,77 @@ fn invalid_name_returns_error() {
     }
 }
 
+/// A message with the field `_1password`, whose entry protoc names
+/// `1passwordEntry`.
+fn map_file() -> FileDescriptorProto {
+    let mut entry = DescriptorProto {
+        name: Some("1passwordEntry".into()),
+        field: vec![
+            make_field("key", 1, Label::LABEL_OPTIONAL, Type::TYPE_STRING),
+            make_field("value", 2, Label::LABEL_OPTIONAL, Type::TYPE_STRING),
+        ],
+        ..Default::default()
+    };
+    entry.options.get_or_insert_default().map_entry = Some(true);
+    let mut map = make_field("_1password", 1, Label::LABEL_REPEATED, Type::TYPE_MESSAGE);
+    map.type_name = Some(".pkg.Holder.1passwordEntry".into());
+    FileDescriptorProto {
+        package: Some("pkg".into()),
+        message_type: vec![DescriptorProto {
+            name: Some("Holder".into()),
+            field: vec![map],
+            nested_type: vec![entry],
+            ..Default::default()
+        }],
+        ..proto3_file("a.proto")
+    }
+}
+
+#[test]
+fn map_entry_name_can_start_with_a_digit() {
+    for requested in [vec!["a.proto".to_string()], vec![]] {
+        generate(&[map_file()], &requested, &config()).expect("protoc writes this file");
+    }
+}
+
+#[test]
+fn invalid_map_entry_name_returns_error() {
+    for bad in ["two words", "1st\"", "a-b", "1/../b"] {
+        let mut file = map_file();
+        let holder = &mut file.message_type[0];
+        holder.nested_type[0].name = Some(bad.into());
+        holder.field[0].type_name = Some(format!(".pkg.Holder.{bad}"));
+        let error = generate(&[file], &["a.proto".into()], &config()).unwrap_err();
+        assert!(matches!(error, CodeGenError::InvalidName { .. }), "{error}");
+
+        // The scope before the entry's name is checked too.
+        let mut file = map_file();
+        file.message_type[0].field[0].type_name = Some(format!(".{bad}.Holder.1passwordEntry"));
+        let error = generate(&[file], &["a.proto".into()], &config()).unwrap_err();
+        assert!(matches!(error, CodeGenError::InvalidName { .. }), "{error}");
+    }
+    // Only a map entry may have such a name, and only its map may refer to it.
+    let mut file = map_file();
+    file.message_type[0].nested_type[0].options = Default::default();
+    let error = generate(&[file], &["a.proto".into()], &config()).unwrap_err();
+    assert!(matches!(error, CodeGenError::InvalidName { .. }), "{error}");
+    for ty in [Type::TYPE_GROUP, Type::TYPE_ENUM] {
+        let mut file = map_file();
+        file.message_type[0].field[0].r#type = Some(ty);
+        let error = generate(&[file], &["a.proto".into()], &config()).unwrap_err();
+        assert!(matches!(error, CodeGenError::InvalidName { .. }), "{error}");
+    }
+    let mut file = map_file();
+    let entry = file.message_type[0].nested_type[0].clone();
+    file.message_type.push(entry);
+    let error = generate(&[file], &["a.proto".into()], &config()).unwrap_err();
+    assert!(matches!(error, CodeGenError::InvalidName { .. }), "{error}");
+    let mut file = map_file();
+    file.message_type[0].field[0].label = Some(Label::LABEL_OPTIONAL);
+    let error = generate(&[file], &["a.proto".into()], &config()).unwrap_err();
+    assert!(matches!(error, CodeGenError::InvalidName { .. }), "{error}");
+}
+
 #[test]
 fn file_name_with_line_break_returns_error() {
     for name in ["a\nb.proto", "a\rb.proto"] {

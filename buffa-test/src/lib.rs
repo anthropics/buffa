@@ -929,6 +929,17 @@ pub mod extjson {
     buffa::include_proto!("buffa.test.extjson");
 }
 
+/// Lists of messages with a oneof, for tests of the element-memory limit.
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod stored_bytes {
+    buffa::include_proto!("test.storedbytes");
+}
+
 #[allow(
     clippy::derivable_impls,
     clippy::match_single_binding,

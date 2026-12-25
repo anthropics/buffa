@@ -292,7 +292,7 @@ pub enum PoolError {
     /// As in protoc, this rule and the other rules that say "edition 2023 or
     /// later" skip a file with syntax `editions` and an earlier edition.
     LegacyRequiredFileDefault { file: String },
-    /// An editions file declares an edition outside the supported 998..=1001 range.
+    /// An editions file declares an edition outside the supported 998..=1002 range.
     /// Includes future edition numbers stored as unknown enum values.
     UnsupportedEdition { file: String, edition: i32 },
     /// A file's `public_dependency` names an index outside its `dependency`
@@ -629,8 +629,11 @@ pub enum PoolError {
     /// legacy groups; editions use `message_encoding = DELIMITED`.
     GroupFieldInProto3 { field: String },
     /// A field or extension in an editions file (edition 2023 or later) has
-    /// `TYPE_GROUP`. Editions declare a message field with
-    /// `features.message_encoding = DELIMITED` instead.
+    /// `TYPE_GROUP`, but its `features.message_encoding` isn't `DELIMITED`.
+    ///
+    /// Editions declare a message field with that feature instead of a group.
+    /// A field that has both links, because some gRPC reflection servers send
+    /// the resolved type.
     GroupFieldInEditions { field: String },
     /// An extension declared in a proto3 file extends a message that is not
     /// an options message. A proto3 file declares extensions only to define
@@ -783,9 +786,7 @@ impl core::fmt::Display for PoolError {
             Self::UnsupportedEdition { file, edition } => {
                 write!(
                     f,
-                    "file {file} has unsupported edition {edition} (supported: {}..={})",
-                    Edition::EDITION_PROTO2 as i32,
-                    Edition::EDITION_2024 as i32
+                    "file {file} has unsupported edition {edition} (supported: {EDITIONS:?})"
                 )
             }
             Self::InvalidPublicDependencyIndex {
@@ -1233,6 +1234,10 @@ impl std::error::Error for PoolError {
         }
     }
 }
+
+/// The editions that link. The last is edition 2026, which [`Edition`] doesn't
+/// define yet. Its runtime features have the same defaults as edition 2023's.
+const EDITIONS: core::ops::RangeInclusive<i32> = Edition::EDITION_PROTO2 as i32..=1002;
 
 /// Return the edition number, including unknown enum values from the wire.
 ///
@@ -1733,9 +1738,7 @@ impl DescriptorPool {
                                 file: file.name.clone().unwrap_or_default(),
                             });
                         };
-                        if !(Edition::EDITION_PROTO2 as i32..=Edition::EDITION_2024 as i32)
-                            .contains(&edition)
-                        {
+                        if !EDITIONS.contains(&edition) {
                             return Err(PoolError::UnsupportedEdition {
                                 file: file.name.clone().unwrap_or_default(),
                                 edition,
@@ -3178,7 +3181,10 @@ impl DescriptorPool {
         if scope.proto3 && f.r#type == Some(ProtoType::TYPE_GROUP) {
             return Err(PoolError::GroupFieldInProto3 { field: field_fqn });
         }
-        if scope.editions && f.r#type == Some(ProtoType::TYPE_GROUP) {
+        if scope.editions
+            && f.r#type == Some(ProtoType::TYPE_GROUP)
+            && resolved.message_encoding != MessageEncoding::Delimited
+        {
             return Err(PoolError::GroupFieldInEditions { field: field_fqn });
         }
 
