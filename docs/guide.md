@@ -206,6 +206,7 @@ The macro pulls in `OUT_DIR/<dotted.pkg>.mod.rs`, which in turn includes the per
 | `.deny_unknown_json_fields_in(&[...])` | — | Reject unknown JSON keys for matching messages and the messages nested in them (proto-path prefixes), on top of the global setting. Rules can only enable |
 | `.preserve_unknown_fields(bool)` | `true` | Preserve unknown fields for round-trip fidelity |
 | `.preserve_unknown_fields_in(&[...])` | — | Re-enable unknown-field preservation for matching messages and the messages nested in them (proto-path prefixes). Pair with `.preserve_unknown_fields(false)` to keep the memory savings globally while selected types still round-trip; see [Path-scoped re-enable](#path-scoped-re-enable) |
+| `.reject_wire_type_mismatch(bool)` | `false` | Return an error for a field with an unexpected wire type, rather than treat it as unknown; see [Unexpected wire types](#unexpected-wire-types) |
 | `.override_feature_in(path, feature)` | — | Apply a path-scoped editions feature override to the compiled descriptors — for protos you cannot modify; see [Enums](#enumvaluet--type-safe-open-enums) for the `enum_type` override's semantics |
 | `.open_enums_in(&[...])` | — | Shorthand for `override_feature_in(path, FeatureOverride::EnumType(EnumTypeOverride::Open))` per path: treat matching closed enums (or closed enum fields) as open in generated Rust (`EnumValue<E>`) |
 | `.generate_with_setters(bool)` | `true` | Emit `with_<name>()` builder-style setters for explicit-presence fields |
@@ -651,6 +652,7 @@ Passed via `opt:` (works for `remote:` and `local:`):
 | `text_accept_delimited_type_names=true` | Also parse the type name that buffa 0.9 and earlier wrote for some editions `DELIMITED` fields (default: false); without `text=true` it changes nothing and the plugin prints a warning. See [Text format](#text-format-textproto) |
 | `unknown_fields=false` | Disable unknown field preservation |
 | `unknown_fields_in=<path>` | Re-enable unknown-field preservation for matching messages and the messages nested in them. Repeatable; same proto-path prefix matching as `open_enums_in`; see [Path-scoped re-enable](#path-scoped-re-enable) |
+| `reject_wire_type_mismatch=true` | Return an error for a field with an unexpected wire type, rather than treat it as unknown (default: false); see [Unexpected wire types](#unexpected-wire-types) |
 | `deny_unknown_json_fields=true` | Reject unknown keys when parsing JSON instead of ignoring them; without `json=true` it changes nothing and the plugin prints a warning. See [Unknown fields in JSON](#unknown-fields-in-json) |
 | `deny_unknown_json_fields_in=<path>` | Reject unknown JSON keys for matching messages and the messages nested in them; rules can only enable, and need `json=true` like the global option. Repeatable; same proto-path prefix matching as `unknown_fields_in`. See [Unknown fields in JSON](#unknown-fields-in-json) |
 | `skip_debug=<path>` | Omit the generated `Debug` impl for matching owned messages (with their oneof enums) and for enums named exactly, so the crate can write its own. A matched enum needs a hand-written impl to compile. Repeatable; message paths use the same proto-path prefix matching as `unknown_fields_in`. See [`skip_debug` and hand-written `Debug`](#skip_debug-and-hand-written-debug) |
@@ -1275,6 +1277,7 @@ These stay unrolled, whatever the setting:
 - a message with a group field;
 - the message type of a group field;
 - a message that uses the `MessageSet` wire format;
+- every message, when `reject_wire_type_mismatch` is set;
 - a message with extension ranges, when JSON code is generated and unknown fields are preserved;
 - a message with a `map` field, when `map_entries_omit_defaults` is set: the table writes both fields of every entry;
 - a message with a field of a non-default string, bytes, or collection type, which `use_bytes_type`, `string_type`, `bytes_type`, `repeated_type`, and a custom map type (`map_type_custom`) select. `HashMap` and `BTreeMap` maps are supported; a `map` whose keys or values are of a non-default string or bytes type is not;
@@ -1312,7 +1315,8 @@ for the full list of variants (the enum is `#[non_exhaustive]`). Common cases:
 - `UnexpectedEof` — truncated input
 - `VarintTooLong` — malformed varint (≥ 10 bytes)
 - `WireTypeMismatch` — a map entry's key or value has a different wire type
-  than the schema expects; any other such field is an unknown field
+  than the schema expects; any other such field is an unknown field, unless
+  [`reject_wire_type_mismatch`](#unexpected-wire-types) is set
 - `RecursionLimitExceeded` — too-deeply-nested message (attack or bug)
 - `MessageTooLarge` — exceeds configured size limit
 - `UnknownFieldLimitExceeded` — the message contains more unknown fields
@@ -2753,6 +2757,24 @@ buffa_build::Config::new()
   and `[ext]` keys in JSON.
 - A rule that matches no generated message (a typo, a field path, a package
   mapped through `extern_path`) produces a build warning.
+
+### Unexpected wire types
+
+A known field that arrives with an unexpected wire type is an unknown field, and
+the real field keeps its default or an earlier value. Without preservation,
+nothing shows that another value was sent. To get an error instead:
+
+```rust,ignore
+buffa_build::Config::new()
+    .preserve_unknown_fields(false)
+    .reject_wire_type_mismatch(true)
+    // ...
+```
+
+The option also works with preservation on. It applies to the messages, views and
+lazy views that you generate with it, and keeps them on the unrolled codec.
+Extensions aren't checked, and neither are the well-known types and
+`DynamicMessage`.
 
 ## Custom type implementations
 
