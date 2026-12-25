@@ -3,10 +3,11 @@ syntax = "proto3";
 package deprecated;
 
 // Exercises `[deprecated = true]`. Generated declarations carry
-// `#[deprecated]`: enum values, and fields on the owned struct (as prost-build
-// emits it), on the view structs and on the `OwnedView` accessors. The items
-// that must visit every field carry `#[allow(deprecated)]`, so this module
-// compiles warning-free — which is what `cargo clippy --workspace --all-targets
+// `#[deprecated]`: enum values, fields on the owned struct (as prost-build
+// emits it), on the view structs and on the `OwnedView` accessors, and oneof
+// variants on the owned enum and those of the views. The items that must visit
+// every field or variant carry `#[allow(deprecated)]`, so this module compiles
+// warning-free — which is what `cargo clippy --workspace --all-targets
 // -- -D warnings` checks when it builds `buffa-test`.
 message LegacyProfile {
   string display_name = 1 [deprecated = true];
@@ -23,9 +24,7 @@ message LegacyProfile {
   // Live in the schema; build.rs deprecates it with `field_attribute`.
   string hand_marked = 11;
 
-  // Deprecated oneof variants are not marked. The oneof here is live, so
-  // this file covers the oneof codec paths only incidentally (they read the
-  // group field, not a deprecated member).
+  // Live. `LegacyContact` has the deprecated oneof members.
   oneof channel {
     string email = 7;
     string sms = 8;
@@ -56,6 +55,32 @@ message HandMarkedGroup {
   oneof body {
     string text = 1;
     int32 code = 2;
+  }
+}
+
+// Only oneof members are deprecated here, so they alone have to put the guards
+// on the message's impls and on the modules of the oneof enums. A message-typed
+// member adds a `From` impl and gives the lazy view an enum of its own, and a
+// redacted one swaps the enums' `Debug` derive for an impl.
+message LegacyContact {
+  oneof method {
+    string fax = 1 [deprecated = true];
+    Levels levels = 2 [deprecated = true];
+    bytes raw = 3 [deprecated = true];
+    Routing routing = 4 [deprecated = true];
+    // Live in the schema; build.rs deprecates it with `field_attribute`.
+    string pager = 5;
+    string secret = 6 [debug_redact = true];
+  }
+}
+
+// Compiled with the table codec where `Audit` is. The codec implements a trait
+// for the oneof enum outside the enum's module.
+message TableContact {
+  oneof method {
+    string fax = 1 [deprecated = true];
+    Levels levels = 2 [deprecated = true];
+    int32 code = 3;
   }
 }
 

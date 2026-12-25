@@ -21,7 +21,7 @@ tasks:
       Build the protobuf tools image for all platforms and push to the registry.
       Requires a multi-platform buildx builder — create one with:
         docker buildx create --name multiarch --driver docker-container --use
-      Slow (~10–20 min); only needed when the protobuf version changes.
+      Slow (about 1.5 hours, as arm64 is emulated); only needed when the protobuf version changes.
     cmds:
       - docker buildx build
           --platform {{.PLATFORMS}}
@@ -223,13 +223,14 @@ tasks:
   verify:
     desc: >-
       Run the full pre-commit verification pipeline: clippy, markdownlint,
-      rustdoc, tests, the arbitrary-feature lint and tests, then conformance
-      suite.  Stops on first failure.
+      rustdoc, tests, the arbitrary-feature lint and tests, the
+      arbitrary-precision tests, then conformance suite.  Stops on first failure.
     cmds:
       - task: lint
       - task: doc
       - task: test
       - task: test-arbitrary
+      - task: test-arbitrary-precision
       - task: conformance
 
   doc:
@@ -271,6 +272,16 @@ tasks:
     cmds:
       - cargo clippy -p buffa-test --all-targets --features arbitrary -- -D warnings
       - cargo test -p buffa-test --features arbitrary --lib --tests
+
+  test-arbitrary-precision:
+    desc: >-
+      Test JSON decoding with serde_json's `arbitrary_precision` feature on,
+      as any crate in a user's build can turn it on (#482). Local mirror of
+      the CI step named "(serde_json arbitrary_precision)".
+    cmds:
+      - >-
+        cargo test -p buffa -p buffa-types -p buffa-descriptor --lib --tests
+        --features buffa/json,buffa-types/json,buffa-descriptor/json,buffa-descriptor/reflect,serde_json/arbitrary_precision
 
   test-codegen:
     desc: >-

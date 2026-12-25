@@ -21,9 +21,7 @@ on:
         type: string
 
 permissions:
-  contents: write      # create releases and upload assets
-  id-token: write      # Sigstore OIDC (cosign + GitHub attestations)
-  attestations: write  # GitHub native attestation API
+  contents: read
 
 env:
   # Both binaries share the protoc-gen-buffa- prefix, so every glob
@@ -67,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
 
       # Must name the same toolchain version as rust-toolchain.toml: that
       # file overrides the action-installed default when cargo runs, so a
@@ -75,8 +73,9 @@ jobs:
       # fails with E0463 (this bit the v0.7.1 darwin-x86_64 job). Keep in
       # sync with rust-toolchain.toml and ci.yml; bump together.
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@46817827a5bfabe028bf34e1cce71fd40e2ff697 # 1.95.0 (sha-pinned)
+        uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master (sha-pinned)
         with:
+          toolchain: 1.95.0
           targets: ${{ matrix.target }}
 
       # musl cross-compilation tools for Linux targets.
@@ -97,6 +96,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
+          rm -rf dist target  # so that only files built here are released
           for bin in $BINARIES; do
             cargo build --release --target "$TARGET" --bin "$bin"
           done
@@ -122,10 +122,12 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write      # create releases and upload assets
+      id-token: write      # Sigstore OIDC (cosign + GitHub attestations)
+      attestations: write  # GitHub native attestation API
 
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
-
       - name: Download all artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0 (sha-pinned)
         with:
@@ -140,7 +142,8 @@ jobs:
 
       # GitHub-native signed SLSA provenance. Stored in the GitHub
       # attestation API, verifiable without downloading sig/pem:
-      #   gh attestation verify <binary> --repo <owner>/buffa
+      #   gh attestation verify <binary> --repo <owner>/buffa \
+      #     --cert-identity https://github.com/<owner>/buffa/.github/workflows/release.yml@refs/tags/<tag>
       #
       # Runs before cosign so the glob matches only the binaries.
       - name: Attest build provenance

@@ -35,6 +35,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 180  # arm64 is emulated and nothing is cached
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
@@ -45,12 +46,14 @@ jobs:
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0 (sha-pinned)
         with:
           platforms: arm64
+          cache-image: false  # every CI job on main can write to the Actions cache
 
       # Create a multi-platform buildx builder backed by the container driver.
-      # The default `docker` driver doesn't support multi-platform or the gha
-      # cache backend.
+      # The default `docker` driver doesn't support multi-platform.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0 (sha-pinned)
+        with:
+          cache-binary: false
 
       - name: Log in to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0 (sha-pinned)
@@ -99,28 +102,17 @@ jobs:
           provenance: mode=max
           sbom: true
 
-          # GHA cache backend — layers are stored in the GitHub Actions cache
-          # and reused across runs.  A shared scope ensures both trigger paths
-          # (dispatch and path-push) draw from the same cache pool.
-          #
-          # mode=max: cache every intermediate layer, not just the final stage.
-          # This is important here because the expensive work (cloning abseil,
-          # running cmake, compiling protobuf) all happens in intermediate
-          # layers of the builder stage.
-          #
-          # Cache size note: protobuf + abseil compilation produces substantial
-          # intermediate layers.  GitHub's default cache limit is 10 GB per
-          # repo; if the cache is evicted, the next run rebuilds from scratch
-          # (still correct, just slower).
-          cache-from: type=gha,scope=tools-image
-          cache-to:   type=gha,scope=tools-image,mode=max
+          # No Actions cache: every CI job on main can write to it, and this job
+          # publishes and signs what it builds. So each run compiles protobuf
+          # from scratch.
 
       # GitHub-native signed SLSA provenance. Stored in the GitHub
       # attestation API and pushed to GHCR as an OCI referrer.
       #
       # Verify with:
       #   gh attestation verify oci://ghcr.io/<owner>/buffa/tools:v33.5 \
-      #     --repo <owner>/buffa
+      #     --repo <owner>/buffa \
+      #     --cert-identity https://github.com/<owner>/buffa/.github/workflows/tools-image.yml@refs/heads/main
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (sha-pinned)
         with:
@@ -133,7 +125,7 @@ jobs:
       #
       # Verify with:
       #   cosign verify ghcr.io/<owner>/buffa/tools:v33.5 \
-      #     --certificate-identity-regexp "github.com/<owner>/buffa/.github/workflows/tools-image.yml@" \
+      #     --certificate-identity https://github.com/<owner>/buffa/.github/workflows/tools-image.yml@refs/heads/main \
       #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
       - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1 (sha-pinned)
       - name: Sign image

@@ -1,18 +1,17 @@
 //! Map-backed dynamic protobuf message.
 //!
-//! [`DynamicMessage`] holds field values keyed by field number in a
-//! `BTreeMap<u32, Value>` plus a descriptor reference. Encode and decode are
+//! [`DynamicMessage`] holds field values keyed by field number,
+//! plus a descriptor reference. Encode and decode are
 //! driven by the descriptor — there is no per-type generated code. This is
 //! the v1 reflection target for runtime-loaded schemas (schema registries,
 //! gRPC reflection, transcoding gateways) and the bridge target for
 //! generated messages reflected via encode/decode round-trip.
 //!
 //! Wire round-tripping preserves unknown fields. Field-number ordering is
-//! deterministic (`BTreeMap` iteration) so re-encoding produces canonical
+//! deterministic, so re-encoding produces canonical
 //! output for known fields; unknown fields are appended in arrival order.
 
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -38,22 +37,27 @@ use buffa::types::{
     sint64_encoded_len, uint32_encoded_len, uint64_encoded_len,
 };
 use buffa::unknown_fields::UnknownFields;
-use buffa::{DecodeContext, DecodeError, Message, MessageName, UnknownField, UnknownFieldData};
+use buffa::{
+    DecodeContext, DecodeError, Message, MessageName, SizeCache, UnknownField, UnknownFieldData,
+};
 
+use super::field_map::FieldMap;
 use super::message::{ReflectCow, ReflectError, ReflectMessage, ReflectMessageMut};
 use super::value::{MapKey, MapValue, Value, ValueRef};
 
 /// A dynamically-typed protobuf message.
 ///
 /// Holds a descriptor reference (an [`Arc<DescriptorPool>`] plus a
-/// [`MessageIndex`]) and a `BTreeMap` of field values keyed by field number.
+/// [`MessageIndex`]) and a map of field values keyed by field number.
 /// Encode, decode, get, set, has, and clear are all descriptor-driven.
 #[derive(Clone)]
 pub struct DynamicMessage {
     pool: Arc<DescriptorPool>,
     msg_idx: MessageIndex,
-    fields: BTreeMap<u32, Value>,
+    fields: FieldMap,
     unknown: UnknownFields,
+    /// Whether [`sort_maps`](Self::sort_maps) has work to do.
+    unsorted_maps: bool,
 }
 
 impl core::fmt::Debug for DynamicMessage {
@@ -68,16 +72,37 @@ impl core::fmt::Debug for DynamicMessage {
 /// `Debug` adapter for [`DynamicMessage`]'s field map: values whose field
 /// carries `[debug_redact = true]` print the `[REDACTED]` marker instead of
 /// their contents, mirroring the redaction in generated `Debug` impls.
-/// Unredacted entries print exactly as the underlying `BTreeMap` would.
+/// Unredacted entries print exactly as those of a `BTreeMap` would.
 ///
 /// The marker literal must stay in sync with `buffa-codegen`'s
 /// `DEBUG_REDACT_PLACEHOLDER` so generated and reflective output agree.
 struct RedactedFields<'a>(&'a DynamicMessage);
 
+impl RedactedFields<'_> {
+    /// True for a `debug_redact` field, the payload of an `Any` and, if the pool
+    /// asks for it, strings and bytes.
+    fn hides(&self, field: &FieldDescriptor) -> bool {
+        if field.options().and_then(|o| o.debug_redact) == Some(true) {
+            return true;
+        }
+        // The payload of an `Any` can hold `debug_redact` fields in encoded form.
+        if self.0.message_descriptor().full_name == ANY_FULL_NAME {
+            return field.number() != 1;
+        }
+        let (FieldKind::Singular(value) | FieldKind::List(value) | FieldKind::Map { value, .. }) =
+            field.kind;
+        self.0.pool.link_options().redacted_strings()
+            && matches!(
+                value,
+                SingularKind::Scalar(ScalarType::String | ScalarType::Bytes)
+            )
+    }
+}
+
 impl core::fmt::Debug for RedactedFields<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let mut map = f.debug_map();
-        for (number, value) in &self.0.fields {
+        for (number, value) in self.0.fields.iter() {
             // Numbers with no resolvable descriptor print unredacted; `fields`
             // never holds such entries today (unknown numbers are routed to
             // `unknown` during decode, and `set` is descriptor-keyed), so this
@@ -85,9 +110,7 @@ impl core::fmt::Debug for RedactedFields<'_> {
             let redact = self
                 .0
                 .field_or_extension(*number)
-                .and_then(FieldDescriptor::options)
-                .and_then(|o| o.debug_redact)
-                .unwrap_or(false);
+                .is_some_and(|field| self.hides(field));
             if redact {
                 map.entry(number, &core::format_args!("[REDACTED]"));
             } else {
@@ -131,8 +154,9 @@ impl DynamicMessage {
         Self {
             pool,
             msg_idx,
-            fields: BTreeMap::new(),
+            fields: FieldMap::new(),
             unknown: UnknownFields::new(),
+            unsorted_maps: false,
         }
     }
 
@@ -203,6 +227,11 @@ impl DynamicMessage {
         ctx: DecodeContext<'_>,
     ) -> Result<(), DecodeError> {
         self.record_unknown(number, UnknownFieldData::Varint(value as u64), ctx)
+    }
+
+    /// Whether this is a message of type `msg_idx` in that very `pool`.
+    pub(crate) fn is_type(&self, msg_idx: MessageIndex, pool: &DescriptorPool) -> bool {
+        core::ptr::eq(&*self.pool, pool) && self.msg_idx == msg_idx
     }
 
     fn field_descriptor_is_member(&self, field: &FieldDescriptor) -> bool {
@@ -320,10 +349,14 @@ impl DynamicMessage {
         let limit = core::cell::Cell::new(options.unknown_field_limit());
         let elem_budget = core::cell::Cell::new(options.element_memory_limit());
         let mut buf = bytes;
-        self.merge_buf(
+        let result = self.merge_buf(
             &mut buf,
             DecodeContext::new(options.recursion_limit(), &limit).with_element_memory(&elem_budget),
-        )
+        );
+        // On the error path too, or a partially decoded message escapes with
+        // maps whose binary-search lookups silently miss.
+        self.sort_maps();
+        result
     }
 
     /// [`decode`](Self::decode) with `depth` levels of nesting budget instead
@@ -352,31 +385,26 @@ impl DynamicMessage {
         Ok(msg)
     }
 
-    fn merge_buf(&mut self, buf: &mut impl Buf, ctx: DecodeContext<'_>) -> Result<(), DecodeError> {
-        self.normalizing(|s| s.merge_buf_fields(buf, ctx))
-    }
-
-    /// Run a field loop, then restore the sorted invariant on every map field.
+    /// Sort the maps that a decode appended to, in this message and in the
+    /// messages of its singular fields.
     ///
-    /// Map entries are appended unsorted during a loop and sorted once at the
-    /// end, so every loop over `merge_one_field` must go through here — on the
-    /// error path too, or a partially-decoded message escapes with maps whose
-    /// binary-search lookups silently miss.
-    fn normalizing<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
-        let result = f(self);
+    /// A singular message can arrive in any number of pieces, and a sort after
+    /// each piece would cost `O(pieces * entries)`. So its maps wait for the end
+    /// of the message that holds it: a list element, a map value, or the root.
+    fn sort_maps(&mut self) {
+        if !core::mem::take(&mut self.unsorted_maps) {
+            return;
+        }
         for value in self.fields.values_mut() {
-            if let Value::Map(m) = value {
-                m.normalize();
+            match value {
+                Value::Map(m) => m.normalize(),
+                Value::Message(m) => m.sort_maps(),
+                _ => {}
             }
         }
-        result
     }
 
-    fn merge_buf_fields(
-        &mut self,
-        buf: &mut impl Buf,
-        ctx: DecodeContext<'_>,
-    ) -> Result<(), DecodeError> {
+    fn merge_buf(&mut self, buf: &mut impl Buf, ctx: DecodeContext<'_>) -> Result<(), DecodeError> {
         while buf.has_remaining() {
             let tag = Tag::decode(buf)?;
             self.merge_one_field(tag, buf, ctx)?;
@@ -391,7 +419,7 @@ impl DynamicMessage {
         group_field_number: u32,
         ctx: DecodeContext<'_>,
     ) -> Result<(), DecodeError> {
-        self.normalizing(|s| loop {
+        loop {
             let tag = Tag::decode(buf)?;
             if tag.wire_type() == WireType::EndGroup {
                 if tag.field_number() != group_field_number {
@@ -399,8 +427,8 @@ impl DynamicMessage {
                 }
                 return Ok(());
             }
-            s.merge_one_field(tag, buf, ctx)?;
-        })
+            self.merge_one_field(tag, buf, ctx)?;
+        }
     }
 
     fn merge_one_field(
@@ -473,6 +501,7 @@ impl DynamicMessage {
                 // Decode before clearing: a replacement that fails to decode
                 // must leave the oneof member that is currently set intact.
                 let v = self.decode_element(sk, tag, buf, ctx)?;
+                self.unsorted_maps |= matches!(&v, Value::Message(m) if m.unsorted_maps);
                 // Oneof semantics: setting any member clears all other members
                 // of the same oneof. Synthetic oneofs (proto3 `optional`) have
                 // a single member so this is a no-op for them.
@@ -497,14 +526,25 @@ impl DynamicMessage {
         let Some(o) = md.oneofs.get(oi as usize) else {
             return;
         };
-        // Collect the numbers to clear without holding the descriptor borrow.
-        let to_clear: alloc::vec::Vec<u32> = o
-            .field_indices
-            .iter()
-            .filter_map(|&fi| md.fields.get(fi as usize))
-            .map(|f| f.number)
-            .filter(|&n| n != keep_number)
-            .collect();
+        // Collect the numbers to clear without holding the descriptor borrow,
+        // from the shorter of the set fields and the oneof's members: a decode
+        // comes here for each record of a member.
+        let to_clear: alloc::vec::Vec<u32> = if self.fields.len() < o.field_indices.len() {
+            self.fields
+                .iter()
+                .map(|(n, _)| n)
+                .copied()
+                .filter(|&n| n != keep_number)
+                .filter(|&n| md.field(n).is_some_and(|f| f.oneof_index == Some(oi)))
+                .collect()
+        } else {
+            o.field_indices
+                .iter()
+                .filter_map(|&fi| md.fields.get(fi as usize))
+                .map(|f| f.number)
+                .filter(|&n| n != keep_number)
+                .collect()
+        };
         for n in to_clear {
             self.fields.remove(&n);
         }
@@ -547,6 +587,7 @@ impl DynamicMessage {
         })();
         // Put the (possibly partially-merged) message back regardless of
         // outcome, so a decode error doesn't silently drop earlier data.
+        self.unsorted_maps |= existing.unsorted_maps;
         self.fields.insert(number, Value::Message(existing));
         result
     }
@@ -569,8 +610,7 @@ impl DynamicMessage {
         }
         let list = match self
             .fields
-            .entry(number)
-            .or_insert_with(|| Value::List(Vec::new()))
+            .get_or_insert_with(number, || Value::List(Vec::new()))
         {
             Value::List(l) => l,
             other => {
@@ -620,7 +660,10 @@ impl DynamicMessage {
         // we need first.
         // SAFETY: re-borrow `self.fields` after the descriptor look-up. Since
         // we already extracted `elem` as a Copy, no aliasing occurs.
-        let v = self.decode_element_no_alias(elem, tag, buf, ctx)?;
+        let mut v = self.decode_element_no_alias(elem, tag, buf, ctx)?;
+        if let Value::Message(m) = &mut v {
+            m.sort_maps();
+        }
         // Re-fetch the list — `decode_element_no_alias` may have allocated
         // entries in `self.fields` if `elem` is a message... it didn't, but
         // the borrow checker doesn't know that. Re-fetch is cheap.
@@ -674,8 +717,7 @@ impl DynamicMessage {
     fn push_closed_enum_list_value(&mut self, number: u32, raw: i32) {
         match self
             .fields
-            .entry(number)
-            .or_insert_with(|| Value::List(Vec::new()))
+            .get_or_insert_with(number, || Value::List(Vec::new()))
         {
             Value::List(list) => list.push(Value::EnumNumber(raw)),
             other => *other = Value::List(alloc::vec![Value::EnumNumber(raw)]),
@@ -721,9 +763,7 @@ impl DynamicMessage {
             match entry_tag.field_number() {
                 1 => {
                     // Key and value tags must carry the wire type of the
-                    // declared type, as in the owned map codec. That includes a
-                    // message value, which unlike an ordinary message field
-                    // cannot use the legacy group encoding.
+                    // declared type, as in the owned map codec.
                     check_wire_type(entry_tag, map_key_wire_type(key_ty))?;
                     key = Some(decode_map_key(key_ty, entry_tag, &mut entry)?);
                 }
@@ -766,14 +806,17 @@ impl DynamicMessage {
             }
         }
         let k = key.unwrap_or_else(|| default_map_key(key_ty));
-        let v = value.unwrap_or_else(|| default_value(value_kind, &self.pool));
+        let mut v = value.unwrap_or_else(|| default_value(value_kind, &self.pool));
+        if let Value::Message(m) = &mut v {
+            m.sort_maps();
+        }
         ctx.register_element_memory(
             core::mem::size_of::<MapKey>() + core::mem::size_of::<Value>(),
         )?;
+        self.unsorted_maps = true;
         match self
             .fields
-            .entry(number)
-            .or_insert_with(|| Value::Map(MapValue::new()))
+            .get_or_insert_with(number, || Value::Map(MapValue::new()))
         {
             Value::Map(m) => {
                 m.push_unsorted(k, v);
@@ -842,10 +885,10 @@ impl DynamicMessage {
         ctx.register_element_memory(
             core::mem::size_of::<MapKey>() + core::mem::size_of::<Value>(),
         )?;
+        self.unsorted_maps = true;
         match self
             .fields
-            .entry(number)
-            .or_insert_with(|| Value::Map(MapValue::new()))
+            .get_or_insert_with(number, || Value::Map(MapValue::new()))
         {
             Value::Map(m) => {
                 m.push_unsorted(k, v);
@@ -926,11 +969,6 @@ impl DynamicMessage {
 
     /// Encode this message into `buf`.
     ///
-    /// The size check costs a full [`encoded_len`](Self::encoded_len) walk
-    /// before the write pass (the single-pass descriptor-driven codec has no
-    /// size cache to reuse). [`encode_to_vec`](Self::encode_to_vec) pays no
-    /// extra walk — it needs the length for its allocation anyway.
-    ///
     /// A stored `Value` whose shape does not match its field descriptor —
     /// only reachable by bypassing [`try_set`]'s validation via
     /// [`field_by_number_mut`](Self::field_by_number_mut) /
@@ -967,15 +1005,17 @@ impl DynamicMessage {
     /// Returns [`buffa::EncodeError::MessageTooLarge`] if the encoded size
     /// exceeds the limit.
     pub fn try_encode(&self, buf: &mut impl buffa::EncodeSink) -> Result<(), buffa::EncodeError> {
-        Self::checked_encode_size(self.encoded_len())?;
-        self.encode_unchecked(buf);
+        let mut cache = SizeCache::new();
+        Self::checked_encode_size(self.compute_size(&mut cache))?;
+        self.write_to(&mut cache, buf);
         Ok(())
     }
 
-    /// Encode without the size check; callers must have validated
-    /// `encoded_len()` against the 2 GiB limit already.
-    fn encode_unchecked(&self, buf: &mut impl buffa::EncodeSink) {
-        for (&number, value) in &self.fields {
+    /// Write this message with the sizes that [`compute_size`](Self::compute_size)
+    /// put into `cache`. The caller must have checked the total against the
+    /// 2 GiB limit.
+    fn write_to(&self, cache: &mut SizeCache, buf: &mut impl buffa::EncodeSink) {
+        for (&number, value) in self.fields.iter() {
             // Skip if neither the descriptor nor the extension index
             // recognizes this number anymore (defensive — the fields map
             // should be in sync with the descriptor).
@@ -983,7 +1023,7 @@ impl DynamicMessage {
                 if should_skip_on_encode(fd, value) {
                     continue;
                 }
-                encode_field(fd, value, &self.pool, buf);
+                encode_field(fd, value, &self.pool, cache, buf);
             }
         }
         self.unknown.write_to(buf);
@@ -1012,17 +1052,18 @@ impl DynamicMessage {
     /// Returns [`buffa::EncodeError::MessageTooLarge`] if the encoded size
     /// exceeds the limit.
     pub fn try_encode_to_vec(&self) -> Result<Vec<u8>, buffa::EncodeError> {
-        let len = Self::checked_encode_size(self.encoded_len())?;
+        let mut cache = SizeCache::new();
+        let len = Self::checked_encode_size(self.compute_size(&mut cache))?;
         let mut buf = Vec::with_capacity(len);
-        self.encode_unchecked(&mut buf);
+        self.write_to(&mut cache, &mut buf);
         Ok(buf)
     }
 
     /// Validate an encoded size against the 2 GiB protobuf limit.
     ///
-    /// The single-pass descriptor-driven codec computes sizes in `usize`,
-    /// which is exact on 64-bit hosts — unlike the generated two-pass codec
-    /// there is no `u32` arithmetic to saturate. This adapts the `usize`
+    /// The descriptor-driven codec computes sizes in `usize`, which is exact on
+    /// 64-bit hosts — unlike the generated codec there is no `u32` arithmetic
+    /// to saturate. This adapts the `usize`
     /// domain onto the shared [`buffa::checked_encode_size`] guard (via
     /// [`buffa::saturate_size`], so a value past `u32::MAX` still trips the
     /// check) rather than restating the comparison here.
@@ -1046,13 +1087,20 @@ impl DynamicMessage {
     /// writing.
     #[must_use]
     pub fn encoded_len(&self) -> usize {
+        self.compute_size(&mut SizeCache::new())
+    }
+
+    /// Compute the encoded length, and put the length of each nested message
+    /// and map entry into `cache` for [`write_to`](Self::write_to), which
+    /// consumes them in the same order.
+    fn compute_size(&self, cache: &mut SizeCache) -> usize {
         let mut len = self.unknown.encoded_len();
-        for (&number, value) in &self.fields {
+        for (&number, value) in self.fields.iter() {
             if let Some(fd) = self.field_or_extension(number) {
                 if should_skip_on_encode(fd, value) {
                     continue;
                 }
-                len += encoded_field_len(fd, value, &self.pool);
+                len += encoded_field_len(fd, value, &self.pool, cache);
             }
         }
         len
@@ -1249,25 +1297,68 @@ impl DynamicMessage {
 
     /// Reconstitute a generated message from this dynamic snapshot.
     ///
+    /// The element-memory limit is 128 bytes for each encoded byte, or
+    /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](buffa::DEFAULT_ELEMENT_MEMORY_LIMIT) if
+    /// that is larger. It covers the elements of repeated and map fields. The
+    /// singular messages that `M` stores behind a pointer have a limit of their
+    /// own, which is the same, but at least 256 MiB.
+    ///
+    /// So the result can use much more memory than the snapshot: an empty
+    /// message in a oneof is about 4 encoded bytes and takes the `size_of` of its
+    /// Rust type. To choose the limits, for example for a snapshot of untrusted
+    /// input, use [`to_message_with_options`](Self::to_message_with_options).
+    ///
     /// # Errors
     ///
     /// Returns a [`DecodeError`] if the encoded bytes cannot be decoded into
-    /// `M` — typically a descriptor mismatch between the pool and the
-    /// generated type.
+    /// `M`: a descriptor mismatch between the pool and the generated type, or
+    /// [`DecodeError::ElementMemoryLimitExceeded`] if it is over one of these
+    /// limits.
     pub fn to_message<M: Message + Default>(&self) -> Result<M, DecodeError> {
-        // An over-limit snapshot cannot become valid wire bytes; surface the
-        // mirror decode error instead of panicking inside a fallible API.
-        let bytes = self
-            .try_encode_to_vec()
-            .map_err(|_| DecodeError::MessageTooLarge)?;
+        let bytes = self.encode_for_bridge()?;
         // The bytes are the process's own, so scale the budgets exactly as the
         // inbound bridge does: the fixed untrusted-input limits could reject a
         // snapshot the bridge itself admitted.
         let (element_memory_limit, unknown_field_limit) = Self::bridge_memory_limits(bytes.len());
-        buffa::DecodeOptions::new()
-            .with_element_memory_limit(element_memory_limit)
-            .with_unknown_field_limit(unknown_field_limit)
-            .decode_from_slice(&bytes)
+        let elements = core::cell::Cell::new(element_memory_limit);
+        // The element factor is too small for a wide message in a oneof, which
+        // can be a few encoded bytes. A fixed floor lets those through without
+        // raising what a larger input can reach.
+        let boxed_messages = core::cell::Cell::new(element_memory_limit.max(256 << 20));
+        let unknown_fields = core::cell::Cell::new(unknown_field_limit);
+        let ctx = buffa::DecodeContext::new(buffa::RECURSION_LIMIT, &unknown_fields)
+            .with_element_memory(&elements)
+            .with_boxed_message_memory(&boxed_messages);
+        let mut msg = M::default();
+        msg.merge(&mut bytes.as_slice(), ctx)?;
+        Ok(msg)
+    }
+
+    /// [`to_message`](Self::to_message) with the limits in `options`, which
+    /// apply as they do to [`DecodeOptions::decode_from_slice`].
+    ///
+    /// One element-memory limit covers elements and singular messages behind a
+    /// pointer, and it is not raised for a large snapshot. So
+    /// `DecodeOptions::new()` can reject a snapshot that `to_message` converts.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`DecodeError`] if the encoded bytes cannot be decoded into
+    /// `M` under `options`.
+    ///
+    /// [`DecodeOptions::decode_from_slice`]: buffa::DecodeOptions::decode_from_slice
+    pub fn to_message_with_options<M: Message>(
+        &self,
+        options: &buffa::DecodeOptions,
+    ) -> Result<M, DecodeError> {
+        options.decode_from_slice(&self.encode_for_bridge()?)
+    }
+
+    /// An over-limit snapshot cannot become valid wire bytes; surface the
+    /// mirror decode error instead of panicking inside a fallible API.
+    fn encode_for_bridge(&self) -> Result<Vec<u8>, DecodeError> {
+        self.try_encode_to_vec()
+            .map_err(|_| DecodeError::MessageTooLarge)
     }
 
     // ── Direct field access ─────────────────────────────────────────────────
@@ -1779,7 +1870,7 @@ impl ReflectMessage for DynamicMessage {
         );
         match self.fields.get(&field.number()) {
             Some(v) => v.as_ref(),
-            None => default_value_ref(field.kind, &self.pool),
+            None => default_field_ref(&self.pool, self.msg_idx, field),
         }
     }
 
@@ -1855,7 +1946,7 @@ impl ReflectMessage for EmptyMessage<'_> {
             "FieldDescriptor passed to get() is not a member of {}",
             self.message_descriptor().full_name,
         );
-        default_value_ref(field.kind, self.pool)
+        default_field_ref(self.pool, self.msg_idx, field)
     }
 
     fn has(&self, field: &FieldDescriptor) -> bool {
@@ -2156,7 +2247,7 @@ fn validate_singular_shape(
         // `field_mut` bypass put it there — omit it rather than encode a
         // value whose descriptors we cannot trust.
         SingularKind::Message(midx) => match value {
-            Value::Message(msg) => Arc::ptr_eq(&msg.pool, pool) && msg.msg_idx == midx,
+            Value::Message(msg) => msg.is_type(midx, pool),
             _ => false,
         },
     };
@@ -2469,6 +2560,26 @@ pub(super) fn default_scalar_value(s: ScalarType) -> Value {
     }
 }
 
+/// What an unset `field` of the message type `msg_idx` reads as.
+///
+/// The enum or message type comes from `pool`'s own descriptor of the field:
+/// only a debug build rejects a descriptor from another pool, and its type is
+/// an index into that pool.
+fn default_field_ref<'a>(
+    pool: &'a Arc<DescriptorPool>,
+    msg_idx: MessageIndex,
+    field: &FieldDescriptor,
+) -> ValueRef<'a> {
+    let kind = match field.kind {
+        FieldKind::Singular(SingularKind::Enum(_) | SingularKind::Message(_)) => {
+            resolve_field_or_extension(pool, msg_idx, field.number())
+                .map_or(field.kind, |own| own.kind)
+        }
+        kind => kind,
+    };
+    default_value_ref(kind, pool)
+}
+
 /// Build a default `ValueRef` for an absent field. Containers borrow
 /// statically-allocated empties; scalars are inline. Message-typed singulars
 /// are an [`EmptyMessage`] borrowing `pool`, so no absent-field read
@@ -2514,6 +2625,7 @@ fn encode_field(
     fd: &FieldDescriptor,
     value: &Value,
     pool: &Arc<DescriptorPool>,
+    cache: &mut SizeCache,
     buf: &mut impl buffa::EncodeSink,
 ) {
     if !value_matches_field_shape(fd.kind, value, pool) {
@@ -2521,7 +2633,7 @@ fn encode_field(
     }
     match (&fd.kind, value) {
         (FieldKind::Singular(sk), v) => {
-            encode_singular_with_tag(fd.number, *sk, fd.delimited, v, buf);
+            encode_singular_with_tag(fd.number, *sk, fd.delimited, v, cache, buf);
         }
         (FieldKind::List(sk), Value::List(items)) => {
             if items.is_empty() {
@@ -2530,29 +2642,28 @@ fn encode_field(
             if fd.packed && is_packable(*sk) {
                 // Packed: one tag + length + concatenated payload.
                 Tag::new(fd.number, WireType::LengthDelimited).encode(buf);
-                let payload_len: usize = items.iter().map(|i| packed_element_len(*sk, i)).sum();
+                let payload_len: usize = items
+                    .iter()
+                    .map(|i| packed_element_len(*sk, i, cache))
+                    .sum();
                 encode_varint(payload_len as u64, buf);
                 for item in items {
-                    encode_packed_element(*sk, item, buf);
+                    encode_packed_element(*sk, item, cache, buf);
                 }
             } else {
                 for item in items {
-                    encode_singular_with_tag(fd.number, *sk, fd.delimited, item, buf);
+                    encode_singular_with_tag(fd.number, *sk, fd.delimited, item, cache, buf);
                 }
             }
         }
         (FieldKind::Map { key, value: vk }, Value::Map(m)) => {
             for (k, v) in m {
                 Tag::new(fd.number, WireType::LengthDelimited).encode(buf);
-                let entry_len = map_key_len(*key, k)
-                    + 1 // key tag is always 1 byte (field 1)
-                    + map_value_len(*vk, v)
-                    + 1; // value tag is always 1 byte (field 2)
-                encode_varint(entry_len as u64, buf);
+                encode_varint(u64::from(cache.consume_next()), buf);
                 Tag::new(1, map_key_wire_type(*key)).encode(buf);
                 encode_map_key(*key, k, buf);
                 Tag::new(2, singular_wire_type(*vk, false)).encode(buf);
-                encode_packed_element(*vk, v, buf); // map values are never groups
+                encode_packed_element(*vk, v, cache, buf); // map values are never groups
             }
         }
         _ => {
@@ -2561,35 +2672,46 @@ fn encode_field(
     }
 }
 
-fn encoded_field_len(fd: &FieldDescriptor, value: &Value, pool: &Arc<DescriptorPool>) -> usize {
+fn encoded_field_len(
+    fd: &FieldDescriptor,
+    value: &Value,
+    pool: &Arc<DescriptorPool>,
+    cache: &mut SizeCache,
+) -> usize {
     if !value_matches_field_shape(fd.kind, value, pool) {
         return 0;
     }
     match (&fd.kind, value) {
-        (FieldKind::Singular(sk), v) => singular_len_with_tag(fd.number, *sk, fd.delimited, v),
+        (FieldKind::Singular(sk), v) => {
+            singular_len_with_tag(fd.number, *sk, fd.delimited, v, cache)
+        }
         (FieldKind::List(sk), Value::List(items)) => {
             if items.is_empty() {
                 return 0;
             }
             if fd.packed && is_packable(*sk) {
-                let payload: usize = items.iter().map(|i| packed_element_len(*sk, i)).sum();
+                let payload: usize = items
+                    .iter()
+                    .map(|i| packed_element_len(*sk, i, cache))
+                    .sum();
                 tag_len(fd.number, WireType::LengthDelimited)
                     + uint64_encoded_len(payload as u64)
                     + payload
             } else {
                 items
                     .iter()
-                    .map(|i| singular_len_with_tag(fd.number, *sk, fd.delimited, i))
+                    .map(|i| singular_len_with_tag(fd.number, *sk, fd.delimited, i, cache))
                     .sum()
             }
         }
         (FieldKind::Map { key, value: vk }, Value::Map(m)) => m
             .iter()
             .map(|(k, v)| {
-                let entry_len = 1 + map_key_len(*key, k) + 1 + map_value_len(*vk, v);
                 tag_len(fd.number, WireType::LengthDelimited)
-                    + uint64_encoded_len(entry_len as u64)
-                    + entry_len
+                    + length_delimited_len(cache, |cache| {
+                        // The key and value tags are 1 byte each.
+                        2 + map_key_len(*key, k) + packed_element_len(*vk, v, cache)
+                    })
             })
             .sum(),
         _ => 0,
@@ -2618,28 +2740,14 @@ fn singular_wire_type(kind: SingularKind, delimited: bool) -> WireType {
 /// Whether `actual` is an acceptable wire type for a field of the given
 /// `kind`. Mismatched fields are treated as unknown per the protobuf spec.
 ///
-/// Lists and maps accept `LengthDelimited` (the packed/map-entry framing) in
-/// addition to the per-element wire type; messages accept both
-/// `LengthDelimited` and `StartGroup` regardless of the resolved `delimited`
-/// flag, because a peer using the other encoding is interoperable per spec.
+/// A packable repeated field is read packed or unpacked, whichever way it is
+/// declared.
 fn wire_type_compatible(kind: FieldKind, actual: WireType, delimited: bool) -> bool {
     match kind {
-        FieldKind::Singular(SingularKind::Message(_)) => {
-            // Both encodings are valid wire forms for a message; the
-            // decoder branches on the actual wire type. `delimited` only
-            // affects the *encode* side.
-            let _ = delimited;
-            matches!(actual, WireType::LengthDelimited | WireType::StartGroup)
-        }
-        FieldKind::Singular(sk) => actual == singular_wire_type(sk, false),
-        // Lists: packed payload is `LengthDelimited`; expanded/non-packable
-        // is the per-element wire type. Accept either, since the spec
-        // permits a packable repeated field to appear in either form.
-        FieldKind::List(SingularKind::Message(_)) => {
-            matches!(actual, WireType::LengthDelimited | WireType::StartGroup)
-        }
+        FieldKind::Singular(sk) => actual == singular_wire_type(sk, delimited),
         FieldKind::List(sk) => {
-            actual == WireType::LengthDelimited || actual == singular_wire_type(sk, false)
+            actual == singular_wire_type(sk, delimited)
+                || (is_packable(sk) && actual == WireType::LengthDelimited)
         }
         // Maps: each entry is a `LengthDelimited` synthetic message.
         FieldKind::Map { .. } => actual == WireType::LengthDelimited,
@@ -2651,6 +2759,7 @@ fn encode_singular_with_tag(
     kind: SingularKind,
     delimited: bool,
     value: &Value,
+    cache: &mut SizeCache,
     buf: &mut impl buffa::EncodeSink,
 ) {
     match (kind, value) {
@@ -2664,24 +2773,35 @@ fn encode_singular_with_tag(
         }
         (SingularKind::Message(_), Value::Message(m)) => {
             Tag::new(number, singular_wire_type(kind, delimited)).encode(buf);
-            // encode_unchecked: nested sizes are covered by the top-level
-            // entry point's 2 GiB check (a parent is at least as large as
-            // any child), and re-checking here would add a size walk per
-            // nesting level.
             if delimited {
-                m.encode_unchecked(buf);
+                m.write_to(cache, buf);
                 Tag::new(number, WireType::EndGroup).encode(buf);
             } else {
-                let len = m.encoded_len();
-                encode_varint(len as u64, buf);
-                m.encode_unchecked(buf);
+                encode_varint(u64::from(cache.consume_next()), buf);
+                m.write_to(cache, buf);
             }
         }
         _ => {}
     }
 }
 
-fn singular_len_with_tag(number: u32, kind: SingularKind, delimited: bool, value: &Value) -> usize {
+/// The length of a nested message or map entry with its length prefix. `len`
+/// computes the length alone, which goes into `cache`.
+fn length_delimited_len(cache: &mut SizeCache, len: impl FnOnce(&mut SizeCache) -> usize) -> usize {
+    let slot = cache.reserve();
+    let len = len(cache);
+    // An encode whose total passes the 2 GiB limit fails before it reads this.
+    cache.set(slot, buffa::saturate_size(len as u64));
+    uint64_encoded_len(len as u64) + len
+}
+
+fn singular_len_with_tag(
+    number: u32,
+    kind: SingularKind,
+    delimited: bool,
+    value: &Value,
+    cache: &mut SizeCache,
+) -> usize {
     let tag_bytes = tag_len(number, singular_wire_type(kind, delimited));
     let payload = match (kind, value) {
         (SingularKind::Scalar(s), v) if value_matches_scalar(s, v) => scalar_len(s, v),
@@ -2689,10 +2809,9 @@ fn singular_len_with_tag(number: u32, kind: SingularKind, delimited: bool, value
         (SingularKind::Message(_), Value::Message(m)) => {
             if delimited {
                 // payload + end-group tag
-                m.encoded_len() + tag_len(number, WireType::EndGroup)
+                m.compute_size(cache) + tag_len(number, WireType::EndGroup)
             } else {
-                let inner = m.encoded_len();
-                uint64_encoded_len(inner as u64) + inner
+                length_delimited_len(cache, |cache| m.compute_size(cache))
             }
         }
         _ => return 0,
@@ -2740,35 +2859,33 @@ fn scalar_len(s: ScalarType, v: &Value) -> usize {
     }
 }
 
-fn encode_packed_element(kind: SingularKind, v: &Value, buf: &mut impl buffa::EncodeSink) {
+fn encode_packed_element(
+    kind: SingularKind,
+    v: &Value,
+    cache: &mut SizeCache,
+    buf: &mut impl buffa::EncodeSink,
+) {
     match (kind, v) {
         (SingularKind::Scalar(s), v) => encode_scalar(s, v, buf),
         (SingularKind::Enum(_), Value::EnumNumber(n)) => encode_int32(*n, buf),
         (SingularKind::Message(_), Value::Message(m)) => {
-            // Map values are length-prefixed messages. encode_unchecked:
-            // covered by the top-level entry point's 2 GiB check.
-            let len = m.encoded_len();
-            encode_varint(len as u64, buf);
-            m.encode_unchecked(buf);
+            // Map values are length-prefixed messages.
+            encode_varint(u64::from(cache.consume_next()), buf);
+            m.write_to(cache, buf);
         }
         _ => {}
     }
 }
 
-fn packed_element_len(kind: SingularKind, v: &Value) -> usize {
+fn packed_element_len(kind: SingularKind, v: &Value, cache: &mut SizeCache) -> usize {
     match (kind, v) {
         (SingularKind::Scalar(s), v) => scalar_len(s, v),
         (SingularKind::Enum(_), Value::EnumNumber(n)) => int32_encoded_len(*n),
         (SingularKind::Message(_), Value::Message(m)) => {
-            let inner = m.encoded_len();
-            uint64_encoded_len(inner as u64) + inner
+            length_delimited_len(cache, |cache| m.compute_size(cache))
         }
         _ => 0,
     }
-}
-
-fn map_value_len(kind: SingularKind, v: &Value) -> usize {
-    packed_element_len(kind, v)
 }
 
 fn map_key_wire_type(s: ScalarType) -> WireType {
@@ -2848,6 +2965,35 @@ mod tests {
         assert_eq!(
             DynamicMessage::checked_encode_size(u32::MAX as usize + 1),
             Err(buffa::EncodeError::MessageTooLarge)
+        );
+    }
+
+    /// Through the helper, because `get` rejects the descriptor in debug builds.
+    #[test]
+    fn unset_field_of_another_pools_descriptor_has_this_pools_type() {
+        use crate::reflect::ValueRef;
+        use crate::DescriptorPool;
+        use alloc::sync::Arc;
+        use buffa::Message;
+
+        let fds = include_bytes!("../../tests/protos/reflect_test.fds");
+        let other = DescriptorPool::decode(fds).unwrap();
+        let field = other.message_by_name("reflect.test.Containers").unwrap();
+        let field = field.field_by_name("nested").unwrap();
+
+        // The same types at other indices.
+        let first = include_bytes!("../../tests/protos/json_struct_test.fds");
+        let mut pool = DescriptorPool::decode(first).unwrap();
+        pool.add_file_descriptor_set(Message::decode_from_slice(fds).unwrap())
+            .unwrap();
+        let idx = pool.message_index("reflect.test.Containers").unwrap();
+        let pool = Arc::new(pool);
+        let ValueRef::Message(nested) = super::default_field_ref(&pool, idx, field) else {
+            panic!("not a message");
+        };
+        assert_eq!(
+            nested.message_descriptor().full_name(),
+            "reflect.test.Inner"
         );
     }
 
