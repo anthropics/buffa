@@ -1359,7 +1359,7 @@ fn generate_custom_deserialize(
 /// ```
 /// where the body of `deserialize` is `inner`, which should return
 /// `Result<rust_type, __D::Error>` using `d` as the deserializer binding.
-fn deser_seed_expr(rust_type: &TokenStream, inner: TokenStream) -> TokenStream {
+pub(crate) fn deser_seed_expr(rust_type: &TokenStream, inner: TokenStream) -> TokenStream {
     quote! {{
         struct _S;
         impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
@@ -1555,6 +1555,7 @@ fn custom_deser_oneof_group(
             json_name,
             proto_name,
             field_type,
+            is_closed_enum: is_closed_enum(&crate::features::resolve_field(ctx, field, features)),
             null_forward: crate::oneof::null_is_valid_value(field),
             is_boxed: crate::oneof::variant_boxed(ctx, field_type, &variant_fqn),
             pointer_repr: &variant_pointer_repr,
