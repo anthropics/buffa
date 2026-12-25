@@ -438,9 +438,10 @@ mod tests {
             let raw = alloc::format!("\"{}{special}\"", "x".repeat(512));
             assert_eq!(
                 unescape(&raw),
-                Err(UnescapeError::BadEscape(
-                    "raw newline/NUL in string literal"
-                ))
+                Err(UnescapeError::BadEscape {
+                    reason: "raw newline/NUL in string literal",
+                    offset: 513,
+                })
             );
         }
     }
