@@ -5861,7 +5861,8 @@ pub fn package_to_filename(package: &str) -> String {
 /// kinds with non-empty content.
 pub fn proto_path_to_stem(proto_path: &str) -> String {
     let without_ext = proto_path.strip_suffix(".proto").unwrap_or(proto_path);
-    without_ext.replace('/', ".")
+    // On Windows, a backslash or a drive letter would leave the output directory.
+    without_ext.replace(['/', '\\', ':'], ".")
 }
 
 /// Merge downstream [`Companion`](GeneratedFileKind::Companion) files into

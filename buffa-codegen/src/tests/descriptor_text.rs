@@ -143,6 +143,19 @@ fn file_name_with_line_break_returns_error() {
 }
 
 #[test]
+fn file_name_with_windows_path_generates_bare_file_names() {
+    for name in [r"..\a.proto", "C:a.proto"] {
+        let file = FileDescriptorProto {
+            name: Some(name.into()),
+            ..sample()
+        };
+        for generated in generate(&[file], &[name.into()], &config()).unwrap() {
+            assert!(!generated.name.contains(['\\', ':']), "{}", generated.name);
+        }
+    }
+}
+
+#[test]
 #[should_panic(expected = "two words")]
 fn module_tree_with_invalid_package_panics() {
     generate_module_tree(&[("a.mod.rs", "two words")], IncludeMode::OutDir, false);
