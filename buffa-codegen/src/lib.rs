@@ -1536,6 +1536,26 @@ pub struct CodeGenConfig {
     /// When this is `true`, the downstream crate must enable the `buffa/text`
     /// feature for the runtime encoder/decoder.
     pub generate_text: bool,
+    /// Make generated text format parsers also accept the type names that
+    /// buffa 0.9 and earlier wrote for some editions `DELIMITED` fields.
+    ///
+    /// Text format names a `DELIMITED` field by its type (`Payload { ... }`)
+    /// only when the field name is the lowercased type name and the type is
+    /// nested in the field's own message. Earlier versions ignored where the
+    /// type was declared. A field of a type declared elsewhere is now written
+    /// and read as `payload { ... }`. This option makes the parser read both
+    /// names; the output stays the same.
+    ///
+    /// If another field of the message has the type name as its own name, the
+    /// name keeps selecting that field. A `reserved` name that is also the
+    /// type name selects the field instead of being skipped.
+    ///
+    /// With [`generate_text`](Self::generate_text) off the setting changes
+    /// nothing and produces a
+    /// [`CodeGenWarning::TextAcceptDelimitedTypeNamesRequiresText`].
+    ///
+    /// Defaults to `false`.
+    pub text_accept_delimited_type_names: bool,
     /// Whether the per-package `.mod.rs` stitcher emits
     /// `__buffa::register_types(&mut TypeRegistry)`.
     ///
@@ -2108,6 +2128,7 @@ impl Default for CodeGenConfig {
             strict_utf8_mapping: false,
             allow_message_set: false,
             generate_text: false,
+            text_accept_delimited_type_names: false,
             emit_register_fn: true,
             file_per_package: false,
             type_attributes: Vec::new(),
@@ -2384,6 +2405,12 @@ pub enum CodeGenWarning {
     /// inert. Emitted once per generation run.
     #[non_exhaustive]
     DenyUnknownJsonFieldsRequiresJson,
+    /// [`text_accept_delimited_type_names`](CodeGenConfig::text_accept_delimited_type_names)
+    /// was set with [`generate_text`](CodeGenConfig::generate_text) disabled.
+    /// There are no text format parsers to accept the names, so the setting
+    /// changed nothing. Emitted once per generation run.
+    #[non_exhaustive]
+    TextAcceptDelimitedTypeNamesRequiresText,
     /// `idiomatic_field_names` found two or more members of one message whose
     /// snake_case conversions collide, and adjusted the affected Rust names
     /// deterministically (`_f<number>` suffix for fields, verbatim fallback
@@ -2644,6 +2671,15 @@ impl core::fmt::Display for CodeGenWarning {
                      generated JSON deserializers to make strict); unknown JSON keys \
                      are still ignored — enable generate_json (buffa-build: \
                      `.generate_json(true)`; plugin: `json=true`)"
+                )
+            }
+            Self::TextAcceptDelimitedTypeNamesRequiresText => {
+                write!(
+                    f,
+                    "text_accept_delimited_type_names requires generate_text (there are \
+                     no generated text format parsers to accept the names) — enable \
+                     generate_text (buffa-build: `.generate_text(true)`; plugin: \
+                     `text=true`)"
                 )
             }
             Self::LazyViewsRequireViews => {
@@ -3701,6 +3737,10 @@ pub fn generate_with_diagnostics(
                 .any(|(_, enabled)| *enabled))
     {
         ctx.warn(CodeGenWarning::DenyUnknownJsonFieldsRequiresJson);
+    }
+
+    if config.text_accept_delimited_type_names && !config.generate_text {
+        ctx.warn(CodeGenWarning::TextAcceptDelimitedTypeNamesRequiresText);
     }
 
     // Same treatment for `deny_unknown_json_fields_in`: an inert enabling rule

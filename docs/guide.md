@@ -201,6 +201,7 @@ The macro pulls in `OUT_DIR/<dotted.pkg>.mod.rs`, which in turn includes the per
 | `.generate_views(bool)` | `true` | Generate zero-copy view types |
 | `.generate_json(bool)` | `false` | Generate serde Serialize/Deserialize for proto3 JSON |
 | `.generate_text(bool)` | `false` | Generate `impl buffa::text::TextFormat` for textproto encoding/decoding |
+| `.text_accept_delimited_type_names(bool)` | `false` | Also parse the type name that buffa 0.9 and earlier wrote for some editions `DELIMITED` fields; the output is unchanged. See [Text format](#text-format-textproto) |
 | `.deny_unknown_json_fields(bool)` | `false` | Reject unknown keys when parsing JSON instead of ignoring them; see [Unknown fields in JSON](#unknown-fields-in-json) |
 | `.deny_unknown_json_fields_in(&[...])` | — | Reject unknown JSON keys for matching messages and the messages nested in them (proto-path prefixes), on top of the global setting. Rules can only enable |
 | `.preserve_unknown_fields(bool)` | `true` | Preserve unknown fields for round-trip fidelity |
@@ -640,6 +641,7 @@ Passed via `opt:` (works for `remote:` and `local:`):
 | `views=true` | Generate zero-copy view types (default: true) |
 | `json=true` | Generate serde Serialize/Deserialize for proto3 JSON |
 | `text=true` | Generate `impl buffa::text::TextFormat` for textproto encoding/decoding |
+| `text_accept_delimited_type_names=true` | Also parse the type name that buffa 0.9 and earlier wrote for some editions `DELIMITED` fields (default: false); without `text=true` it changes nothing and the plugin prints a warning. See [Text format](#text-format-textproto) |
 | `unknown_fields=false` | Disable unknown field preservation |
 | `unknown_fields_in=<path>` | Re-enable unknown-field preservation for matching messages and the messages nested in them. Repeatable; same proto-path prefix matching as `open_enums_in`; see [Path-scoped re-enable](#path-scoped-re-enable) |
 | `deny_unknown_json_fields=true` | Reject unknown keys when parsing JSON instead of ignoring them; without `json=true` it changes nothing and the plugin prints a warning. See [Unknown fields in JSON](#unknown-fields-in-json) |
@@ -1950,6 +1952,16 @@ discarded. Names the message declares as `reserved` are still accepted and
 their values discarded, matching upstream parsers. A hand-written `TextFormat`
 implementation can opt into lenient parsing by calling
 `TextDecoder::skip_value()` for names it does not recognize.
+
+An editions `DELIMITED` field is written under its type name (`Payload { ... }`)
+only when the field name is the lowercased type name and the type is nested in
+the field's own message, and otherwise under the field name (`payload { ... }`).
+buffa 0.9 and earlier ignored where the type was declared, and by default the
+parser rejects the names they wrote for types declared elsewhere. To read that
+text, generate with `.text_accept_delimited_type_names(true)`: the parser then
+accepts both names, and the encoder still writes the field name. A type name
+that is also the name of another field keeps selecting that field, and one that
+the message declares as `reserved` is read as the `DELIMITED` field.
 
 For streaming to a `Write` sink or tuning options (e.g. printing unknown
 fields), use `TextEncoder` / `TextDecoder` directly:

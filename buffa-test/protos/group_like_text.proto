@@ -6,6 +6,9 @@
 // the field's own message (C++ `IsGroupLike`, protobuf-go `isGroupLike`).
 // Only `nested` below qualifies; protoc rejects `Payload`, `Inner`,
 // `Imported`, `Item` and `Pick` as field names on `Outer`.
+//
+// Compiled a second time with `text_accept_delimited_type_names(true)`, where
+// the parser also accepts those five names.
 
 edition = "2023";
 package buffa.test.grouplike;
@@ -45,4 +48,14 @@ message Outer {
   oneof choice {
     Pick pick = 6;
   }
+}
+
+// Type names that the message also uses for something else: `Payload` is the
+// name of another field, `Item` is reserved.
+message TypeNameTaken {
+  reserved Item;
+
+  Payload payload = 1;
+  int32 Payload = 2;
+  repeated Item item = 3;
 }

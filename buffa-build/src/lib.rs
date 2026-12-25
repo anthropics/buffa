@@ -198,6 +198,38 @@ impl Config {
         self
     }
 
+    /// Make generated text format parsers also accept the type names that
+    /// buffa 0.9 and earlier wrote for some editions `DELIMITED` fields
+    /// (default: false).
+    ///
+    /// Text format names a `DELIMITED` field by its type only when the field
+    /// name is the lowercased type name and the type is nested in the field's
+    /// own message. Earlier versions ignored where the type was declared:
+    ///
+    /// ```proto
+    /// message Payload { int32 x = 1; }
+    /// message Outer {
+    ///   Payload payload = 1 [features.message_encoding = DELIMITED];
+    /// }
+    /// ```
+    ///
+    /// They wrote `Payload {x: 1}`. The field is now written as
+    /// `payload {x: 1}`, as C++ and Go write it, and by default `Payload` is
+    /// an unknown field. With this option the parser reads both; the output
+    /// stays `payload {x: 1}`.
+    ///
+    /// If another field of the message has the type name as its own name, the
+    /// name keeps selecting that field. A `reserved` name that is also the
+    /// type name selects the field instead of being skipped.
+    ///
+    /// Without [`generate_text(true)`](Self::generate_text) the setting
+    /// changes nothing and codegen emits a warning.
+    #[must_use]
+    pub fn text_accept_delimited_type_names(mut self, enabled: bool) -> Self {
+        self.codegen_config.text_accept_delimited_type_names = enabled;
+        self
+    }
+
     /// Enable or disable `#[derive(arbitrary::Arbitrary)]` on generated
     /// types (default: false).
     ///
