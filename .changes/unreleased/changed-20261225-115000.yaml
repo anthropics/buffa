@@ -1,0 +1,4 @@
+kind: Changed
+body: |-
+    JSON serialization of `bytes` fields lets streaming serializers such as `serde_json` write base64 directly without building an intermediate encoded string.
+time: 2026-12-25T11:50:00Z

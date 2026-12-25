@@ -1608,7 +1608,6 @@ pub mod double {
 /// Use with `#[serde(with = "::buffa::json_helpers::bytes")]`.
 pub mod bytes {
     use super::STANDARD;
-    use base64::Engine as _;
     use serde::{Deserializer, Serializer};
 
     /// Serialize as a base64-encoded string.
@@ -1616,7 +1615,7 @@ pub mod bytes {
     /// Takes `&[u8]` so both `Vec<u8>` and `bytes::Bytes` fields are
     /// accepted via deref coercion at the `#[serde(with = ...)]` call site.
     pub fn serialize<S: Serializer>(value: &[u8], s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&STANDARD.encode(value))
+        s.collect_str(&base64::display::Base64Display::new(value, &STANDARD))
     }
 
     /// Deserialize from a base64-encoded string (or JSON `null` → empty).

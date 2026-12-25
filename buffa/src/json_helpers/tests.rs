@@ -418,6 +418,18 @@ fn bytes_serializes_as_base64() {
 }
 
 #[test]
+fn bytes_stream_as_one_padded_json_string() {
+    use base64::Engine as _;
+
+    // Exercise multiple formatter writes and each possible padding length.
+    for len in [0, 4095, 4096, 4097] {
+        let input = vec![0xfb; len];
+        let json = serde_json::to_vec(&BytesJson(&input)).unwrap();
+        assert_eq!(json, serde_json::to_vec(&STANDARD.encode(&input)).unwrap());
+    }
+}
+
+#[test]
 fn bytes_deserializes_all_base64_dialects() {
     // All three dialects decode to the same bytes.
     const EXPECTED: &[u8] = &[0xde, 0xad, 0xbe, 0xef];
