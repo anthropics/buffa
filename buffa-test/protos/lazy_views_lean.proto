@@ -13,6 +13,14 @@ message Counters {
   bool live = 3;
 }
 
+// Only the oneof reaches `'a`, and through the message itself.
+message Tree {
+  oneof node {
+    Tree child = 1;
+    int32 leaf = 2;
+  }
+}
+
 message LeanHolder {
   Counters counters = 1;
   repeated Counters history = 2;

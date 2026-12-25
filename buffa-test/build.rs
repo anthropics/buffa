@@ -1287,8 +1287,7 @@ fn main() {
 
     // Views + preserve_unknown_fields=false: the else-branches in view
     // codegen that omit the unknown-fields view field and before_tag tracking.
-    // Compiled into a sub-directory; no runtime tests needed — the coverage
-    // goal is to verify these branches produce compilable code.
+    // The fixture also sets reject_wire_type_mismatch, which tests/view.rs checks.
     let no_uf_out =
         std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("no_unknown_views");
     std::fs::create_dir_all(&no_uf_out).expect("create no_unknown_views dir");
@@ -1296,6 +1295,8 @@ fn main() {
         .files(&["protos/basic.proto"])
         .includes(&["protos/"])
         .preserve_unknown_fields(false)
+        .reject_wire_type_mismatch(true)
+        .lazy_views(true)
         .out_dir(no_uf_out)
         .compile()
         .expect("buffa_build failed for basic.proto with preserve_unknown_fields=false");
@@ -1365,6 +1366,17 @@ fn main() {
         .generate_text(true)
         .compile()
         .expect("buffa_build failed for ext_json.proto");
+
+    // Lists of messages with a oneof, for tests of the element-memory limit.
+    buffa_build::Config::new()
+        .files(&["protos/stored_bytes.proto"])
+        .includes(&["protos/"])
+        .generate_views(false)
+        .generate_json(true)
+        .generate_text(true)
+        .reflect_mode(buffa_build::ReflectMode::VTable)
+        .compile()
+        .expect("buffa_build failed for stored_bytes.proto");
 
     // Idiomatic imports (experimental, requires file_per_package) —
     // package-root type references emitted as `use`-backed short names.

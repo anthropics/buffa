@@ -919,6 +919,17 @@ pub mod extjson {
     buffa::include_proto!("buffa.test.extjson");
 }
 
+/// Lists of messages with a oneof, for tests of the element-memory limit.
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod stored_bytes {
+    buffa::include_proto!("test.storedbytes");
+}
+
 #[allow(
     clippy::derivable_impls,
     clippy::match_single_binding,
@@ -1123,7 +1134,8 @@ pub mod custom_bytes_proto2 {
 }
 
 // Views + preserve_unknown_fields=false: covers the else-branches in view
-// codegen that omit the unknown-fields view field. Compilation IS the test.
+// codegen that omit the unknown-fields view field. Also has
+// reject_wire_type_mismatch, which tests/view.rs checks.
 #[allow(
     clippy::derivable_impls,
     clippy::match_single_binding,
