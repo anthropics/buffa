@@ -90,7 +90,7 @@
 /// If the embedded message type is well-known and has a custom JSON
 /// representation, that representation will be embedded adding a field
 /// `value` which holds the custom JSON in addition to the `@type`
-/// field. Example (for message [google.protobuf.Duration](crate::google::protobuf::Duration)):
+/// field. Example (for message [google.protobuf.Duration](super::super::Duration)):
 ///
 /// ```text
 /// {
@@ -98,7 +98,7 @@
 ///   "value": "1.212s"
 /// }
 /// ```
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct AnyView<'a> {
     /// A URL/resource name that uniquely identifies the type of the serialized
     /// protocol buffer message. This string must contain at least
@@ -113,7 +113,7 @@ pub struct AnyView<'a> {
     /// server that maps type URLs to message definitions as follows:
     ///
     /// * If no scheme is provided, `https` is assumed.
-    /// * An HTTP GET on the URL must yield a [google.protobuf.Type](crate::google::protobuf::Type)
+    /// * An HTTP GET on the URL must yield a [google.protobuf.Type](super::super::Type)
     ///   value in binary format, or produce an error.
     /// * Applications are allowed to cache lookup results based on the
     ///   URL, or have them precompiled into a binary to avoid any
@@ -136,6 +136,14 @@ pub struct AnyView<'a> {
     /// Field 2: `value`
     pub value: &'a [u8],
     pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+}
+impl<'a> ::core::fmt::Debug for AnyView<'a> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("AnyView")
+            .field("type_url", &self.type_url)
+            .field("value", &::core::format_args!("[REDACTED]"))
+            .finish()
+    }
 }
 impl<'a> ::buffa::MessageView<'a> for AnyView<'a> {
     type Owned = super::super::Any;
@@ -166,19 +174,11 @@ impl<'a> ::buffa::MessageView<'a> for AnyView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.type_url = ::buffa::types::borrow_str(&mut cur)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.value = ::buffa::types::borrow_bytes(&mut cur)?;
             }
             _ => {
@@ -340,7 +340,7 @@ impl AnyOwnedView {
     /// server that maps type URLs to message definitions as follows:
     ///
     /// * If no scheme is provided, `https` is assumed.
-    /// * An HTTP GET on the URL must yield a [google.protobuf.Type](crate::google::protobuf::Type)
+    /// * An HTTP GET on the URL must yield a [google.protobuf.Type](super::super::Type)
     ///   value in binary format, or produce an error.
     /// * Applications are allowed to cache lookup results based on the
     ///   URL, or have them precompiled into a binary to avoid any

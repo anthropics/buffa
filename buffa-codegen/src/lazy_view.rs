@@ -21,16 +21,16 @@ use quote::{format_ident, quote};
 
 use crate::context::{ancillary_prefix, AncillaryKind, MessageScope};
 use crate::impl_message::{
-    effective_type, is_real_oneof_member, is_supported_field_type, validated_field_number,
-    wire_type_check,
+    effective_type, field_arm_pattern, is_real_oneof_member, is_supported_field_type,
+    validated_field_number,
 };
 use crate::message::{is_map_field, rust_path_to_tokens};
 use crate::view::{
     custom_view_default_impl, map_decode_arm, map_to_owned_expr, message_view_anchors_lifetime,
     oneof_decode_arms, oneof_variant_to_owned, oneof_view_struct_fields, repeated_decode_arm,
     repeated_to_owned, required_presence, resolve_lazy_view_path, resolve_lazy_view_ty_tokens,
-    resolve_owned_path, scalar_decode_arm, singular_to_owned, view_field_serialize_stmt,
-    view_map_type, view_repeated_type, view_singular_type,
+    resolve_owned_path, resolve_owned_self_path, scalar_decode_arm, singular_to_owned,
+    view_field_serialize_stmt, view_map_type, view_repeated_type, view_singular_type,
 };
 use crate::CodeGenError;
 
@@ -203,17 +203,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
         quote! {}
     };
 
-    let owned_path: TokenStream = {
-        let dotted = format!(".{proto_fqn}");
-        let p = ctx
-            .rust_type_relative(&dotted, current_package, view_depth)
-            .ok_or_else(|| {
-                CodeGenError::Other(format!(
-                    "owned type for '{proto_fqn}' not resolvable from lazy view tree"
-                ))
-            })?;
-        rust_path_to_tokens(&p)
-    };
+    let owned_path = resolve_owned_self_path(view_scope)?;
 
     let doc = format!(
         " Lazy view of `{proto_fqn}`: nested and repeated message fields are\n \
@@ -237,7 +227,17 @@ pub(crate) fn generate_lazy_view_with_nesting(
         custom_view_default_impl(view_scope, msg, &lazy_ident, has_phantom_field)?;
     let has_custom_default_impl = custom_default_impl.is_some();
     let any_redacted = lazy_fields.iter().any(|(_, _, redacted)| *redacted);
-    let (debug_derive, debug_impl) = if any_redacted {
+    let redacted_derive = if has_custom_default_impl {
+        quote! { #[derive(Clone)] }
+    } else {
+        quote! { #[derive(Clone, Default)] }
+    };
+    let (debug_derive, debug_impl) = if ctx.skip_debug(proto_fqn) {
+        (
+            redacted_derive,
+            crate::view::fully_redacted_debug(&lazy_ident, &quote! { <'a> }),
+        )
+    } else if any_redacted {
         let placeholder = crate::message::DEBUG_REDACT_PLACEHOLDER;
         let name_str = lazy_ident.to_string();
         let mut names: Vec<String> = Vec::new();
@@ -255,11 +255,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
             values.push(quote! { &self.#ident });
         }
         (
-            if has_custom_default_impl {
-                quote! { #[derive(Clone)] }
-            } else {
-                quote! { #[derive(Clone, Default)] }
-            },
+            redacted_derive,
             quote! {
                 #deprecated_field_allow
                 impl<'a> ::core::fmt::Debug for #lazy_ident<'a> {
@@ -332,7 +328,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
                 while !cur.is_empty() {
                     #before_tag_capture
                     let tag = ::buffa::encoding::Tag::decode(&mut cur)?;
-                    match tag.field_number() {
+                    match (tag.field_number(), tag.wire_type()) {
                         #(#scalar_arms)*
                         #(#repeated_arms)*
                         #(#oneof_arms)*
@@ -590,28 +586,18 @@ fn lazy_struct_field(
 
     if is_repeated && is_map_field(msg, field) {
         let tag_line = format!("Field {number}: `{field_name}` (map)");
-        let doc = crate::comments::doc_attrs_with_tag_resolved(
-            proto_comment,
-            &tag_line,
-            proto_fqn,
-            &ctx.type_map,
-        );
+        let doc = crate::comments::doc_attrs_with_tag_resolved(proto_comment, &tag_line, scope);
         let map_ty = view_map_type(scope, msg, field, &quote! { 'a })?;
         let deprecated_attr = crate::view::view_field_deprecated_attr(ctx, field, &field_fqn);
         return Ok(Some((
             quote! { #doc #deprecated_attr pub #ident: #map_ty, },
             ident,
-            crate::message::is_debug_redacted(field),
+            crate::message::is_hidden_in_debug(scope, field),
         )));
     }
 
     let tag_line = format!("Field {number}: `{field_name}`");
-    let doc = crate::comments::doc_attrs_with_tag_resolved(
-        proto_comment,
-        &tag_line,
-        proto_fqn,
-        &ctx.type_map,
-    );
+    let doc = crate::comments::doc_attrs_with_tag_resolved(proto_comment, &tag_line, scope);
 
     let lazy = is_lazy_field(scope, field);
     let self_fqn = format!(".{proto_fqn}");
@@ -641,7 +627,7 @@ fn lazy_struct_field(
     Ok(Some((
         quote! { #doc #deprecated_attr pub #ident: #rust_type, },
         ident,
-        crate::message::is_debug_redacted(field),
+        crate::message::is_hidden_in_debug(scope, field),
     )))
 }
 
@@ -739,13 +725,9 @@ fn lazy_singular_message_arm(
             .ok_or(CodeGenError::MissingField("field.name"))?,
         field.number.unwrap_or(0),
     );
-    let wire_check = wire_type_check(
-        &quote! { tag },
-        &quote! { ::buffa::encoding::WireType::LengthDelimited },
-    );
+    let pattern = field_arm_pattern(field_number, Type::TYPE_MESSAGE);
     Ok(quote! {
-        #field_number => {
-            #wire_check
+        #pattern => {
             let __sub_ctx = ctx.descend()?;
             let sub = ::buffa::types::borrow_bytes(&mut cur)?;
             // Charged for the same reason the repeated arm is. A singular
@@ -773,13 +755,9 @@ fn lazy_repeated_message_arm(
             .ok_or(CodeGenError::MissingField("field.name"))?,
         field.number.unwrap_or(0),
     );
-    let wire_check = wire_type_check(
-        &quote! { tag },
-        &quote! { ::buffa::encoding::WireType::LengthDelimited },
-    );
+    let pattern = field_arm_pattern(field_number, Type::TYPE_MESSAGE);
     Ok(quote! {
-        #field_number => {
-            #wire_check
+        #pattern => {
             let __sub_ctx = ctx.descend()?;
             let sub = ::buffa::types::borrow_bytes(&mut cur)?;
             // A deferred element still occupies a slot in the `Vec` of raw
