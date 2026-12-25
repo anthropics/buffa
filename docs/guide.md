@@ -640,6 +640,8 @@ Passed via `opt:` (works for `remote:` and `local:`):
 | Option | Description |
 |--------|-------------|
 | `views=true` | Generate zero-copy view types (default: true) |
+| `adapters=true` | Generate standalone native adapters from typed protobuf options (default: false); without `adapter_manifest`, a requested file must declare them; see [Native adapters](native-adapters.md) |
+| `adapter_manifest=<path>` | Read a bounded typed adapter manifest; output stays outside the portable module tree |
 | `json=true` | Generate serde Serialize/Deserialize for proto3 JSON |
 | `text=true` | Generate `impl buffa::text::TextFormat` for textproto encoding/decoding |
 | `text_accept_delimited_type_names=true` | Also parse the type name that buffa 0.9 and earlier wrote for some editions `DELIMITED` fields (default: false); without `text=true` it changes nothing and the plugin prints a warning. See [Text format](#text-format-textproto) |
