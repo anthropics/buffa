@@ -29,8 +29,8 @@ use crate::CodeGenError;
 /// (the package for file-level, `<package>.<Message>` for message-nested).
 ///
 /// Returns the generated tokens plus two lists of registry const identifiers
-/// emitted in the same scope: JSON entries (all types except `TYPE_GROUP`)
-/// and text entries (message/group only).
+/// emitted in the same scope: JSON entries (all types) and text entries
+/// (message/group only).
 pub(crate) fn generate_extensions(
     ctx: &CodeGenContext,
     extensions: &[FieldDescriptorProto],
@@ -175,55 +175,50 @@ fn generate_one(
     );
 
     // Registry entries are feature-split into two separate consts. JSON
-    // entries cover every type except TYPE_GROUP (proto3 JSON form
-    // undefined — groups are a proto2-only legacy construct). Text entries
-    // cover message/group only (the conformance-exercised `[pkg.ext] { ... }`
-    // form). The two consts are independent: a group gets a text entry but
-    // no JSON entry; a scalar gets a JSON entry but no text entry.
+    // entries cover every type. Text entries cover message/group only (the
+    // conformance-exercised `[pkg.ext] { ... }` form), so a scalar gets a JSON
+    // entry but no text entry.
     let gates = ctx.config.feature_gates();
     let (json_const, json_ident) = if ctx.config.generate_json {
-        match json_helper_tokens(ctx, field, ty, repeated, current_package, nesting)? {
-            Some((to_fn, from_fn)) => {
-                let ident = format_ident!("__{}_JSON_EXT", const_ident);
-                let from_json_expr = if !repeated && crate::oneof::null_is_valid_value(field) {
-                    from_fn
-                } else {
-                    quote! {{
-                        fn __from_json(
-                            value: ::buffa::serde_json::Value,
-                            number: u32,
-                        ) -> ::core::result::Result<
-                            ::buffa::alloc::vec::Vec<::buffa::UnknownField>,
-                            ::buffa::alloc::string::String,
-                        > {
-                            if value.is_null() {
-                                return ::core::result::Result::Ok(
-                                    ::buffa::alloc::vec::Vec::new()
-                                );
-                            }
-                            #from_fn(value, number)
-                        }
-                        __from_json
-                    }}
-                };
-                let tokens = crate::feature_gates::cfg_block(
-                    quote! {
-                        #[doc(hidden)]
-                        pub const #ident: ::buffa::type_registry::JsonExtEntry
-                            = ::buffa::type_registry::JsonExtEntry {
-                                number: #number,
-                                full_name: #full_name,
-                                extendee: #extendee_no_dot,
-                                to_json: #to_fn,
-                                from_json: #from_json_expr,
-                            };
-                    },
-                    gates.json,
-                );
-                (tokens, Some(ident))
-            }
-            None => (quote! {}, None),
-        }
+        let (to_fn, from_fn) =
+            json_helper_tokens(ctx, field, ty, repeated, current_package, nesting)?;
+        let ident = format_ident!("__{}_JSON_EXT", const_ident);
+        let from_json_expr = if !repeated && crate::oneof::null_is_valid_value(field) {
+            from_fn
+        } else {
+            quote! {{
+                fn __from_json(
+                    value: ::buffa::serde_json::Value,
+                    number: u32,
+                ) -> ::core::result::Result<
+                    ::buffa::alloc::vec::Vec<::buffa::UnknownField>,
+                    ::buffa::alloc::string::String,
+                > {
+                    if value.is_null() {
+                        return ::core::result::Result::Ok(
+                            ::buffa::alloc::vec::Vec::new()
+                        );
+                    }
+                    #from_fn(value, number)
+                }
+                __from_json
+            }}
+        };
+        let tokens = crate::feature_gates::cfg_block(
+            quote! {
+                #[doc(hidden)]
+                pub const #ident: ::buffa::type_registry::JsonExtEntry
+                    = ::buffa::type_registry::JsonExtEntry {
+                        number: #number,
+                        full_name: #full_name,
+                        extendee: #extendee_no_dot,
+                        to_json: #to_fn,
+                        from_json: #from_json_expr,
+                    };
+            },
+            gates.json,
+        );
+        (tokens, Some(ident))
     } else {
         (quote! {}, None)
     };
@@ -433,10 +428,8 @@ fn codec_value_type(ty: Type) -> TokenStream {
 /// Map a `(proto type, repeated)` pair to its
 /// `::buffa::extension_registry::helpers::*` function-path token pair.
 ///
-/// Returns `None` for `TYPE_GROUP` (JSON form undefined; groups are a
-/// proto2-only legacy construct that doesn't appear in real custom options).
-/// For `TYPE_ENUM` / `TYPE_MESSAGE`, resolves the Rust type path so the
-/// generic helper can be monomorphized to a concrete `fn` pointer.
+/// For `TYPE_ENUM` / `TYPE_MESSAGE` / `TYPE_GROUP`, resolves the Rust type
+/// path so the generic helper can be monomorphized to a concrete `fn` pointer.
 fn json_helper_tokens(
     ctx: &CodeGenContext,
     field: &FieldDescriptorProto,
@@ -444,7 +437,7 @@ fn json_helper_tokens(
     repeated: bool,
     current_package: &str,
     nesting: usize,
-) -> Result<Option<(TokenStream, TokenStream)>, CodeGenError> {
+) -> Result<(TokenStream, TokenStream), CodeGenError> {
     let h = |name: &str| {
         let ident = format_ident!("{}", name);
         quote! { ::buffa::extension_registry::helpers::#ident }
@@ -478,7 +471,7 @@ fn json_helper_tokens(
                 } else {
                     (h("null_value_to_json"), h("null_value_from_json"))
                 };
-                return Ok(Some((to, from)));
+                return Ok((to, from));
             }
             // The enum helper is generic: resolve the Rust enum type so the
             // monomorphized `enum_to_json::<E>` coerces to a concrete fn ptr.
@@ -488,10 +481,7 @@ fn json_helper_tokens(
             } else {
                 (h("enum_to_json"), h("enum_from_json"))
             };
-            return Ok(Some((
-                quote! { #to::<#enum_ty> },
-                quote! { #from::<#enum_ty> },
-            )));
+            return Ok((quote! { #to::<#enum_ty> }, quote! { #from::<#enum_ty> }));
         }
         Type::TYPE_MESSAGE => {
             let msg_ty = resolve_type_path(ctx, field, current_package, nesting, "message")?;
@@ -503,18 +493,23 @@ fn json_helper_tokens(
             } else {
                 (h("message_to_json"), h("message_from_json"))
             };
-            return Ok(Some((
-                quote! { #to::<#msg_ty> },
-                quote! { #from::<#msg_ty> },
-            )));
+            return Ok((quote! { #to::<#msg_ty> }, quote! { #from::<#msg_ty> }));
         }
-        Type::TYPE_GROUP => return Ok(None),
+        Type::TYPE_GROUP => {
+            let msg_ty = resolve_type_path(ctx, field, current_package, nesting, "group")?;
+            let (to, from) = if repeated {
+                (h("repeated_group_to_json"), h("repeated_group_from_json"))
+            } else {
+                (h("group_to_json"), h("group_from_json"))
+            };
+            return Ok((quote! { #to::<#msg_ty> }, quote! { #from::<#msg_ty> }));
+        }
     };
-    Ok(Some(if repeated {
+    Ok(if repeated {
         (h(&format!("repeated_{to}")), h(&format!("repeated_{from}")))
     } else {
         (h(to), h(from))
-    }))
+    })
 }
 
 /// Map a message/group extension to its `type_registry` text helper pair, the
@@ -792,23 +787,6 @@ mod tests {
             .unwrap()
             .0
             .to_string()
-    }
-
-    #[test]
-    fn group_extension_no_json_helper() {
-        // TYPE_GROUP extensions share TYPE_MESSAGE's codec resolution path
-        // (integration test `group_extension_codec_type` in buffa-test covers
-        // that). Here verify the JSON-registry exclusion: no helper for groups
-        // — their JSON form is undefined and they don't appear in real custom
-        // options (groups are proto2-only legacy).
-        let files: [FileDescriptorProto; 0] = [];
-        let config = CodeGenConfig::default();
-        let ctx = CodeGenContext::new(&files, &config, &[]);
-        let field = ext_field("g", 1, Type::TYPE_GROUP);
-        let got = json_helper_tokens(&ctx, &field, Type::TYPE_GROUP, false, "", 0).unwrap();
-        assert!(got.is_none());
-        let got = json_helper_tokens(&ctx, &field, Type::TYPE_GROUP, true, "", 0).unwrap();
-        assert!(got.is_none());
     }
 
     #[test]
