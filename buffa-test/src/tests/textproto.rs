@@ -644,6 +644,36 @@ fn delimited_type_outside_parent_uses_field_name() {
     assert_eq!(m.nested.x, Some(7));
 }
 
+#[test]
+fn text_accept_delimited_type_names_reads_both_and_writes_the_field_name() {
+    use crate::grouplike_type_names::Outer;
+
+    // What buffa 0.9 wrote for `new`.
+    let old = "Payload {x: 1} Inner {x: 2} Imported {x: 3} Nested {x: 4} Item {x: 5} Pick {x: 6}";
+    let new = "payload {x: 1} inner {x: 2} imported {x: 3} Nested {x: 4} item {x: 5} pick {x: 6}";
+    let msg: Outer = decode_from_str(old).unwrap();
+    assert_eq!(msg, decode_from_str(new).unwrap());
+    assert_eq!(encode_to_string(&msg), new);
+
+    let err = decode_from_str::<Outer>("PAYLOAD {x: 1}").unwrap_err();
+    assert_eq!(err.kind, ParseErrorKind::UnknownField);
+}
+
+#[test]
+fn text_accept_delimited_type_names_keeps_a_name_that_another_field_has() {
+    use crate::{grouplike, grouplike_type_names};
+
+    let text = "payload {x: 1} Payload: 2 Item {x: 3}";
+    let m: grouplike_type_names::TypeNameTaken = decode_from_str(text).unwrap();
+    assert_eq!(m.payload.x, Some(1));
+    assert_eq!(m.Payload, Some(2));
+    // `Item` is reserved: skipped by default, read as the field here.
+    assert_eq!(m.item[0].x, Some(3));
+    let m: grouplike::TypeNameTaken = decode_from_str(text).unwrap();
+    assert_eq!(m.Payload, Some(2));
+    assert!(m.item.is_empty());
+}
+
 // ── Element-memory budget ──────────────────────────────────────────────────
 //
 // The binary decoder bounds what a decode materializes rather than what it

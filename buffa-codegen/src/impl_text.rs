@@ -212,16 +212,17 @@ pub(crate) fn generate_text_impl(
 
     let scalar_merge: Vec<_> = scalar_fields
         .iter()
-        .map(|f| scalar_merge_arm(ctx, f, current_package, proto_fqn, features, nesting))
+        .map(|f| scalar_merge_arm(ctx, msg, f, current_package, proto_fqn, features, nesting))
         .collect::<Result<_, _>>()?;
     let repeated_merge: Vec<_> = repeated_fields
         .iter()
-        .map(|f| repeated_merge_arm(ctx, f, current_package, proto_fqn, features, nesting))
+        .map(|f| repeated_merge_arm(ctx, msg, f, current_package, proto_fqn, features, nesting))
         .collect::<Result<_, _>>()?;
     let mut oneof_merge: Vec<TokenStream> = Vec::new();
     for (name, enum_ident, fields) in &oneof_groups {
         oneof_merge.extend(oneof_merge_arms(
             ctx,
+            msg,
             enum_ident,
             name,
             fields,
@@ -240,10 +241,20 @@ pub(crate) fn generate_text_impl(
     // Protobuf text parsers accept reserved field names and discard their
     // values. Keep these explicit arms before the strict unknown-field arm.
     // Map-entry messages cannot have reserved names, so their local parser
-    // needs no equivalent arms.
+    // needs no equivalent arms. A reserved name that a field also accepts as
+    // its type name has that field's arm already.
+    let accepted_type_names: Vec<_> = msg
+        .field
+        .iter()
+        .filter_map(|f| {
+            let ty = effective_type(ctx, f, &crate::features::resolve_field(ctx, f, features));
+            accepted_type_name(ctx, msg, proto_fqn, f, ty)
+        })
+        .collect();
     let reserved_merge: Vec<_> = msg
         .reserved_name
         .iter()
+        .filter(|name| !accepted_type_names.contains(&name.as_str()))
         .map(|name| quote! { #name => dec.skip_value()?, })
         .collect();
 
@@ -454,22 +465,72 @@ fn text_field_name(
     field: &FieldDescriptorProto,
     ty: Type,
 ) -> (String, TokenStream) {
-    if ty == Type::TYPE_GROUP {
-        if let Some(type_name) = field.type_name.as_deref() {
-            // `.pkg.Parent.GroupType` → (`pkg.Parent`, `GroupType`)
-            let fqn = type_name.trim_start_matches('.');
-            let (scope, simple) = fqn.rsplit_once('.').unwrap_or(("", fqn));
-            // `simple != proto_name` guards against all-lowercase type names
-            // (possible in editions) producing a duplicate `"x" | "x"` pattern.
-            if scope == proto_fqn
-                && simple != proto_name
-                && simple.to_ascii_lowercase() == proto_name
-            {
-                return (simple.to_string(), quote! { #simple | #proto_name });
-            }
+    match same_named_group_type(proto_name, field, ty) {
+        Some((scope, simple)) if scope == proto_fqn => {
+            (simple.to_string(), quote! { #simple | #proto_name })
         }
+        _ => (proto_name.to_string(), quote! { #proto_name }),
     }
-    (proto_name.to_string(), quote! { #proto_name })
+}
+
+/// The scope and simple name of a `TYPE_GROUP` field's type, when the field
+/// name is the simple name lowercased: `.pkg.Parent.GroupType` →
+/// (`pkg.Parent`, `GroupType`).
+///
+/// `None` when the two names are equal. An all-lowercase type name (possible
+/// in editions) would otherwise give a duplicate `"x" | "x"` pattern.
+fn same_named_group_type<'a>(
+    proto_name: &str,
+    field: &'a FieldDescriptorProto,
+    ty: Type,
+) -> Option<(&'a str, &'a str)> {
+    if ty != Type::TYPE_GROUP {
+        return None;
+    }
+    let fqn = field.type_name.as_deref()?.trim_start_matches('.');
+    let (scope, simple) = fqn.rsplit_once('.').unwrap_or(("", fqn));
+    (simple != proto_name && simple.to_ascii_lowercase() == proto_name).then_some((scope, simple))
+}
+
+/// The type name that the parser accepts for a field that is not group-like,
+/// under [`text_accept_delimited_type_names`].
+///
+/// buffa 0.9 and earlier ignored the scope of the type, and so wrote these
+/// fields under the type name. `None` when another field has that name. Two
+/// fields never share an accepted type name, because both would have its
+/// lowercase form as their field name.
+///
+/// [`text_accept_delimited_type_names`]: crate::CodeGenConfig::text_accept_delimited_type_names
+fn accepted_type_name<'a>(
+    ctx: &CodeGenContext,
+    msg: &DescriptorProto,
+    proto_fqn: &str,
+    field: &'a FieldDescriptorProto,
+    ty: Type,
+) -> Option<&'a str> {
+    if !ctx.config.text_accept_delimited_type_names {
+        return None;
+    }
+    let (scope, simple) = same_named_group_type(field.name.as_deref()?, field, ty)?;
+    let taken = msg.field.iter().any(|f| f.name.as_deref() == Some(simple));
+    (scope != proto_fqn && !taken).then_some(simple)
+}
+
+/// Decode match pattern for a field: the one from [`text_field_name`], plus
+/// its [`accepted_type_name`].
+fn text_merge_pattern(
+    ctx: &CodeGenContext,
+    msg: &DescriptorProto,
+    proto_fqn: &str,
+    proto_name: &str,
+    field: &FieldDescriptorProto,
+    ty: Type,
+) -> TokenStream {
+    let (_, pattern) = text_field_name(proto_fqn, proto_name, field, ty);
+    match accepted_type_name(ctx, msg, proto_fqn, field, ty) {
+        Some(type_name) => quote! { #pattern | #type_name },
+        None => pattern,
+    }
 }
 
 /// Write an enum value: named variant when known, numeric fallback when not.
@@ -649,6 +710,7 @@ fn scalar_encode_stmt(
 
 fn scalar_merge_arm(
     ctx: &CodeGenContext,
+    msg: &DescriptorProto,
     field: &FieldDescriptorProto,
     current_package: &str,
     proto_fqn: &str,
@@ -662,7 +724,7 @@ fn scalar_merge_arm(
         .ok_or(CodeGenError::MissingField("field.name"))?;
     let ident = ctx.field_ident(proto_name, field.number.unwrap_or(0));
     let ty = effective_type(ctx, field, features);
-    let (_, name_pat) = text_field_name(proto_fqn, proto_name, field, ty);
+    let name_pat = text_merge_pattern(ctx, msg, proto_fqn, proto_name, field, ty);
     let explicit = is_explicit_presence_scalar(field, ty, features);
     let bytes_repr = field_bytes_repr(ctx, proto_fqn, proto_name);
 
@@ -740,6 +802,7 @@ fn repeated_encode_stmt(
 
 fn repeated_merge_arm(
     ctx: &CodeGenContext,
+    msg: &DescriptorProto,
     field: &FieldDescriptorProto,
     current_package: &str,
     proto_fqn: &str,
@@ -753,7 +816,7 @@ fn repeated_merge_arm(
         .ok_or(CodeGenError::MissingField("field.name"))?;
     let ident = ctx.field_ident(proto_name, field.number.unwrap_or(0));
     let ty = effective_type(ctx, field, features);
-    let (_, name_pat) = text_field_name(proto_fqn, proto_name, field, ty);
+    let name_pat = text_merge_pattern(ctx, msg, proto_fqn, proto_name, field, ty);
     let bytes_repr = field_bytes_repr(ctx, proto_fqn, proto_name);
     // Enumerated so that a new `Type` variant is a compile error here, not a
     // field that takes the scalar rule by default.
@@ -913,6 +976,7 @@ fn oneof_encode_stmt(
 #[allow(clippy::too_many_arguments)]
 fn oneof_merge_arms(
     ctx: &CodeGenContext,
+    msg: &DescriptorProto,
     enum_ident: &proc_macro2::Ident,
     oneof_name: &str,
     fields: &[&FieldDescriptorProto],
@@ -934,7 +998,7 @@ fn oneof_merge_arms(
             .ok_or(CodeGenError::MissingField("field.name"))?;
         let variant = crate::oneof::oneof_variant_ident(proto_name);
         let ty = effective_type(ctx, field, &features);
-        let (_, name_pat) = text_field_name(proto_fqn, proto_name, field, ty);
+        let name_pat = text_merge_pattern(ctx, msg, proto_fqn, proto_name, field, ty);
         let bytes_repr = field_bytes_repr(ctx, proto_fqn, proto_name);
 
         // Message/group variants are boxed unless opted out. Merge-into-existing
@@ -1291,5 +1355,65 @@ mod tests {
         let f = group_field("data", ".Parent.Data");
         let (enc, _) = text_field_name("Parent", "data", &f, Type::TYPE_GROUP);
         assert_eq!(enc, "Data");
+    }
+
+    /// The match pattern of `pkg.Parent`'s first field, with the option set
+    /// to `accept`.
+    fn merge_pattern(accept: bool, fields: &[FieldDescriptorProto]) -> String {
+        let config = crate::CodeGenConfig {
+            text_accept_delimited_type_names: accept,
+            ..Default::default()
+        };
+        let ctx = CodeGenContext::new(&[], &config, &[]);
+        let msg = DescriptorProto {
+            field: fields.to_vec(),
+            ..Default::default()
+        };
+        let field = &msg.field[0];
+        let name = field.name.as_deref().unwrap();
+        text_merge_pattern(&ctx, &msg, "pkg.Parent", name, field, Type::TYPE_GROUP).to_string()
+    }
+
+    #[test]
+    fn type_name_outside_parent_is_accepted_only_with_the_option() {
+        for type_name in [".pkg.Data", ".pkg.Other.Data", ".other.Data", ".Data"] {
+            let fields = [group_field("data", type_name)];
+            assert_eq!(merge_pattern(false, &fields), "\"data\"", "{type_name}");
+            assert_eq!(
+                merge_pattern(true, &fields),
+                "\"data\" | \"Data\"",
+                "{type_name}"
+            );
+        }
+    }
+
+    #[test]
+    fn option_adds_no_name_that_earlier_versions_did_not_write() {
+        for (name, type_name, expected) in [
+            ("data", ".pkg.Parent.Data", "\"Data\" | \"data\""),
+            ("foo", ".pkg.Data", "\"foo\""),
+            ("data", ".pkg.data", "\"data\""),
+        ] {
+            let fields = [group_field(name, type_name)];
+            assert_eq!(merge_pattern(false, &fields), expected, "{type_name}");
+            assert_eq!(merge_pattern(true, &fields), expected, "{type_name}");
+        }
+    }
+
+    #[test]
+    fn another_field_keeps_its_name() {
+        let other = FieldDescriptorProto {
+            name: Some("Data".into()),
+            r#type: Some(Type::TYPE_INT32),
+            ..Default::default()
+        };
+        let member = FieldDescriptorProto {
+            oneof_index: Some(0),
+            ..other.clone()
+        };
+        for other in [other, member] {
+            let fields = [group_field("data", ".pkg.Data"), other];
+            assert_eq!(merge_pattern(true, &fields), "\"data\"");
+        }
     }
 }

@@ -236,6 +236,13 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
                     .push(normalize_proto_path(path, "skip_debug")?);
             }
             "text" => codegen.generate_text = parse_bool("text", value)?,
+            // Also read the names that buffa 0.9 and earlier wrote for some
+            // DELIMITED fields. Without `text=true` it changes nothing and
+            // codegen warns.
+            "text_accept_delimited_type_names" => {
+                codegen.text_accept_delimited_type_names =
+                    parse_bool("text_accept_delimited_type_names", value)?
+            }
             "arbitrary" => codegen.generate_arbitrary = parse_bool("arbitrary", value)?,
             // `gate_impls=true` wraps generated impls in `#[cfg(feature = ...)]`
             // instead of emitting them unconditionally. For library crates whose
@@ -763,6 +770,14 @@ mod tests {
         assert!(!parse_config("").unwrap().codegen.map_entries_omit_defaults);
         let config = parse_config("map_entries_omit_defaults=true").unwrap();
         assert!(config.codegen.map_entries_omit_defaults);
+    }
+
+    #[test]
+    fn text_accept_delimited_type_names_is_off_unless_asked() {
+        let config = parse_config("text=true").unwrap();
+        assert!(!config.codegen.text_accept_delimited_type_names);
+        let config = parse_config("text=true,text_accept_delimited_type_names=true").unwrap();
+        assert!(config.codegen.text_accept_delimited_type_names);
     }
 
     #[test]

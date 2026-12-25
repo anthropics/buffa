@@ -1415,6 +1415,23 @@ fn main() {
         .compile()
         .expect("buffa_build failed for group_like_text.proto");
 
+    // The same protos with a parser that also accepts the type names.
+    let type_names_out =
+        std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("text_type_names_variant");
+    std::fs::create_dir_all(&type_names_out).expect("create text_type_names_variant dir");
+    buffa_build::Config::new()
+        .files(&[
+            "protos/group_like_text.proto",
+            "protos/group_like_text_dep.proto",
+        ])
+        .includes(&["protos/"])
+        .generate_views(false)
+        .generate_text(true)
+        .text_accept_delimited_type_names(true)
+        .out_dir(type_names_out)
+        .compile()
+        .expect("buffa_build failed for group_like_text.proto with type names accepted");
+
     // MessageSet wire format — legacy group-wrapped extension encoding.
     // Gated behind `allow_message_set(true)`; default is a codegen error.
     buffa_build::Config::new()

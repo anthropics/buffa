@@ -939,6 +939,20 @@ pub mod grouplike {
     buffa::include_proto!("buffa.test.grouplike");
 }
 
+// The same package compiled with `text_accept_delimited_type_names(true)`.
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod grouplike_type_names {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/text_type_names_variant/buffa.test.grouplike.mod.rs"
+    ));
+}
+
 #[allow(
     clippy::derivable_impls,
     clippy::match_single_binding,
