@@ -2001,7 +2001,7 @@ fn charge_boxed_message(
         return quote! {};
     }
     quote! {
-        ctx.register_element_memory(::buffa::__private::boxed_message_footprint(&self.#ident))?;
+        ctx.register_boxed_message(::buffa::__private::boxed_message_footprint(&self.#ident))?;
     }
 }
 
@@ -2789,7 +2789,7 @@ fn oneof_merge_arm(
     };
     // A boxed value is allocated outside the parent message, so it is charged.
     let charge = if boxed {
-        quote! { ctx.register_element_memory(::buffa::__private::element_footprint(&val))?; }
+        quote! { ctx.register_boxed_message(::buffa::__private::element_footprint(&val))?; }
     } else {
         quote! {}
     };

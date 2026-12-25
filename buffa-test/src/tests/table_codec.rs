@@ -1653,6 +1653,46 @@ fn the_element_memory_limit_covers_boxed_messages() {
     }
 }
 
+/// Boxed messages can have a budget of their own, which also covers those under
+/// a nested message, a list element and a map value.
+#[test]
+fn boxed_messages_can_have_their_own_budget() {
+    use core::{cell::Cell, mem::size_of};
+
+    /// The charges for elements and for boxed messages.
+    fn charge<M: Message>(wire: &[u8]) -> (usize, usize) {
+        let (elements, boxed) = (Cell::new(usize::MAX), Cell::new(usize::MAX));
+        let unknown_fields = Cell::new(0);
+        let ctx = buffa::DecodeContext::new(buffa::RECURSION_LIMIT, &unknown_fields)
+            .with_element_memory(&elements)
+            .with_boxed_message_memory(&boxed);
+        M::default().merge(&mut &wire[..], ctx).unwrap();
+        (usize::MAX - elements.get(), usize::MAX - boxed.get())
+    }
+
+    // `Held.again.leaf` and `Held.single`.
+    let held = [0x1a, 2, 0x12, 0, 0x2a, 0];
+    let element = size_of::<crate::tc5t::Held>();
+    let boxed = element + 2 * size_of::<crate::tc5t::Leaf>();
+    assert_eq!(charge::<crate::tc5u::Held>(&held), (0, boxed));
+    assert_eq!(charge::<crate::tc5t::Held>(&held), (0, boxed));
+
+    // `HoldsHeld.list` and `HoldsHeld.by_id`, with `held` as the message.
+    let list = [&[0x12, 6][..], &held].concat();
+    let by_id = [&[0x0a, 10, 0x08, 1, 0x12, 6][..], &held].concat();
+    assert_eq!(charge::<crate::tc5u::HoldsHeld>(&list), (element, boxed));
+    assert_eq!(charge::<crate::tc5t::HoldsHeld>(&list), (element, boxed));
+    let entry = size_of::<i32>() + element;
+    assert_eq!(charge::<crate::tc5u::HoldsHeld>(&by_id), (entry, boxed));
+    assert_eq!(charge::<crate::tc5t::HoldsHeld>(&by_id), (entry, boxed));
+
+    // A group, `Grouped.choice`, with a message in its oneof.
+    assert_eq!(
+        charge::<crate::stored_bytes::Grouped>(&[0x0b, 0x0a, 0, 0x0c]),
+        (0, size_of::<crate::stored_bytes::Small>())
+    );
+}
+
 #[test]
 fn a_child_split_across_occurrences_merges_alike() {
     // `Cold.hot` (1) twice: {a = 1}, then {leaf = {x = 5}}; and `Cold.leaf` (3).

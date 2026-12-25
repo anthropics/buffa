@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+    **`DynamicMessage::to_message_with_options`** (#926) converts a dynamic message to a generated one under your `DecodeOptions`. It charges element memory as a decode from protobuf does, with one limit for list and map elements and for singular messages behind a pointer. It applies the limits as given, so `DecodeOptions::new()` can reject a large message that `to_message` converts.
+time: 2026-12-25T11:59:00.000000000+00:00

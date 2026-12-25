@@ -1297,25 +1297,68 @@ impl DynamicMessage {
 
     /// Reconstitute a generated message from this dynamic snapshot.
     ///
+    /// The element-memory limit is 128 bytes for each encoded byte, or
+    /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](buffa::DEFAULT_ELEMENT_MEMORY_LIMIT) if
+    /// that is larger. It covers the elements of repeated and map fields. The
+    /// singular messages that `M` stores behind a pointer have a limit of their
+    /// own, which is the same, but at least 256 MiB.
+    ///
+    /// So the result can use much more memory than the snapshot: an empty
+    /// message in a oneof is about 4 encoded bytes and takes the `size_of` of its
+    /// Rust type. To choose the limits, for example for a snapshot of untrusted
+    /// input, use [`to_message_with_options`](Self::to_message_with_options).
+    ///
     /// # Errors
     ///
     /// Returns a [`DecodeError`] if the encoded bytes cannot be decoded into
-    /// `M` — typically a descriptor mismatch between the pool and the
-    /// generated type.
+    /// `M`: a descriptor mismatch between the pool and the generated type, or
+    /// [`DecodeError::ElementMemoryLimitExceeded`] if it is over one of these
+    /// limits.
     pub fn to_message<M: Message + Default>(&self) -> Result<M, DecodeError> {
-        // An over-limit snapshot cannot become valid wire bytes; surface the
-        // mirror decode error instead of panicking inside a fallible API.
-        let bytes = self
-            .try_encode_to_vec()
-            .map_err(|_| DecodeError::MessageTooLarge)?;
+        let bytes = self.encode_for_bridge()?;
         // The bytes are the process's own, so scale the budgets exactly as the
         // inbound bridge does: the fixed untrusted-input limits could reject a
         // snapshot the bridge itself admitted.
         let (element_memory_limit, unknown_field_limit) = Self::bridge_memory_limits(bytes.len());
-        buffa::DecodeOptions::new()
-            .with_element_memory_limit(element_memory_limit)
-            .with_unknown_field_limit(unknown_field_limit)
-            .decode_from_slice(&bytes)
+        let elements = core::cell::Cell::new(element_memory_limit);
+        // The element factor is too small for a wide message in a oneof, which
+        // can be a few encoded bytes. A fixed floor lets those through without
+        // raising what a larger input can reach.
+        let boxed_messages = core::cell::Cell::new(element_memory_limit.max(256 << 20));
+        let unknown_fields = core::cell::Cell::new(unknown_field_limit);
+        let ctx = buffa::DecodeContext::new(buffa::RECURSION_LIMIT, &unknown_fields)
+            .with_element_memory(&elements)
+            .with_boxed_message_memory(&boxed_messages);
+        let mut msg = M::default();
+        msg.merge(&mut bytes.as_slice(), ctx)?;
+        Ok(msg)
+    }
+
+    /// [`to_message`](Self::to_message) with the limits in `options`, which
+    /// apply as they do to [`DecodeOptions::decode_from_slice`].
+    ///
+    /// One element-memory limit covers elements and singular messages behind a
+    /// pointer, and it is not raised for a large snapshot. So
+    /// `DecodeOptions::new()` can reject a snapshot that `to_message` converts.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`DecodeError`] if the encoded bytes cannot be decoded into
+    /// `M` under `options`.
+    ///
+    /// [`DecodeOptions::decode_from_slice`]: buffa::DecodeOptions::decode_from_slice
+    pub fn to_message_with_options<M: Message>(
+        &self,
+        options: &buffa::DecodeOptions,
+    ) -> Result<M, DecodeError> {
+        options.decode_from_slice(&self.encode_for_bridge()?)
+    }
+
+    /// An over-limit snapshot cannot become valid wire bytes; surface the
+    /// mirror decode error instead of panicking inside a fallible API.
+    fn encode_for_bridge(&self) -> Result<Vec<u8>, DecodeError> {
+        self.try_encode_to_vec()
+            .map_err(|_| DecodeError::MessageTooLarge)
     }
 
     // ── Direct field access ─────────────────────────────────────────────────
