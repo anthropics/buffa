@@ -2583,7 +2583,7 @@ if snapshot.has_undecoded_fields() {
 }
 ```
 
-`has_undecoded_fields()` looks at every message in the snapshot. `try_from_message` also returns an error for these messages. Setting or clearing a field drops what was kept of it, so the old value is not sent on. Changing a value in place through `field_mut` doesn't.
+`has_undecoded_fields()` looks at every message in the snapshot. It is also `true` if a later value replaced one that didn't decode. `try_from_message` also returns an error for these messages. Setting or clearing a field drops what was kept of it, so the old value is not sent on. Changing a value in place through `field_mut` doesn't.
 
 ### Reflecting generated types
 

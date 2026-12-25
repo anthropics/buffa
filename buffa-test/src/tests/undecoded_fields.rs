@@ -115,7 +115,9 @@ fn last_record_wins_even_if_it_does_not_decode() {
         ] {
             for snapshot in snapshots(&wire) {
                 assert_eq!(message(&snapshot, "alias").encode_to_vec(), last);
-                assert_eq!(snapshot.has_undecoded_fields(), last.contains(&0xFF));
+                // Also if the last one decodes: the generated accessor can
+                // fail on the one before it.
+                assert!(snapshot.has_undecoded_fields());
             }
         }
     }
@@ -172,7 +174,7 @@ fn merging_into_a_snapshot_replaces_an_undecoded_record() {
     let newer = [record(3, &record(1, b"a")), record(1, b"b")].concat();
     for mut snapshot in snapshots(&wire) {
         snapshot.merge(&newer).unwrap();
-        assert!(!snapshot.has_undecoded_fields());
+        assert!(snapshot.has_undecoded_fields());
         assert_eq!(
             snapshot.encode_to_vec(),
             [record(1, b"b"), record(3, &record(1, b"a"))].concat()
@@ -312,4 +314,45 @@ fn set_adopts_a_message_that_only_the_new_pool_fails_to_decode() {
     );
     assert!(outer.has_undecoded_fields());
     assert_eq!(outer.encode_to_vec(), record(3, &cut_off));
+}
+
+#[test]
+fn set_keeps_the_memory_limits_for_a_message_from_another_pool() {
+    let own = Name::default().to_dynamic();
+    let other = Arc::new(DescriptorPool::decode(DESCRIPTORS).unwrap());
+    let index = other.message_index(Name::FULL_NAME).unwrap();
+    // More unknown fields than `DynamicMessage::decode` allows, after a field
+    // that doesn't decode.
+    let unknown = [0xA0, 0x06, 0].repeat(buffa::DEFAULT_UNKNOWN_FIELD_LIMIT + 1);
+    for prefix in [&[][..], RAW] {
+        let wire = [prefix, &unknown].concat();
+        let options = DecodeOptions::new().with_unknown_field_limit(usize::MAX);
+        let name: Name = options.decode_from_slice(&wire).unwrap();
+        let child = DynamicMessage::from_message(&name, Arc::clone(&other), index);
+        let mut target = own.clone();
+        let error = target
+            .try_set(field(&own, "child"), Value::Message(child))
+            .unwrap_err();
+        assert!(error.to_string().contains("unknown field"), "{error}");
+    }
+}
+
+#[test]
+fn a_replaced_message_with_an_undecoded_field_is_still_reported() {
+    let entry = |value: &[u8]| record(5, &[record(1, b"k"), record(2, value)].concat());
+    for (first, last) in [
+        // Another member of the oneof, and another entry with the same key.
+        (record(10, RAW), record(8, b"ok")),
+        (entry(RAW), entry(&record(2, b"ok"))),
+        // The field is deeper in the message.
+        (record(10, &record(3, RAW)), record(8, b"ok")),
+        (entry(&record(4, &entry(RAW))), entry(&record(2, b"ok"))),
+    ] {
+        // In an extension, so that the typed message keeps both.
+        let wire = record(100, &[&first[..], &last].concat());
+        for snapshot in snapshots(&wire) {
+            assert_eq!(message(&snapshot, "alias").encode_to_vec(), last);
+            assert!(snapshot.has_undecoded_fields());
+        }
+    }
 }

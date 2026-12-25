@@ -12,6 +12,7 @@ message Name {
   oneof choice {
     string left = 7 [features.utf8_validation = NONE];
     string right = 8;
+    Name other = 10;
   }
   Name part = 9 [features.message_encoding = DELIMITED];
 

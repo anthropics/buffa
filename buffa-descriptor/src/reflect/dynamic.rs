@@ -61,6 +61,12 @@ pub struct DynamicMessage {
     /// Whether `unknown` has a record that [`undecoded_field`] finds a field
     /// for.
     undecoded: bool,
+    /// Whether a later record replaced an undecoded one, or a message that has
+    /// one.
+    replaced_undecoded: bool,
+    /// Whether this message or one in it had an undecoded record when it was
+    /// decoded. Only a decode reads this, so nothing resets it.
+    had_undecoded: bool,
 }
 
 /// The most groups that can be open at once in the bytes of a nested message
@@ -167,6 +173,8 @@ impl DynamicMessage {
             unknown: UnknownFields::new(),
             unsorted_maps: false,
             undecoded: false,
+            replaced_undecoded: false,
+            had_undecoded: false,
         }
     }
 
@@ -365,7 +373,7 @@ impl DynamicMessage {
         );
         // On the error path too, or a partially decoded message escapes with
         // maps whose binary-search lookups silently miss.
-        self.sort_maps();
+        self.sort_maps::<false>();
         result
     }
 
@@ -402,7 +410,7 @@ impl DynamicMessage {
     /// A singular message can arrive in any number of pieces, and a sort after
     /// each piece would cost `O(pieces * entries)`. So its maps wait for the end
     /// of the message that holds it: a list element, a map value, or the root.
-    fn sort_maps(&mut self) {
+    fn sort_maps<const LENIENT: bool>(&mut self) {
         if self.undecoded {
             self.drop_replaced_records();
         }
@@ -411,8 +419,13 @@ impl DynamicMessage {
         }
         for value in self.fields.values_mut() {
             match value {
+                Value::Map(m) if LENIENT => {
+                    let before = undecoded_entries(m);
+                    m.normalize();
+                    self.replaced_undecoded |= undecoded_entries(m) < before;
+                }
                 Value::Map(m) => m.normalize(),
-                Value::Message(m) => m.sort_maps(),
+                Value::Message(m) => m.sort_maps::<LENIENT>(),
                 _ => {}
             }
         }
@@ -450,8 +463,9 @@ impl DynamicMessage {
     }
 
     /// Merge one field. With `LENIENT`, one that doesn't decode stays as an
-    /// unknown field, so this fails only if the bytes are not well-formed. The
-    /// caller has to check that first, because `self` can have changed by then.
+    /// unknown field, so this fails only if the bytes are not well-formed or a
+    /// memory limit in `ctx` is reached. The caller has to check the bytes first
+    /// and discard the message at a limit, because `self` can have changed.
     fn merge_or_keep_field<const LENIENT: bool>(
         &mut self,
         tag: Tag,
@@ -472,9 +486,10 @@ impl DynamicMessage {
         let mut rest = buf.chunk();
         skip_record(tag, &mut rest, usize::MAX)?;
         let field = buf.copy_to_bytes(buf.chunk().len() - rest.len());
-        let merged = self.merge_one_field::<LENIENT>(tag, &mut field.clone(), ctx);
-        if merged.is_err() {
-            self.keep_record(read_record(tag, &mut &field[..])?);
+        match self.merge_one_field::<LENIENT>(tag, &mut field.clone(), ctx) {
+            Err(err) if is_memory_limit(&err) => return Err(err),
+            Err(_) => self.keep_record(read_record(tag, &mut &field[..], ctx)?),
+            Ok(()) => {}
         }
         Ok(())
     }
@@ -486,6 +501,7 @@ impl DynamicMessage {
         if let Some(field) = undecoded_field(&self.pool, self.msg_idx, &record) {
             let (kind, oneof_index) = (field.kind, field.oneof_index);
             self.undecoded = true;
+            self.had_undecoded = true;
             if matches!(kind, FieldKind::Singular(SingularKind::Scalar(_))) {
                 self.fields.remove(&record.number);
             }
@@ -505,6 +521,7 @@ impl DynamicMessage {
         let pool = Arc::clone(&self.pool);
         let md = pool.message(self.msg_idx);
         let fields = core::mem::replace(&mut self.fields, FieldMap::new());
+        let before = self.unknown.len();
         self.drop_undecoded(|field| {
             let number = field.number;
             (matches!(field.kind, FieldKind::Singular(SingularKind::Scalar(_)))
@@ -513,6 +530,7 @@ impl DynamicMessage {
                     .oneof_index
                     .is_some_and(|oi| other_oneof_member(&fields, md, oi, number).is_some())
         });
+        self.replaced_undecoded |= self.unknown.len() < before;
         self.fields = fields;
     }
 
@@ -574,7 +592,7 @@ impl DynamicMessage {
                 return Ok(());
             }
             if let Some(oi) = oneof_index {
-                self.clear_other_oneof_members(oi, number);
+                self.replace_other_oneof_members::<LENIENT>(oi, number);
             }
             self.fields.insert(number, Value::EnumNumber(raw));
             return Ok(());
@@ -602,11 +620,12 @@ impl DynamicMessage {
                 let v = self.decode_element::<LENIENT>(sk, tag, buf, ctx)?;
                 self.unsorted_maps |=
                     matches!(&v, Value::Message(m) if m.unsorted_maps || m.undecoded);
+                self.had_undecoded |= as_message(&v).is_some_and(|m| m.had_undecoded);
                 // Oneof semantics: setting any member clears all other members
                 // of the same oneof. Synthetic oneofs (proto3 `optional`) have
                 // a single member so this is a no-op for them.
                 if let Some(oi) = oneof_index {
-                    self.clear_other_oneof_members(oi, number);
+                    self.replace_other_oneof_members::<LENIENT>(oi, number);
                 }
                 self.fields.insert(number, v);
             }
@@ -618,6 +637,19 @@ impl DynamicMessage {
             }
         }
         Ok(())
+    }
+
+    /// [`clear_other_oneof_members`](Self::clear_other_oneof_members) for a
+    /// decode. With `LENIENT`, note a member that had an undecoded field.
+    fn replace_other_oneof_members<const LENIENT: bool>(&mut self, oi: u16, keep_number: u32) {
+        if LENIENT && !self.replaced_undecoded {
+            let md = self.pool.message(self.msg_idx);
+            let other = other_oneof_member(&self.fields, md, oi, keep_number);
+            self.replaced_undecoded = other
+                .and_then(|n| as_message(self.fields.get(&n)?))
+                .is_some_and(|m| m.had_undecoded);
+        }
+        self.clear_other_oneof_members(oi, keep_number);
     }
 
     /// Clear every set member of oneof `oi` except `keep_number`.
@@ -650,6 +682,7 @@ impl DynamicMessage {
         // Put the (possibly partially-merged) message back regardless of
         // outcome, so a decode error doesn't silently drop earlier data.
         self.unsorted_maps |= existing.unsorted_maps || existing.undecoded;
+        self.had_undecoded |= existing.had_undecoded;
         self.fields.insert(number, Value::Message(existing));
         result
     }
@@ -711,7 +744,8 @@ impl DynamicMessage {
         // Unpacked: decode one element.
         let mut v = self.decode_element_no_alias::<LENIENT>(elem, tag, buf, ctx)?;
         if let Value::Message(m) = &mut v {
-            m.sort_maps();
+            m.sort_maps::<LENIENT>();
+            self.had_undecoded |= m.had_undecoded;
         }
         ctx.register_element_memory(core::mem::size_of::<Value>())?;
         self.list_mut(number).push(v);
@@ -861,7 +895,8 @@ impl DynamicMessage {
         let k = key.unwrap_or_else(|| default_map_key(key_ty));
         let mut v = value.unwrap_or_else(|| default_value(value_kind, &self.pool));
         if let Value::Message(m) = &mut v {
-            m.sort_maps();
+            m.sort_maps::<LENIENT>();
+            self.had_undecoded |= m.had_undecoded;
         }
         ctx.register_element_memory(
             core::mem::size_of::<MapKey>() + core::mem::size_of::<Value>(),
@@ -1336,14 +1371,29 @@ impl DynamicMessage {
         msg_idx: MessageIndex,
         bytes: &[u8],
     ) -> Self {
-        let limit = core::cell::Cell::new(usize::MAX);
-        let ctx = DecodeContext::new(buffa::RECURSION_LIMIT, &limit);
+        let options = buffa::DecodeOptions::new()
+            .with_unknown_field_limit(usize::MAX)
+            .with_element_memory_limit(usize::MAX);
+        Self::decode_by_field(pool, msg_idx, bytes, &options)
+            .expect("a message's own encoding is well-formed")
+    }
+
+    /// Decode a message's own encoding, and keep each field that doesn't decode
+    /// as an unknown field. Fails if the memory limits of `options` are reached.
+    fn decode_by_field(
+        pool: &Arc<DescriptorPool>,
+        msg_idx: MessageIndex,
+        bytes: &[u8],
+        options: &buffa::DecodeOptions,
+    ) -> Result<Self, DecodeError> {
+        let limit = core::cell::Cell::new(options.unknown_field_limit());
+        let elem_budget = core::cell::Cell::new(options.element_memory_limit());
+        let ctx =
+            DecodeContext::new(options.recursion_limit(), &limit).with_element_memory(&elem_budget);
         let mut message = Self::new(Arc::clone(pool), msg_idx);
-        message
-            .merge_buf::<true>(&mut Bytes::copy_from_slice(bytes), ctx)
-            .expect("a message's own encoding is well-formed");
-        message.sort_maps();
-        message
+        message.merge_buf::<true>(&mut Bytes::copy_from_slice(bytes), ctx)?;
+        message.sort_maps::<true>();
+        Ok(message)
     }
 
     /// Decode bytes the bridge just produced from a generated message.
@@ -1726,14 +1776,19 @@ impl DynamicMessage {
     /// }
     /// ```
     ///
-    /// Setting or clearing the field drops what was kept of it. This is not
-    /// about a field that the descriptor doesn't have, or about the payload of
-    /// a `google.protobuf.Any`. The call visits every message in the snapshot.
+    /// It is also `true` if a later value replaced the one that didn't decode,
+    /// because other code may reject or ignore the whole field in that case.
+    /// It stays `true` after such a replacement. Otherwise, setting or clearing
+    /// the field drops what was kept of it.
+    ///
+    /// This is not about a field that the descriptor doesn't have, or about the
+    /// payload of a `google.protobuf.Any`. The call visits every message in the
+    /// snapshot.
     #[must_use]
     pub fn has_undecoded_fields(&self) -> bool {
         let mut pending = alloc::vec![self];
         while let Some(message) = pending.pop() {
-            if message.undecoded {
+            if message.undecoded || message.replaced_undecoded {
                 return true;
             }
             for (_, value) in message.fields.iter() {
@@ -2193,6 +2248,12 @@ fn as_message(value: &Value) -> Option<&DynamicMessage> {
     }
 }
 
+/// The number of messages in `map` that had an undecoded field.
+fn undecoded_entries(map: &MapValue) -> usize {
+    let messages = map.iter().filter_map(|(_, value)| as_message(value));
+    messages.filter(|m| m.had_undecoded).count()
+}
+
 /// The field that `record`, an unknown field, has a value for, if it is there
 /// because it didn't decode.
 ///
@@ -2262,16 +2323,27 @@ fn skip_record(tag: Tag, buf: &mut &[u8], max_open: usize) -> Result<(), DecodeE
     }
 }
 
-/// [`decode_unknown_field`] without recursion and without limits, for a field
-/// that [`skip_record`] accepted.
-fn read_record(tag: Tag, buf: &mut &[u8]) -> Result<UnknownField, DecodeError> {
-    let limit = core::cell::Cell::new(usize::MAX);
-    let ctx = DecodeContext::new(0, &limit);
+/// Whether a decode failed because it would take too much memory.
+fn is_memory_limit(err: &DecodeError) -> bool {
+    matches!(
+        err,
+        DecodeError::ElementMemoryLimitExceeded | DecodeError::UnknownFieldLimitExceeded
+    )
+}
+
+/// [`decode_unknown_field`] without recursion and without a depth limit, for a
+/// field that [`skip_record`] accepted.
+fn read_record(
+    tag: Tag,
+    buf: &mut &[u8],
+    ctx: DecodeContext<'_>,
+) -> Result<UnknownField, DecodeError> {
     let mut tag = tag;
     let mut open: Vec<(u32, UnknownFields)> = Vec::new();
     loop {
         let record = match tag.wire_type() {
             WireType::StartGroup => {
+                ctx.register_unknown_field()?;
                 open.push((tag.field_number(), UnknownFields::new()));
                 None
             }
@@ -2453,9 +2525,20 @@ fn rehome_message(
         ))
     })?;
     // A received message can hold bytes that don't decode, also for an extension
-    // that only this pool has. They stay as unknown fields here too.
-    Ok(DynamicMessage::decode(Arc::clone(pool), midx, &bytes)
-        .unwrap_or_else(|_| DynamicMessage::bridge_decode_by_field(pool, midx, &bytes)))
+    // that only this pool has. They stay as unknown fields here too. The memory
+    // limits of `decode` still hold.
+    DynamicMessage::decode(Arc::clone(pool), midx, &bytes)
+        .or_else(|err| {
+            if is_memory_limit(&err) {
+                return Err(err);
+            }
+            DynamicMessage::decode_by_field(pool, midx, &bytes, &buffa::DecodeOptions::new())
+        })
+        .map_err(|err| {
+            mismatch(&format!(
+                "message {full_name} this pool cannot decode ({err})"
+            ))
+        })
 }
 
 fn validate_value_shape(
