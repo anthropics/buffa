@@ -1299,22 +1299,22 @@ impl DynamicMessage {
     ///
     /// The element-memory limit is 128 bytes for each encoded byte, or
     /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](buffa::DEFAULT_ELEMENT_MEMORY_LIMIT) if
-    /// that is larger. It covers the elements of repeated and map fields, and
-    /// not the singular messages that `M` stores behind a pointer, because the
-    /// snapshot already holds each of those.
+    /// that is larger. It covers the elements of repeated and map fields. The
+    /// singular messages that `M` stores behind a pointer have a limit of their
+    /// own, which is 8 times that: 1,024 bytes for each encoded byte, and at
+    /// least 256 MiB.
     ///
-    /// Those messages can use much more memory than the snapshot: an empty one
-    /// in a oneof is about 4 encoded bytes and takes the `size_of` of its Rust type. For
-    /// a snapshot of untrusted input, use
-    /// [`to_message_with_options`](Self::to_message_with_options), which charges
-    /// for them and applies the limits that you choose.
+    /// So the result can use much more memory than the snapshot: an empty
+    /// message in a oneof is about 4 encoded bytes and takes the `size_of` of its
+    /// Rust type. To choose the limits, for example for a snapshot of untrusted
+    /// input, use [`to_message_with_options`](Self::to_message_with_options).
     ///
     /// # Errors
     ///
     /// Returns a [`DecodeError`] if the encoded bytes cannot be decoded into
     /// `M`: a descriptor mismatch between the pool and the generated type, or
-    /// [`DecodeError::ElementMemoryLimitExceeded`] if the elements are over the
-    /// limit.
+    /// [`DecodeError::ElementMemoryLimitExceeded`] if it is over one of these
+    /// limits.
     pub fn to_message<M: Message + Default>(&self) -> Result<M, DecodeError> {
         let bytes = self.encode_for_bridge()?;
         // The bytes are the process's own, so scale the budgets exactly as the
@@ -1322,12 +1322,13 @@ impl DynamicMessage {
         // snapshot the bridge itself admitted.
         let (element_memory_limit, unknown_field_limit) = Self::bridge_memory_limits(bytes.len());
         let elements = core::cell::Cell::new(element_memory_limit);
+        // The element factor is too small for a wide message in a oneof, which
+        // can be a few encoded bytes.
+        let boxed_messages = core::cell::Cell::new(element_memory_limit.saturating_mul(8));
         let unknown_fields = core::cell::Cell::new(unknown_field_limit);
-        // The factor is for elements, and no factor fits every `M`: a message
-        // in a oneof is a few encoded bytes and any `size_of`.
         let ctx = buffa::DecodeContext::new(buffa::RECURSION_LIMIT, &unknown_fields)
             .with_element_memory(&elements)
-            .without_boxed_message_charge();
+            .with_boxed_message_memory(&boxed_messages);
         let mut msg = M::default();
         msg.merge(&mut bytes.as_slice(), ctx)?;
         Ok(msg)
@@ -1336,9 +1337,9 @@ impl DynamicMessage {
     /// [`to_message`](Self::to_message) with the limits in `options`, which
     /// apply as they do to [`DecodeOptions::decode_from_slice`].
     ///
-    /// The limits are not raised for a large snapshot as `to_message` does, and
-    /// element memory is charged for more, so `DecodeOptions::new()` can reject a
-    /// snapshot that `to_message` converts.
+    /// One element-memory limit covers elements and singular messages behind a
+    /// pointer, and it is not raised for a large snapshot. So
+    /// `DecodeOptions::new()` can reject a snapshot that `to_message` converts.
     ///
     /// # Errors
     ///
