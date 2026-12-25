@@ -59,7 +59,7 @@ pub struct ApiView<'a> {
     pub source_context: ::buffa::MessageFieldView<
         super::super::__buffa::view::SourceContextView<'a>,
     >,
-    /// Included interfaces. See [Mixin].
+    /// Included interfaces. See [Mixin](super::super::Mixin).
     ///
     /// Field 6: `mixins`
     pub mixins: ::buffa::RepeatedView<'a, super::super::__buffa::view::MixinView<'a>>,
@@ -532,7 +532,7 @@ impl ApiOwnedView {
     ) -> &::buffa::MessageFieldView<super::super::__buffa::view::SourceContextView<'_>> {
         &self.0.reborrow().source_context
     }
-    /// Included interfaces. See [Mixin].
+    /// Included interfaces. See [Mixin](super::super::Mixin).
     ///
     /// Field 6: `mixins`
     #[must_use]

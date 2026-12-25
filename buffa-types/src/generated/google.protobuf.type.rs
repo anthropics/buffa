@@ -1109,6 +1109,7 @@ pub const __FIELD_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buffa::type
     text_encode: ::buffa::type_registry::any_encode_text::<Field>,
     text_merge: ::buffa::type_registry::any_merge_text::<Field>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod field {
     #[allow(unused_imports)]
     use super::*;

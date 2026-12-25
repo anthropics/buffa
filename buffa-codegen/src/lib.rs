@@ -296,6 +296,9 @@ pub const ALLOW_LINTS: &[&str] = &[
     // A user `message View { message Inner }` produces
     // `__buffa::view::view::InnerView`; harmless but trips this lint.
     "clippy::module_inception",
+    // A link in a proto comment has an explicit target, even if its label
+    // happens to be in scope.
+    "rustdoc::redundant_explicit_links",
 ];
 
 /// Render [`ALLOW_LINTS`] as a `#[allow(…)]` attribute token stream.
@@ -4705,12 +4708,17 @@ fn generate_proto_content(
         } else {
             format!("{}.{}", current_package, enum_proto_name)
         };
-        owned.extend(enumeration::generate_enum(
+        let scope = context::MessageScope {
             ctx,
+            current_package,
+            proto_fqn: &enum_fqn,
+            features: &features,
+            nesting: 0,
+        };
+        owned.extend(enumeration::generate_enum(
+            scope,
             enum_type,
             &enum_rust_name,
-            &enum_fqn,
-            &features,
             &resolver,
         )?);
     }
@@ -4756,6 +4764,7 @@ fn generate_proto_content(
         if !owned_mod.is_empty() {
             owned.extend(quote! {
                 #mod_doc
+                #[allow(rustdoc::redundant_explicit_links)]
                 pub mod #mod_ident {
                     #[allow(unused_imports)]
                     use super::*;

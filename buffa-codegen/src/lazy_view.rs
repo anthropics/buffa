@@ -586,12 +586,7 @@ fn lazy_struct_field(
 
     if is_repeated && is_map_field(msg, field) {
         let tag_line = format!("Field {number}: `{field_name}` (map)");
-        let doc = crate::comments::doc_attrs_with_tag_resolved(
-            proto_comment,
-            &tag_line,
-            proto_fqn,
-            &ctx.type_map,
-        );
+        let doc = crate::comments::doc_attrs_with_tag_resolved(proto_comment, &tag_line, scope);
         let map_ty = view_map_type(scope, msg, field, &quote! { 'a })?;
         let deprecated_attr = crate::view::view_field_deprecated_attr(ctx, field, &field_fqn);
         return Ok(Some((
@@ -602,12 +597,7 @@ fn lazy_struct_field(
     }
 
     let tag_line = format!("Field {number}: `{field_name}`");
-    let doc = crate::comments::doc_attrs_with_tag_resolved(
-        proto_comment,
-        &tag_line,
-        proto_fqn,
-        &ctx.type_map,
-    );
+    let doc = crate::comments::doc_attrs_with_tag_resolved(proto_comment, &tag_line, scope);
 
     let lazy = is_lazy_field(scope, field);
     let self_fqn = format!(".{proto_fqn}");

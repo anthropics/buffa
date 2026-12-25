@@ -919,6 +919,7 @@ pub const __VALUE_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buffa::type
     text_encode: ::buffa::type_registry::any_encode_text::<Value>,
     text_merge: ::buffa::type_registry::any_merge_text::<Value>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod value {
     #[allow(unused_imports)]
     use super::*;

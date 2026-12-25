@@ -12,7 +12,7 @@
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
 
-use crate::context::CodeGenContext;
+use crate::context::{CodeGenContext, MessageScope};
 use crate::features::ResolvedFeatures;
 use crate::generated::descriptor::field_descriptor_proto::{Label, Type};
 use crate::generated::descriptor::FieldDescriptorProto;
@@ -165,8 +165,13 @@ fn generate_one(
     let doc = crate::comments::doc_attrs_with_tag_resolved(
         ctx.comment(&full_name),
         &doc,
-        scope_fqn,
-        &ctx.type_map,
+        MessageScope {
+            ctx,
+            current_package,
+            proto_fqn: scope_fqn,
+            features,
+            nesting,
+        },
     );
 
     // Registry entries are feature-split into two separate consts. JSON
