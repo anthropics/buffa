@@ -1,4 +1,0 @@
-kind: Security
-body: |-
-    **`DynamicMessage` decodes and encodes nested messages in linear time** (#899). Since 0.9.2, a decode sorted the maps of a nested message again for each piece in which the message arrived. An encode measured a nested message again for every level above it. Both also checked each extension against every extension range of its message.
-time: 2026-12-06T19:10:00-08:00

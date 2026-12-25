@@ -15,12 +15,12 @@ A limited derive for self-contained tests and examples is under discussion in [#
  [dependencies]
 -prost = "0.13"
 -prost-types = "0.13"
-+buffa = "0.9"
-+buffa-types = "0.9"
++buffa = "0.10"
++buffa-types = "0.10"
 
  [build-dependencies]
 -prost-build = "0.13"
-+buffa-build = "0.9"
++buffa-build = "0.10"
 ```
 
 If you use JSON serialization via `pbjson`:
@@ -29,8 +29,8 @@ If you use JSON serialization via `pbjson`:
  [dependencies]
 -pbjson = "0.7"
 -pbjson-types = "0.7"
-+buffa = { version = "0.9", features = ["json"] }
-+buffa-types = { version = "0.9", features = ["json"] }
++buffa = { version = "0.10", features = ["json"] }
++buffa-types = { version = "0.10", features = ["json"] }
  serde_json = "1"
 -
 -[build-dependencies]

@@ -10,7 +10,7 @@
 //!   decode) and `to_owned_message` (conversion to the owned type).
 
 use crate::generated::descriptor::field_descriptor_proto::{Label, Type};
-use crate::generated::descriptor::{DescriptorProto, FieldDescriptorProto, OneofDescriptorProto};
+use crate::generated::descriptor::{DescriptorProto, FieldDescriptorProto};
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
 
@@ -154,8 +154,13 @@ pub(crate) fn generate_view_with_nesting(
         view_fields.iter().map(|(tokens, _, _)| tokens).collect();
 
     // One `Option<Kind<'a>>` per non-synthetic oneof.
-    let oneof_view_fields =
-        oneof_view_struct_fields(ctx, msg, &view_oneof_prefix, features, &oneof_idents)?;
+    let oneof_view_fields = oneof_view_struct_fields(
+        ctx,
+        msg,
+        &|_| view_oneof_prefix.clone(),
+        features,
+        &oneof_idents,
+    )?;
     let oneof_struct_fields: Vec<&TokenStream> =
         oneof_view_fields.iter().map(|(tokens, _)| tokens).collect();
 
@@ -164,7 +169,7 @@ pub(crate) fn generate_view_with_nesting(
         .oneof_decl
         .iter()
         .enumerate()
-        .map(|(idx, oneof)| generate_oneof_view_enum(scope, msg, idx, oneof, &oneof_idents))
+        .map(|(idx, _)| generate_oneof_view_enum(scope, msg, idx, &oneof_idents, false))
         .collect::<Result<Vec<_>, _>>()?;
 
     // Required-field presence tracking (#170) — see `required_presence`.
@@ -217,7 +222,7 @@ pub(crate) fn generate_view_with_nesting(
         preserve_unknown_fields,
         features,
         &oneof_idents,
-        &view_oneof_prefix,
+        &|_| view_oneof_prefix.clone(),
         None,
         &quote! {},
     )?;
@@ -399,6 +404,7 @@ pub(crate) fn generate_view_with_nesting(
     // Scoped #[allow(non_snake_case)] for non-snake member names (verbatim
     // camelCase protos or collision fallbacks); empty otherwise.
     let non_snake_attr = ctx.message_non_snake_attr(msg);
+    let wire_type_mismatch_arms = crate::impl_message::wire_type_mismatch_arms(ctx, msg, features)?;
     let top_level = quote! {
         #view_doc
         #view_debug_derive
@@ -461,6 +467,7 @@ pub(crate) fn generate_view_with_nesting(
                     #(#scalar_arms)*
                     #(#repeated_arms)*
                     #(#oneof_arms)*
+                    #wire_type_mismatch_arms
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         #unknown_field_handling
@@ -1025,10 +1032,14 @@ pub(crate) fn message_view_anchors_lifetime(
     false
 }
 
+/// Gives the module path of a oneof's view enum, from the oneof's members. The
+/// eager view's enums are all in one module, the lazy view's are not.
+pub(crate) type OneofPrefix<'a> = &'a dyn Fn(&[&FieldDescriptorProto]) -> TokenStream;
+
 pub(crate) fn oneof_view_struct_fields(
     ctx: &CodeGenContext,
     msg: &DescriptorProto,
-    view_oneof_prefix: &TokenStream,
+    view_oneof_prefix: OneofPrefix<'_>,
     features: &ResolvedFeatures,
     oneof_idents: &std::collections::HashMap<usize, proc_macro2::Ident>,
 ) -> Result<Vec<(TokenStream, proc_macro2::Ident)>, CodeGenError> {
@@ -1056,8 +1067,9 @@ pub(crate) fn oneof_view_struct_fields(
         } else {
             quote! {}
         };
+        let prefix = view_oneof_prefix(&fields);
         let tokens = quote! {
-            pub #field_ident: ::core::option::Option<#view_oneof_prefix #enum_ident #generics>,
+            pub #field_ident: ::core::option::Option<#prefix #enum_ident #generics>,
         };
         out.push((tokens, field_ident));
     }
@@ -1068,12 +1080,14 @@ pub(crate) fn oneof_view_struct_fields(
 // Oneof view enum
 // ---------------------------------------------------------------------------
 
-fn generate_oneof_view_enum(
+/// The view enum of one oneof. With `lazy`, the lazy view's own enum, in which
+/// message variants are deferred.
+pub(crate) fn generate_oneof_view_enum(
     scope: MessageScope<'_>,
     msg: &DescriptorProto,
     idx: usize,
-    _oneof: &OneofDescriptorProto,
     oneof_idents: &std::collections::HashMap<usize, proc_macro2::Ident>,
+    lazy: bool,
 ) -> Result<TokenStream, CodeGenError> {
     let MessageScope { ctx, features, .. } = scope;
     let base_ident = match oneof_idents.get(&idx) {
@@ -1090,11 +1104,17 @@ fn generate_oneof_view_enum(
     if fields.is_empty() {
         return Ok(TokenStream::new());
     }
+    let oneof_name = msg
+        .oneof_decl
+        .get(idx)
+        .and_then(|oneof| oneof.name.as_deref())
+        .ok_or(CodeGenError::MissingField("oneof.name"))?;
 
     // View-oneof enums share the owned oneof's identifier (no `View` suffix)
     // — the `__buffa::view::oneof::` tree position disambiguates. They live
-    // at depth `msg_nesting + 4` (sentinel + view + oneof + msg_path).
-    let enum_body_depth = scope.nesting + 4;
+    // at depth `msg_nesting + 4` (sentinel + view + oneof + msg_path), or one less
+    // in the lazy tree (sentinel + lazy_view + msg_path).
+    let enum_body_depth = scope.nesting + if lazy { 3 } else { 4 };
     let body_scope = MessageScope {
         nesting: enum_body_depth,
         ..scope
@@ -1113,6 +1133,10 @@ fn generate_oneof_view_enum(
             let vty = match ty {
                 Type::TYPE_STRING => quote! { &'a str },
                 Type::TYPE_BYTES => quote! { &'a [u8] },
+                Type::TYPE_MESSAGE if lazy && crate::lazy_view::is_lazy_field(scope, f) => {
+                    let view_ty = resolve_lazy_view_ty_tokens(body_scope, f, &quote! { 'a })?;
+                    quote! { ::buffa::LazyMessageFieldView<'a, #view_ty> }
+                }
                 Type::TYPE_MESSAGE | Type::TYPE_GROUP => {
                     let view_ty = resolve_view_ty_tokens(body_scope, f, &quote! { 'a })?;
                     quote! { ::buffa::alloc::boxed::Box<#view_ty> }
@@ -1127,7 +1151,10 @@ fn generate_oneof_view_enum(
                 }
                 _ => scalar_ty(ty),
             };
-            Ok(quote! { #variant(#vty) })
+            let deprecated_attr =
+                crate::message::oneof_member_is_deprecated(ctx, f, scope.proto_fqn, oneof_name)
+                    .then(|| quote! { #[deprecated] });
+            Ok(quote! { #deprecated_attr #variant(#vty) })
         })
         .collect::<Result<Vec<_>, CodeGenError>>()?;
 
@@ -1764,8 +1791,8 @@ pub(crate) fn repeated_decode_arm(
     let packed_body = if let Some(extend_fn) = extend_packed_fn_token(ty) {
         quote! { #extend_fn(payload, view.#ident.as_mut_vec())?; }
     } else if let Some(extend_fn) = extend_packed_varint_fn_token(ty) {
-        // The exact-count reserve policy this path had with the loop.
-        quote! { #extend_fn(payload, view.#ident.as_mut_vec(), ::buffa::encoding::count_varints(payload))?; }
+        // The bulk extender counts terminators only when it needs more space.
+        quote! { #extend_fn(payload, view.#ident.as_mut_vec(), payload.len())?; }
     } else {
         quote! {
             #reserve_stmt
@@ -2374,27 +2401,37 @@ pub(crate) fn oneof_variant_to_owned(
         }
         // match-ergonomics on &ViewEnum → v: &&[u8]. bytes_to_owned handles it.
         Type::TYPE_BYTES => bytes_to_owned(ctx, proto_fqn, field_name, quote! { v }),
-        Type::TYPE_MESSAGE | Type::TYPE_GROUP => {
-            // The owned variant is boxed unless opted out; `v` derefs through
-            // the view's own `Box` either way, so only the wrapper differs.
-            // `owned` is a typed expression (`to_owned_from_source` returns the
-            // concrete owned type), so the custom pointer's `ProtoBox::new`
-            // infers its element type from it — no type token needed here, unlike
-            // the binary merge where the value starts as `Default::default()`.
-            let owned = quote! { v.to_owned_from_source(__buffa_src)? };
-            let variant_fqn = format!(".{proto_fqn}.{oneof_name}.{field_name}");
-            if crate::oneof::variant_boxed(ctx, ty, &variant_fqn) {
-                if matches!(ctx.pointer_repr(&variant_fqn), crate::PointerRepr::Box) {
-                    quote! { ::buffa::alloc::boxed::Box::new(#owned) }
-                } else {
-                    // Trait-qualified so an inherent `new` can't shadow it.
-                    quote! { ::buffa::ProtoBox::new(#owned) }
-                }
-            } else {
-                owned
-            }
-        }
+        Type::TYPE_MESSAGE | Type::TYPE_GROUP => wrap_owned_variant(
+            scope,
+            ty,
+            oneof_name,
+            field_name,
+            quote! { v.to_owned_from_source(__buffa_src)? },
+        ),
         _ => quote! { *v },
+    }
+}
+
+/// The owned variant is boxed unless opted out, while `owned` is the message
+/// itself. It has a concrete type, so the custom pointer's `ProtoBox::new`
+/// infers its element type from it — no type token needed here, unlike the
+/// binary merge where the value starts as `Default::default()`.
+pub(crate) fn wrap_owned_variant(
+    scope: MessageScope<'_>,
+    ty: Type,
+    oneof_name: &str,
+    field_name: &str,
+    owned: TokenStream,
+) -> TokenStream {
+    let MessageScope { ctx, proto_fqn, .. } = scope;
+    let variant_fqn = format!(".{proto_fqn}.{oneof_name}.{field_name}");
+    if !crate::oneof::variant_boxed(ctx, ty, &variant_fqn) {
+        owned
+    } else if matches!(ctx.pointer_repr(&variant_fqn), crate::PointerRepr::Box) {
+        quote! { ::buffa::alloc::boxed::Box::new(#owned) }
+    } else {
+        // Trait-qualified so an inherent `new` can't shadow it.
+        quote! { ::buffa::ProtoBox::new(#owned) }
     }
 }
 
@@ -2443,7 +2480,7 @@ fn generate_view_serialize(
         }
         let arms = fields
             .iter()
-            .map(|f| view_oneof_serialize_arm(scope, f, &view_enum))
+            .map(|f| view_oneof_serialize_arm(scope, f, &view_enum, false))
             .collect::<Result<Vec<_>, _>>()?;
         stmts.push(quote! {
             if let ::core::option::Option::Some(ref __ov) = self.#field_ident {
@@ -2831,10 +2868,14 @@ fn scalar_skip_predicate(ty: Type) -> TokenStream {
 /// ```text
 /// if let Some(ref __ov) = self.field { match __ov { <arm>, ... } }
 /// ```
+///
+/// With `lazy`, the arm is for the lazy view, which decodes a deferred message
+/// here. Malformed bytes become a serde error.
 pub(crate) fn view_oneof_serialize_arm(
     scope: MessageScope<'_>,
     field: &FieldDescriptorProto,
     view_enum: &TokenStream,
+    lazy: bool,
 ) -> Result<TokenStream, CodeGenError> {
     let MessageScope { ctx, features, .. } = scope;
     let f_features = crate::features::resolve_field(ctx, field, features);
@@ -2866,6 +2907,14 @@ pub(crate) fn view_oneof_serialize_arm(
             // v: &&[u8] — deref coercion to &[u8] at the adapter field.
             quote! {
                 __map.serialize_entry(#json_name, &::buffa::json_helpers::BytesJson(v))?;
+            }
+        }
+        Type::TYPE_MESSAGE if lazy && crate::lazy_view::is_lazy_field(scope, field) => {
+            quote! {
+                let v = v
+                    .get_or_default()
+                    .map_err(<__S::Error as ::serde::ser::Error>::custom)?;
+                __map.serialize_entry(#json_name, &v)?;
             }
         }
         Type::TYPE_MESSAGE | Type::TYPE_GROUP => {

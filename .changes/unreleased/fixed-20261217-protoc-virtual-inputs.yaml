@@ -1,4 +1,0 @@
-kind: Fixed
-body: >-
-    **`buffa-build` watches the resolved path of a protoc input given relative to an include directory.** With `.files(&["api.proto"]).includes(&["proto"])`, Cargo used to rerun the build script on every build because it also watched a missing `api.proto` at the crate root.
-time: 2026-12-17T13:21:41.470851+08:00

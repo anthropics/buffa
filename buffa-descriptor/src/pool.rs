@@ -292,7 +292,7 @@ pub enum PoolError {
     /// As in protoc, this rule and the other rules that say "edition 2023 or
     /// later" skip a file with syntax `editions` and an earlier edition.
     LegacyRequiredFileDefault { file: String },
-    /// An editions file declares an edition outside the supported 998..=1001 range.
+    /// An editions file declares an edition outside the supported 998..=1002 range.
     /// Includes future edition numbers stored as unknown enum values.
     UnsupportedEdition { file: String, edition: i32 },
     /// A file's `public_dependency` names an index outside its `dependency`
@@ -356,9 +356,9 @@ pub enum PoolError {
     /// A field with `type` unset takes its kind from the type the name
     /// resolves to, so it reports this error as well.
     ///
-    /// The pool looks a `type_name` up as a fully-qualified name, with or
-    /// without the leading dot. A name relative to the field's scope, which
-    /// protoc resolves before it writes a descriptor, is reported here.
+    /// A `type_name` with a leading dot is fully qualified. One without is
+    /// resolved as protoc resolves it, against each scope enclosing the
+    /// field, innermost first, and then as written.
     UnresolvedTypeName { type_name: String, field: String },
     /// A field's `type_name` resolved to the wrong kind (e.g. a `TYPE_ENUM`
     /// field referencing a message). Carries the name and the field.
@@ -629,8 +629,11 @@ pub enum PoolError {
     /// legacy groups; editions use `message_encoding = DELIMITED`.
     GroupFieldInProto3 { field: String },
     /// A field or extension in an editions file (edition 2023 or later) has
-    /// `TYPE_GROUP`. Editions declare a message field with
-    /// `features.message_encoding = DELIMITED` instead.
+    /// `TYPE_GROUP`, but its `features.message_encoding` isn't `DELIMITED`.
+    ///
+    /// Editions declare a message field with that feature instead of a group.
+    /// A field that has both links, because some gRPC reflection servers send
+    /// the resolved type.
     GroupFieldInEditions { field: String },
     /// An extension declared in a proto3 file extends a message that is not
     /// an options message. A proto3 file declares extensions only to define
@@ -783,9 +786,7 @@ impl core::fmt::Display for PoolError {
             Self::UnsupportedEdition { file, edition } => {
                 write!(
                     f,
-                    "file {file} has unsupported edition {edition} (supported: {}..={})",
-                    Edition::EDITION_PROTO2 as i32,
-                    Edition::EDITION_2024 as i32
+                    "file {file} has unsupported edition {edition} (supported: {EDITIONS:?})"
                 )
             }
             Self::InvalidPublicDependencyIndex {
@@ -1233,6 +1234,10 @@ impl std::error::Error for PoolError {
         }
     }
 }
+
+/// The editions that link. The last is edition 2026, which [`Edition`] doesn't
+/// define yet. Its runtime features have the same defaults as edition 2023's.
+const EDITIONS: core::ops::RangeInclusive<i32> = Edition::EDITION_PROTO2 as i32..=1002;
 
 /// Return the edition number, including unknown enum values from the wire.
 ///
@@ -1689,8 +1694,9 @@ impl DescriptorPool {
     ///
     /// A field that leaves `type` unset takes its kind from the message or
     /// enum that its `type_name` resolves to. With `type_name` also unset or
-    /// empty, the field links as `double`. Every `type_name` must be fully
-    /// qualified; the leading dot is optional.
+    /// empty, the field links as `double`. A `type_name`, `extendee`,
+    /// `input_type` or `output_type` without a leading dot is resolved
+    /// relative to the declaration that holds it, as protoc resolves it.
     ///
     /// # Errors
     ///
@@ -1733,9 +1739,7 @@ impl DescriptorPool {
                                 file: file.name.clone().unwrap_or_default(),
                             });
                         };
-                        if !(Edition::EDITION_PROTO2 as i32..=Edition::EDITION_2024 as i32)
-                            .contains(&edition)
-                        {
+                        if !EDITIONS.contains(&edition) {
                             return Err(PoolError::UnsupportedEdition {
                                 file: file.name.clone().unwrap_or_default(),
                                 edition,
@@ -2805,7 +2809,11 @@ impl DescriptorPool {
                 }
             }
         }
-        let idx = self.enum_index(&fqn).expect("enum registered in pass 1");
+        // Not through `enum_index`, which drops a leading dot and so could find
+        // another enum.
+        let Some(&Definition::Enum(idx)) = self.by_name.get(&fqn) else {
+            unreachable!("enum registered in pass 1");
+        };
         let mut reserved_names = BTreeSet::new();
         for name in &e.reserved_name {
             if !reserved_names.insert(name.as_str()) {
@@ -3079,9 +3087,74 @@ impl DescriptorPool {
         Ok(())
     }
 
-    /// Resolve a method's `input_type`/`output_type` or an extension's
-    /// `extendee` (a leading-dot FQN like `.my.pkg.Request`) to a
-    /// [`MessageIndex`].
+    /// Look `type_name` up as protoc does. A leading dot marks a
+    /// fully-qualified name. Any other name is relative to `referrer`, the
+    /// full name of the field, extension or method that holds it: each
+    /// enclosing scope is tried, innermost first, then the name on its own.
+    /// A compound name `A.B` stops at the innermost scope that has a type `A`.
+    /// A definition in a file `scope` cannot see is passed over for a visible
+    /// one further out, and is returned only when none matches, so that the
+    /// caller reports it as not imported.
+    ///
+    /// protoc also stops a compound name at a package or service `A`. Here the
+    /// search goes on, so a name that protoc rejects there can still link.
+    ///
+    /// Without import visibility, every name is fully qualified.
+    fn lookup_type_name(
+        &self,
+        type_name: &str,
+        referrer: &str,
+        scope: LinkScope<'_>,
+    ) -> Option<Definition> {
+        let full_name = type_name.strip_prefix('.').unwrap_or(type_name);
+        if type_name.starts_with('.') || scope.visible.is_none() {
+            return self.by_name.get(full_name).copied();
+        }
+        let first = type_name.split('.').next().unwrap_or(type_name);
+        let mut hidden = None;
+        let mut enclosing = referrer;
+        let mut name = String::new();
+        while let Some((outer, _)) = enclosing.rsplit_once('.') {
+            enclosing = outer;
+            // No type has a longer name. The referrer's can be longer, because a
+            // field's name has no limit.
+            if outer.len() + first.len() >= MAX_SYMBOL_LEN {
+                continue;
+            }
+            name.clear();
+            name.extend([outer, ".", type_name]);
+            if let Some(&def) = self.by_name.get(&name) {
+                if self.is_visible(scope, def) {
+                    return Some(def);
+                }
+                hidden.get_or_insert(def);
+            } else if first.len() < type_name.len() {
+                name.truncate(outer.len() + 1 + first.len());
+                if matches!(self.by_name.get(&name), Some(&def) if self.is_visible(scope, def)) {
+                    return hidden;
+                }
+            }
+        }
+        match self.by_name.get(type_name).copied() {
+            Some(def) if self.is_visible(scope, def) => Some(def),
+            found => hidden.or(found),
+        }
+    }
+
+    /// Whether `scope` may reference `def`.
+    fn is_visible(&self, scope: LinkScope<'_>, def: Definition) -> bool {
+        let def_file = match def {
+            Definition::Message(midx) => self.message_file[midx.0 as usize],
+            Definition::Enum(eidx) => self.enum_file[eidx.0 as usize],
+        };
+        match scope.visible {
+            Some(visible) => visible.contains(def_file),
+            None => true,
+        }
+    }
+
+    /// Resolve a method's `input_type`/`output_type`, or an extension's
+    /// `extendee`, to a [`MessageIndex`].
     fn resolve_message_type_name(
         &self,
         type_name: Option<&str>,
@@ -3100,11 +3173,10 @@ impl DescriptorPool {
                 method: owner_fqn.to_string(),
             },
         })?;
-        let lookup = tn.strip_prefix('.').unwrap_or(tn);
-        match self.by_name.get(lookup) {
+        match self.lookup_type_name(tn, owner_fqn, scope) {
             Some(Definition::Message(midx)) => {
                 self.check_visible(scope, self.message_file[midx.0 as usize], tn, owner_fqn)?;
-                Ok(*midx)
+                Ok(midx)
             }
             Some(Definition::Enum(_)) => Err(PoolError::WrongTypeKind {
                 type_name: tn.to_string(),
@@ -3178,7 +3250,10 @@ impl DescriptorPool {
         if scope.proto3 && f.r#type == Some(ProtoType::TYPE_GROUP) {
             return Err(PoolError::GroupFieldInProto3 { field: field_fqn });
         }
-        if scope.editions && f.r#type == Some(ProtoType::TYPE_GROUP) {
+        if scope.editions
+            && f.r#type == Some(ProtoType::TYPE_GROUP)
+            && resolved.message_encoding != MessageEncoding::Delimited
+        {
             return Err(PoolError::GroupFieldInEditions { field: field_fqn });
         }
 
@@ -3604,8 +3679,7 @@ impl DescriptorPool {
         let tn = type_name.ok_or_else(|| PoolError::MissingTypeName {
             field: field_fqn.to_string(),
         })?;
-        let lookup = tn.strip_prefix('.').unwrap_or(tn);
-        match self.by_name.get(lookup) {
+        match self.lookup_type_name(tn, field_fqn, scope) {
             Some(Definition::Message(midx))
                 if matches!(
                     ty,
@@ -3613,11 +3687,11 @@ impl DescriptorPool {
                 ) =>
             {
                 self.check_visible(scope, self.message_file[midx.0 as usize], tn, field_fqn)?;
-                Ok(SingularKind::Message(*midx))
+                Ok(SingularKind::Message(midx))
             }
             Some(Definition::Enum(eidx)) if matches!(ty, None | Some(ProtoType::TYPE_ENUM)) => {
                 self.check_visible(scope, self.enum_file[eidx.0 as usize], tn, field_fqn)?;
-                Ok(SingularKind::Enum(*eidx))
+                Ok(SingularKind::Enum(eidx))
             }
             Some(_) => Err(PoolError::WrongTypeKind {
                 type_name: tn.to_string(),

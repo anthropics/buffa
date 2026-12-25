@@ -1,4 +1,0 @@
-kind: Changed
-body: |-
-    **A `DynamicMessage` with few fields takes less memory** (#910). On 64-bit targets, its first field allocated 760 bytes and now allocates 72. Decoding many small messages is about 4% slower. Field order and decode limits are unchanged.
-time: 2026-12-11T17:00:00-08:00

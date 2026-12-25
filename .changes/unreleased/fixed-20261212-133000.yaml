@@ -1,4 +1,0 @@
-kind: Fixed
-body: |-
-    **Unknown fields in groups and views take less memory** (#908). An unknown group with one field takes about 80 bytes instead of 200. A view whose unknown fields are next to each other takes 72 bytes less, and an owned message converted from a view up to 120 bytes less. At the default limits, the unknown groups in one message now take at most about 80 MB, and previously 160 MB, besides their strings and bytes. No input is newly rejected.
-time: 2026-12-12T13:30:00.000000000+00:00

@@ -11,10 +11,11 @@
 //! fields with a single space; pretty mode puts each field on its own line
 //! indented by two spaces per nesting level.
 
+use alloc::string::String;
 use core::fmt::Write;
 
 use super::string::{escape_bytes, escape_str};
-use crate::type_registry::MAX_ANY_EXPANSION_DEPTH;
+use crate::type_registry::MAX_OWN_EXPANSION_DEPTH;
 use crate::unknown_fields::{UnknownFieldData, UnknownFields};
 
 /// Depth cap for heuristically parsing length-delimited unknown fields as
@@ -54,8 +55,8 @@ pub struct TextEncoder<'a> {
     w: &'a mut dyn Write,
     depth: u32,
     /// Nesting depth of `Any` and extension expansions on the current path,
-    /// bounded by [`MAX_ANY_EXPANSION_DEPTH`]. Separate from `depth`, which counts
-    /// textproto braces for indentation and is not a bound.
+    /// bounded by [`MAX_OWN_EXPANSION_DEPTH`]. Separate from `depth`, which
+    /// counts textproto braces for indentation and is not a bound.
     expansion_depth: u32,
     pretty: bool,
     emit_unknown: bool,
@@ -68,11 +69,10 @@ pub struct TextEncoder<'a> {
     /// [`write_repeated_extension`](Self::write_repeated_extension) writes it
     /// again before each element after the first.
     ext_name: Option<&'static str>,
-    /// Set by [`mark_any_expansion_aborted`](Self::mark_any_expansion_aborted)
-    /// when an `Any` payload decode exceeds the remaining depth budget, so
-    /// [`try_write_any_expanded`](Self::try_write_any_expanded) skips emitting
-    /// `[type_url]` and lets `Any` fall back losslessly to `type_url`/`value`.
-    any_expansion_aborted: bool,
+    /// The type URL of an `Any` that is being expanded, until the first write
+    /// of its `text_encode`, which writes it. An entry that writes nothing thus
+    /// leaves the output as it was.
+    any_name: Option<String>,
 }
 
 impl<'a> TextEncoder<'a> {
@@ -86,7 +86,7 @@ impl<'a> TextEncoder<'a> {
             emit_unknown: false,
             last: Last::Open,
             ext_name: None,
-            any_expansion_aborted: false,
+            any_name: None,
         }
     }
 
@@ -101,7 +101,7 @@ impl<'a> TextEncoder<'a> {
             emit_unknown: false,
             last: Last::Open,
             ext_name: None,
-            any_expansion_aborted: false,
+            any_name: None,
         }
     }
 
@@ -122,6 +122,9 @@ impl<'a> TextEncoder<'a> {
     ///
     /// Reference: protobuf-go `encode.go` `prepareNext`.
     fn prepare(&mut self, next: Last) -> core::fmt::Result {
+        if let Some(type_url) = self.any_name.take() {
+            self.write_extension_name(&type_url)?;
+        }
         let prev = self.last;
         self.last = next;
         self.ext_name = None;
@@ -286,38 +289,18 @@ impl<'a> TextEncoder<'a> {
         self.w.write_char('}')
     }
 
-    fn expansion_limit_reached(&self) -> bool {
-        self.depth >= crate::RECURSION_LIMIT || self.expansion_depth >= MAX_ANY_EXPANSION_DEPTH
-    }
-
-    /// Remaining nesting depth budget available when decoding an embedded
-    /// `Any` or extension payload whose body will be written inside a new
-    /// `{ ... }` block (`self.depth + 1`).
-    #[inline]
-    pub(crate) fn remaining_decode_depth(&self) -> u32 {
-        crate::RECURSION_LIMIT
-            .saturating_sub(self.depth)
-            .saturating_sub(1)
-    }
-
-    /// Signal that the current `Any` payload could not be decoded within the
-    /// remaining depth budget, instructing
-    /// [`try_write_any_expanded`](Self::try_write_any_expanded) to fall back
-    /// losslessly to the raw `type_url`/`value` form.
-    #[inline]
-    pub(crate) fn mark_any_expansion_aborted(&mut self) {
-        self.any_expansion_aborted = true;
-    }
-
     /// Write `[type_url] { fields }` when the registry has an entry for
     /// `type_url` or for its message full name; otherwise write nothing and
-    /// return `false`.
+    /// return `false`. Also return `false` if decoding `value` exceeds a default
+    /// limit of [`DecodeOptions`](crate::DecodeOptions). The element-memory
+    /// limit is larger here for a large `value`: 32 bytes for each encoded byte,
+    /// but at least
+    /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](crate::DEFAULT_ELEMENT_MEMORY_LIMIT) and at
+    /// most 256 MiB. Inside another `Any` or extension it is the default.
     ///
     /// `true` means the expanded form was written — the caller skips its
     /// vanilla `type_url: "..." value: "..."` fallback. `false` means
-    /// nothing was written — the caller should fall through. Returns
-    /// `Ok(false)` when `type_url` is unregistered, contains unsafe bracket
-    /// bytes, or expanding it would exceed [`MAX_ANY_EXPANSION_DEPTH`].
+    /// nothing was written — the caller should fall through.
     ///
     /// The URL is written between the brackets as given, with no escaping,
     /// so it is expanded only when it is made of ASCII letters, digits and
@@ -348,95 +331,31 @@ impl<'a> TextEncoder<'a> {
         // An `Any` whose payload is another `Any` re-enters here through the
         // registered encoder. Past the cap, fall back to the vanilla
         // `type_url`/`value` form: still valid textproto, and finite.
-        if self.expansion_limit_reached() {
+        if self.expansion_depth >= MAX_OWN_EXPANSION_DEPTH {
             return Ok(false);
         }
-        struct LazyAnyHeader<'w, 'u> {
-            inner: &'w mut dyn Write,
-            type_url: &'u str,
-            pretty: bool,
-            depth: u32,
-            prev_last: Last,
-            header_written: bool,
+        self.any_name = Some(type_url.into());
+        self.expansion_depth += 1;
+        let r = (entry.text_encode)(value, self);
+        self.expansion_depth -= 1;
+        let nothing_written = self.any_name.take().is_some();
+        r.map(|()| !nothing_written)
+    }
+
+    /// Whether the `Any` or extension being written is inside no other one.
+    pub(crate) fn is_outermost_expansion(&self) -> bool {
+        self.expansion_depth <= 1
+    }
+
+    /// Handle an `Any` payload that exceeds a decode limit: write
+    /// nothing, so that [`try_write_any_expanded`](Self::try_write_any_expanded)
+    /// returns `false`. If the caller has already written a name, write the
+    /// payload as bytes.
+    pub(crate) fn write_undecoded_any(&mut self, value: &[u8]) -> core::fmt::Result {
+        if self.any_name.is_some() {
+            return Ok(());
         }
-        impl LazyAnyHeader<'_, '_> {
-            fn flush_header(&mut self) -> core::fmt::Result {
-                if self.header_written {
-                    return Ok(());
-                }
-                self.header_written = true;
-                if !self.pretty {
-                    if self.prev_last == Last::Value {
-                        self.inner.write_char(' ')?;
-                    }
-                } else {
-                    match self.prev_last {
-                        Last::Name => {}
-                        Last::Open => {
-                            if self.depth > 0 {
-                                self.inner.write_char('\n')?;
-                                for _ in 0..self.depth {
-                                    self.inner.write_str("  ")?;
-                                }
-                            }
-                        }
-                        Last::Value => {
-                            self.inner.write_char('\n')?;
-                            for _ in 0..self.depth {
-                                self.inner.write_str("  ")?;
-                            }
-                        }
-                    }
-                }
-                self.inner.write_char('[')?;
-                self.inner.write_str(self.type_url)?;
-                self.inner.write_char(']')
-            }
-        }
-        impl Write for LazyAnyHeader<'_, '_> {
-            fn write_str(&mut self, s: &str) -> core::fmt::Result {
-                if s.is_empty() {
-                    return Ok(());
-                }
-                self.flush_header()?;
-                self.inner.write_str(s)
-            }
-        }
-        let mut lazy = LazyAnyHeader {
-            inner: self.w,
-            type_url,
-            pretty: self.pretty,
-            depth: self.depth,
-            prev_last: self.last,
-            header_written: false,
-        };
-        let (res, aborted, child_last) = {
-            let mut child = TextEncoder {
-                w: &mut lazy,
-                depth: self.depth,
-                expansion_depth: self.expansion_depth + 1,
-                pretty: self.pretty,
-                emit_unknown: self.emit_unknown,
-                last: Last::Name,
-                ext_name: None,
-                any_expansion_aborted: false,
-            };
-            let res = (entry.text_encode)(value, &mut child);
-            (res, child.any_expansion_aborted, child.last)
-        };
-        let header_written = lazy.header_written;
-        res?;
-        if aborted && !header_written {
-            return Ok(false);
-        }
-        if !header_written {
-            lazy.flush_header()?;
-            self.last = Last::Name;
-        } else {
-            self.last = child_last;
-        }
-        self.ext_name = None;
-        Ok(true)
+        self.write_bytes(value)
     }
 
     /// Write registered extensions from `fields` as `[full_name] { ... }`
@@ -444,8 +363,11 @@ impl<'a> TextEncoder<'a> {
     /// message or group extension.
     /// Unregistered field numbers are left for the caller's
     /// [`write_unknown_fields`](Self::write_unknown_fields) (debug-only,
-    /// default off). An extension nested past [`MAX_ANY_EXPANSION_DEPTH`] is
-    /// written with an empty body.
+    /// default off). An extension nested more than 10 expansions deep, or one
+    /// that exceeds the element-memory limit, is written as a bytes literal of
+    /// its records in wire format, `[full_name]: "..."`. That keeps the data,
+    /// and a parser rejects it, because it is not a message or is nested too
+    /// deep.
     ///
     /// Called by generated `encode_text` on messages with extension ranges.
     /// Never a no-op in the way `write_unknown_fields` is — extensions in
@@ -478,18 +400,32 @@ impl<'a> TextEncoder<'a> {
                 continue;
             };
             self.write_extension_name(entry.full_name)?;
-            if self.expansion_limit_reached() {
-                self.write_map_entry(|_| Ok(()))?;
+            if self.expansion_depth >= MAX_OWN_EXPANSION_DEPTH {
+                self.write_extension_records(uf.number, fields)?;
                 continue;
             }
             self.ext_name = Some(entry.full_name);
             self.expansion_depth += 1;
-            let res = (entry.text_encode)(uf.number, fields, self);
+            let r = (entry.text_encode)(uf.number, fields, self);
             self.expansion_depth -= 1;
+            r?;
             self.ext_name = None;
-            res?;
         }
         Ok(())
+    }
+
+    /// Write the records of extension `number` in wire format as one bytes
+    /// literal, after its name.
+    pub(crate) fn write_extension_records(
+        &mut self,
+        number: u32,
+        fields: &UnknownFields,
+    ) -> core::fmt::Result {
+        let mut records = alloc::vec::Vec::new();
+        for record in fields.iter().filter(|record| record.number == number) {
+            record.write_to(&mut records);
+        }
+        self.write_bytes(&records)
     }
 
     /// Write a message's preserved unknown fields by field number.
@@ -1192,34 +1128,5 @@ mod tests {
             s.contains(r#": ""#),
             "expected bytes fallback at floor: {s}"
         );
-    }
-
-    #[test]
-    fn expansion_includes_enclosing_message_depth() {
-        let mut output = String::new();
-        let mut enc = TextEncoder::new(&mut output);
-        enc.depth = crate::RECURSION_LIMIT - 1;
-        assert!(!enc.expansion_limit_reached());
-        enc.depth = crate::RECURSION_LIMIT;
-        assert!(enc.expansion_limit_reached());
-        enc.depth = 0;
-        enc.expansion_depth = MAX_ANY_EXPANSION_DEPTH;
-        assert!(enc.expansion_limit_reached());
-    }
-
-    #[test]
-    fn unregistered_extensions_remain_omitted_at_depth_cap() {
-        use crate::unknown_fields::UnknownField;
-        let mut fields = UnknownFields::new();
-        fields.push(UnknownField {
-            number: 100,
-            data: UnknownFieldData::Varint(1),
-        });
-        let mut s = String::new();
-        let mut enc = TextEncoder::new(&mut s);
-        enc.expansion_depth = MAX_ANY_EXPANSION_DEPTH;
-        // Only registered extensions receive a placeholder at the cap.
-        assert!(enc.write_extension_fields("test.Extendee", &fields).is_ok());
-        assert!(s.is_empty());
     }
 }

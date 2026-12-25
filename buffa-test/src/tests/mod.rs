@@ -128,6 +128,7 @@ mod table_codec;
 mod textproto;
 mod type_prefix;
 mod unbox_oneof;
+mod undecoded_fields;
 mod utf8_validation;
 mod view;
 mod view_json;

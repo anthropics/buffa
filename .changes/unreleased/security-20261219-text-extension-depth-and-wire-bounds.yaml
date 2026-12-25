@@ -1,4 +1,0 @@
-kind: Security
-body: |-
-    Bound cumulative textproto `Any` and extension expansion depth at `RECURSION_LIMIT` with at most `MAX_ANY_EXPANSION_DEPTH` expansion hops (stopping extension expansion cleanly with balanced delimiters and falling back losslessly to `type_url`/`value` for over-deep `Any` hops via a zero-allocation lazy header adapter), charge `UnknownField` allocations against the text decoder's element-memory budget in `type_registry::message_merge_text` and `group_merge_text`, add `EncodeError::InvalidGroup` and tighten `GroupCodec::try_encode` / `try_encode_one` to `RECURSION_LIMIT - 1` inner levels so encoded groups always decode back cleanly without panicking, and cap `extend_packed_*` vector reservations by `count_varints(payload)` (#869).
-time: 2026-12-19T11:05:00Z

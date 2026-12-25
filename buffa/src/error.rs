@@ -35,7 +35,8 @@ pub enum DecodeError {
     MessageTooLarge,
 
     /// The key or value of a map entry did not have the wire type expected for
-    /// it. Any other field with an unexpected wire type is an unknown field.
+    /// it. Any other field with an unexpected wire type is an unknown field,
+    /// unless the code was generated with `reject_wire_type_mismatch`.
     ///
     /// Carries the field number and the raw wire type values (as `u8` to keep
     /// this type independent of the encoding module).
@@ -97,6 +98,11 @@ pub enum DecodeError {
     #[error("element memory limit exceeded")]
     ElementMemoryLimitExceeded,
 
+    /// Preallocating the output vector for a packed varint field failed.
+    /// This is independent of the configured element memory budget.
+    #[error("could not reserve storage for packed varints")]
+    PackedVarintAllocationFailed,
+
     /// A custom `string`/`bytes` representation rejected the decoded payload in
     /// its [`from_wire`](crate::ProtoString::from_wire) constructor — for
     /// example a length or domain check beyond UTF-8 validation. Carries a
@@ -111,11 +117,27 @@ pub enum DecodeError {
     Custom(&'static str),
 }
 
+impl DecodeError {
+    /// Whether a resource limit or allocation failure prevented decoding.
+    /// The input may still be valid, so callers must not discard it as malformed.
+    pub(crate) fn is_limit(&self) -> bool {
+        matches!(
+            self,
+            Self::RecursionLimitExceeded
+                | Self::UnknownFieldLimitExceeded
+                | Self::ElementMemoryLimitExceeded
+                | Self::PackedVarintAllocationFailed
+        )
+    }
+}
+
 /// An error that occurred while encoding a protobuf message.
 ///
 /// Returned by the `try_encode*` family
-/// ([`Message::try_encode`](crate::Message::try_encode) and friends). The
-/// panicking entry points ([`Message::encode`](crate::Message::encode) and
+/// ([`Message::try_encode`](crate::Message::try_encode) and friends) and by
+/// [`ExtensionSet::try_set_extension`](crate::ExtensionSet::try_set_extension).
+/// The panicking entry points ([`Message::encode`](crate::Message::encode),
+/// [`ExtensionSet::set_extension`](crate::ExtensionSet::set_extension) and
 /// friends) raise the same conditions as panics instead.
 ///
 /// The enum is `#[non_exhaustive]`: further variants may be added without a
@@ -147,9 +169,23 @@ pub enum EncodeError {
         max_bytes: u32,
     },
 
-    /// A group-encoded extension payload could not be converted into valid
-    /// group wire records (for example, it exceeded the protobuf recursion
-    /// depth limit).
-    #[error("invalid group extension payload: {0}")]
+    /// The value of a group-encoded extension cannot be stored as a group,
+    /// because a decoder with the default limits could not read it back. The
+    /// extension's own group counts towards both limits: its groups nest
+    /// deeper than [`RECURSION_LIMIT`](crate::RECURSION_LIMIT), or it has more
+    /// than [`DEFAULT_UNKNOWN_FIELD_LIMIT`](crate::DEFAULT_UNKNOWN_FIELD_LIMIT)
+    /// field records.
+    #[error("group extension value cannot be stored: {0}")]
     InvalidGroup(#[source] DecodeError),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DecodeError;
+
+    #[test]
+    fn allocation_failure_does_not_imply_malformed_wire_data() {
+        assert!(DecodeError::PackedVarintAllocationFailed.is_limit());
+        assert!(!DecodeError::VarintTooLong.is_limit());
+    }
 }

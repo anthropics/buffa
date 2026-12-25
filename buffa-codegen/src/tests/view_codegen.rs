@@ -548,6 +548,10 @@ fn test_view_packed_scalar_reserves_capacity() {
         !content.contains("view.ids.reserve("),
         "uint32 packed view must not emit a separate reserve: {content}"
     );
+    assert!(
+        !content.contains("count_varints("),
+        "the bulk extender already counts varints when growing the vector: {content}"
+    );
     // Fixed-width kinds decode via the bulk extenders, which validate
     // alignment and reserve the exact element count internally — the arm
     // itself must not emit a reserve call or a decode loop.

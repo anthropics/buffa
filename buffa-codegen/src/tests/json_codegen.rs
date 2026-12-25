@@ -127,7 +127,7 @@ fn test_json_message_has_derive_and_field_attrs() {
     let content = &joined(&files);
     // Struct gets serde derive and default
     assert!(
-        content.contains("derive(::serde::Serialize, ::serde::Deserialize)"),
+        content.contains("derive(::serde::Serialize)"),
         "missing serde derive on struct: {content}"
     );
     assert!(
@@ -299,16 +299,16 @@ fn test_json_oneof_deserialize_null_and_duplicate_handling() {
         "oneof deserialize must use NullableDeserializeSeed: {content}"
     );
 
-    // Duplicate detection: check for is_some() guard on the oneof variable
+    // Duplicate detection: check for is_some() guard on the oneof field
     assert!(
-        content.contains("__oneof_kind.is_some()"),
+        content.contains("__r.kind.is_some()"),
         "oneof deserialize must check for duplicate fields: {content}"
     );
 
-    // Helper-using type (int32) should define _DeserSeed struct
+    // Helper-using type (int32) should define __BuffaSeed struct
     assert!(
-        content.contains("struct _DeserSeed"),
-        "helper-using variant must define _DeserSeed: {content}"
+        content.contains("struct __BuffaSeed"),
+        "helper-using variant must define __BuffaSeed: {content}"
     );
 
     // Custom Deserialize is on the message, not the oneof enum

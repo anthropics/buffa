@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    Bulk packed varint decoding bounds preallocation by the number of encoded values. A packed field of ten-byte integers no longer requests ten slots per value.
+time: 2026-12-25T12:40:00Z
