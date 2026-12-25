@@ -399,6 +399,7 @@ pub(crate) fn generate_view_with_nesting(
     // Scoped #[allow(non_snake_case)] for non-snake member names (verbatim
     // camelCase protos or collision fallbacks); empty otherwise.
     let non_snake_attr = ctx.message_non_snake_attr(msg);
+    let wire_type_mismatch_arms = crate::impl_message::wire_type_mismatch_arms(ctx, msg, features)?;
     let top_level = quote! {
         #view_doc
         #view_debug_derive
@@ -461,6 +462,7 @@ pub(crate) fn generate_view_with_nesting(
                     #(#scalar_arms)*
                     #(#repeated_arms)*
                     #(#oneof_arms)*
+                    #wire_type_mismatch_arms
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                         #unknown_field_handling

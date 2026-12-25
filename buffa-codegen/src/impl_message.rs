@@ -588,6 +588,8 @@ pub fn generate_message_impl(
         }
     };
 
+    let wire_type_mismatch_arms = wire_type_mismatch_arms(ctx, msg, features)?;
+
     let unknown_fields_clear_stmt = if preserve_unknown_fields {
         quote! { self.__buffa_unknown_fields.clear(); }
     } else {
@@ -725,6 +727,7 @@ pub fn generate_message_impl(
                     use ::buffa::Enumeration as _;
                     match (tag.field_number(), tag.wire_type()) {
                         #(#merge_arms)*
+                        #wire_type_mismatch_arms
                         #unknown_fields_merge_arm
                     }
                     ::core::result::Result::Ok(())
@@ -1557,10 +1560,44 @@ pub(crate) fn is_non_default_expr(ty: Type, field_ident: &Ident) -> TokenStream 
 /// as type `ty`.
 ///
 /// The arm matches one wire type. A record of the field with any other wire
-/// type reaches the `_` arm, which treats it as an unknown field.
+/// type reaches the `_` arm, which treats it as an unknown field, or an arm of
+/// [`wire_type_mismatch_arms`].
 pub(crate) fn field_arm_pattern(field_number: u32, ty: Type) -> TokenStream {
     let wire_type = wire_type_token(ty);
     quote! { (#field_number, #wire_type) }
+}
+
+/// The match arms that return an error for a field of `msg` with an unexpected
+/// wire type, under `reject_wire_type_mismatch`. They go after the arms that
+/// read the fields, and before the `_` arm.
+pub(crate) fn wire_type_mismatch_arms(
+    ctx: &CodeGenContext,
+    msg: &DescriptorProto,
+    features: &ResolvedFeatures,
+) -> Result<TokenStream, CodeGenError> {
+    if !ctx.config.reject_wire_type_mismatch {
+        return Ok(quote! {});
+    }
+    let mut arms = Vec::with_capacity(msg.field.len());
+    for field in &msg.field {
+        let mut ty = effective_type(ctx, field, features);
+        // A packable field is read from two wire types. The error names the
+        // packed one.
+        let is_packable = field.label == Some(Label::LABEL_REPEATED) && is_packed_type(ty);
+        if is_packable || crate::message::is_map_field(msg, field) {
+            ty = Type::TYPE_BYTES;
+        }
+        let number = validated_field_number(field)?;
+        let expected = wire_type_token(ty);
+        arms.push(quote! {
+            (#number, _) => {
+                return ::core::result::Result::Err(
+                    ::buffa::encoding::wire_type_mismatch(tag, #expected),
+                );
+            }
+        });
+    }
+    Ok(quote! { #(#arms)* })
 }
 
 /// Compute the varint length of a tag value at codegen time.

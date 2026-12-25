@@ -1147,6 +1147,7 @@ pub enum CodecStrategy {
     /// - a message with a group field;
     /// - the message type of a group field;
     /// - a message that uses the `MessageSet` wire format;
+    /// - every message, when `reject_wire_type_mismatch` is set;
     /// - a message with extension ranges, when JSON code is generated and
     ///   unknown fields are preserved;
     /// - a message with a `map` field, when `map_entries_omit_defaults` is
@@ -1291,6 +1292,17 @@ pub struct CodeGenConfig {
     /// A rule that matches no generated message produces a
     /// [`CodeGenWarning::PreserveUnknownFieldsRuleMatchedNothing`].
     pub preserve_unknown_fields_in: Vec<(String, bool)>,
+    /// Return an error for a field that arrives with an unexpected wire type,
+    /// rather than treat it as an unknown field (default: false).
+    ///
+    /// As an unknown field, it leaves the real field at its default or an earlier
+    /// value. If unknown fields aren't preserved, nothing shows that another
+    /// value was sent.
+    ///
+    /// Applies to the messages, views and lazy views generated in this run,
+    /// which all keep [`CodecStrategy::Unrolled`]. Extensions aren't checked, and
+    /// neither are the well-known types and `DynamicMessage`.
+    pub reject_wire_type_mismatch: bool,
     /// Whether generated JSON deserializers reject unknown fields
     /// (default: `false`, lenient).
     ///
@@ -2116,6 +2128,7 @@ impl Default for CodeGenConfig {
             lazy_views: false,
             preserve_unknown_fields: true,
             preserve_unknown_fields_in: Vec::new(),
+            reject_wire_type_mismatch: false,
             deny_unknown_json_fields: false,
             deny_unknown_json_fields_in: Vec::new(),
             generate_json: false,

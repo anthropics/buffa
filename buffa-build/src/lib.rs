@@ -819,6 +819,16 @@ impl Config {
         self
     }
 
+    /// Return an error for a field that arrives with an unexpected wire type,
+    /// rather than treat it as an unknown field (default: off).
+    ///
+    /// See [`CodeGenConfig::reject_wire_type_mismatch`] for what it covers.
+    #[must_use]
+    pub fn reject_wire_type_mismatch(mut self, enabled: bool) -> Self {
+        self.codegen_config.reject_wire_type_mismatch = enabled;
+        self
+    }
+
     /// Enable unknown-field preservation for matching messages, on top of
     /// the global [`preserve_unknown_fields`](Self::preserve_unknown_fields)
     /// setting.
