@@ -224,9 +224,13 @@ impl ::buffa::text::TextFormat for SourceContext {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "file_name" => self.file_name = dec.read_string()?.into_owned(),
+                "file_name" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.file_name = dec.read_string()?.into_owned();
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }

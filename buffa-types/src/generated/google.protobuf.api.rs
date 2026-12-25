@@ -487,19 +487,31 @@ impl ::buffa::text::TextFormat for Api {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "name" => self.name = dec.read_string()?.into_owned(),
-                "version" => self.version = dec.read_string()?.into_owned(),
+                "name" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.name = dec.read_string()?.into_owned();
+                }
+                "version" => {
+                    dec.note_field(&mut __seen_fields, 4u32)?;
+                    self.version = dec.read_string()?.into_owned();
+                }
                 "source_context" => {
-                    dec.merge_message(self.source_context.get_or_insert_default())?
+                    dec.note_field(&mut __seen_fields, 5u32)?;
+                    dec.merge_message(self.source_context.get_or_insert_default())?;
                 }
                 "syntax" => {
+                    dec.note_field(&mut __seen_fields, 7u32)?;
                     self.syntax = dec
                         .read_enum_by_name::<Syntax>()
                         .map(::buffa::EnumValue::from)?;
                 }
-                "edition" => self.edition = dec.read_string()?.into_owned(),
+                "edition" => {
+                    dec.note_field(&mut __seen_fields, 8u32)?;
+                    self.edition = dec.read_string()?.into_owned();
+                }
                 "methods" => {
                     dec.read_repeated_into(
                         &mut self.methods,
@@ -973,23 +985,39 @@ impl ::buffa::text::TextFormat for Method {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "name" => self.name = dec.read_string()?.into_owned(),
+                "name" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.name = dec.read_string()?.into_owned();
+                }
                 "request_type_url" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
                     self.request_type_url = dec.read_string()?.into_owned();
                 }
-                "request_streaming" => self.request_streaming = dec.read_bool()?,
+                "request_streaming" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
+                    self.request_streaming = dec.read_bool()?;
+                }
                 "response_type_url" => {
+                    dec.note_field(&mut __seen_fields, 4u32)?;
                     self.response_type_url = dec.read_string()?.into_owned();
                 }
-                "response_streaming" => self.response_streaming = dec.read_bool()?,
+                "response_streaming" => {
+                    dec.note_field(&mut __seen_fields, 5u32)?;
+                    self.response_streaming = dec.read_bool()?;
+                }
                 "syntax" => {
+                    dec.note_field(&mut __seen_fields, 7u32)?;
                     self.syntax = dec
                         .read_enum_by_name::<Syntax>()
                         .map(::buffa::EnumValue::from)?;
                 }
-                "edition" => self.edition = dec.read_string()?.into_owned(),
+                "edition" => {
+                    dec.note_field(&mut __seen_fields, 8u32)?;
+                    self.edition = dec.read_string()?.into_owned();
+                }
                 "options" => {
                     dec.read_repeated_into(
                         &mut self.options,
@@ -1344,10 +1372,17 @@ impl ::buffa::text::TextFormat for Mixin {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "name" => self.name = dec.read_string()?.into_owned(),
-                "root" => self.root = dec.read_string()?.into_owned(),
+                "name" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.name = dec.read_string()?.into_owned();
+                }
+                "root" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
+                    self.root = dec.read_string()?.into_owned();
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }

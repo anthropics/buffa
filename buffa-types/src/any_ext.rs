@@ -377,11 +377,20 @@ impl buffa::text::TextFormat for Any {
         &mut self,
         dec: &mut buffa::text::TextDecoder<'_>,
     ) -> Result<(), buffa::text::ParseError> {
+        let mut seen = buffa::text::SeenFields::new();
         while let Some(name) = dec.read_field_name()? {
             match name {
-                "type_url" => self.type_url = dec.read_string()?.into_owned(),
-                "value" => self.value = dec.read_bytes()?.into(),
+                "type_url" => {
+                    dec.note_field(&mut seen, 1)?;
+                    self.type_url = dec.read_string()?.into_owned();
+                }
+                "value" => {
+                    dec.note_field(&mut seen, 2)?;
+                    self.value = dec.read_bytes()?.into();
+                }
                 _ if name.starts_with('[') => {
+                    dec.note_field(&mut seen, 1)?;
+                    dec.note_field(&mut seen, 2)?;
                     let (url, bytes) = dec.read_any_expansion(name)?;
                     self.type_url = url.into_owned();
                     self.value = bytes.into();
@@ -424,6 +433,22 @@ mod text_tests {
     // Registry-manipulating tests live in `serde_tests` below — they share
     // the same global `AtomicPtr` as the JSON tests and must use the same
     // `REGISTRY_LOCK` to serialize.
+
+    #[test]
+    fn duplicate_type_url_is_rejected_in_decode() {
+        let err = decode_from_str::<Any>(
+            r#"type_url: "type.googleapis.com/google.protobuf.Duration" type_url: "type.googleapis.com/google.protobuf.Duration""#,
+        )
+        .expect_err("duplicate type_url must be rejected");
+        assert_eq!(err.kind, ParseErrorKind::DuplicateField);
+    }
+
+    #[test]
+    fn merge_still_accepts_duplicate_type_url() {
+        let mut msg = Any::default();
+        buffa::text::merge_from_str(&mut msg, r#"type_url: "a" type_url: "b""#).unwrap();
+        assert_eq!(msg.type_url, "b");
+    }
 }
 
 // ── serde impls ──────────────────────────────────────────────────────────────

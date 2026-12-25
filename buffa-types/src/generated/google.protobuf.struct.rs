@@ -299,17 +299,20 @@ impl ::buffa::text::TextFormat for Struct {
                         |__d| {
                             let mut __k = ::core::option::Option::None;
                             let mut __v = ::core::option::Option::None;
+                            let mut __seen_entry: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
                             __d.merge_map_entry(|__d| {
                                 while let ::core::option::Option::Some(__n) = __d
                                     .read_field_name()?
                                 {
                                     match __n {
                                         "key" => {
+                                            __d.note_field(&mut __seen_entry, 1)?;
                                             __k = ::core::option::Option::Some(
                                                 __d.read_string()?.into_owned(),
                                             );
                                         }
                                         "value" => {
+                                            __d.note_field(&mut __seen_entry, 2)?;
                                             __v = ::core::option::Option::Some({
                                                 let mut __m = ::core::default::Default::default();
                                                 __d.merge_message(&mut __m)?;
@@ -825,9 +828,13 @@ impl ::buffa::text::TextFormat for Value {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
+        let mut __seen_oneofs: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "null_value" => {
+                    dec.note_field(&mut __seen_oneofs, 0u32)?;
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.kind = ::core::option::Option::Some(
                         __buffa::oneof::value::Kind::NullValue(
                             dec
@@ -837,11 +844,15 @@ impl ::buffa::text::TextFormat for Value {
                     );
                 }
                 "number_value" => {
+                    dec.note_field(&mut __seen_oneofs, 0u32)?;
+                    dec.note_field(&mut __seen_fields, 2u32)?;
                     self.kind = ::core::option::Option::Some(
                         __buffa::oneof::value::Kind::NumberValue(dec.read_f64()?),
                     );
                 }
                 "string_value" => {
+                    dec.note_field(&mut __seen_oneofs, 0u32)?;
+                    dec.note_field(&mut __seen_fields, 3u32)?;
                     self.kind = ::core::option::Option::Some(
                         __buffa::oneof::value::Kind::StringValue(
                             dec.read_string()?.into_owned(),
@@ -849,11 +860,15 @@ impl ::buffa::text::TextFormat for Value {
                     );
                 }
                 "bool_value" => {
+                    dec.note_field(&mut __seen_oneofs, 0u32)?;
+                    dec.note_field(&mut __seen_fields, 4u32)?;
                     self.kind = ::core::option::Option::Some(
                         __buffa::oneof::value::Kind::BoolValue(dec.read_bool()?),
                     );
                 }
                 "struct_value" => {
+                    dec.note_field(&mut __seen_oneofs, 0u32)?;
+                    dec.note_field(&mut __seen_fields, 5u32)?;
                     if let ::core::option::Option::Some(
                         __buffa::oneof::value::Kind::StructValue(ref mut __existing),
                     ) = self.kind
@@ -870,6 +885,8 @@ impl ::buffa::text::TextFormat for Value {
                     }
                 }
                 "list_value" => {
+                    dec.note_field(&mut __seen_oneofs, 0u32)?;
+                    dec.note_field(&mut __seen_fields, 6u32)?;
                     if let ::core::option::Option::Some(
                         __buffa::oneof::value::Kind::ListValue(ref mut __existing),
                     ) = self.kind

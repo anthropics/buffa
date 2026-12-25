@@ -350,10 +350,17 @@ impl ::buffa::text::TextFormat for Timestamp {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "seconds" => self.seconds = dec.read_i64()?,
-                "nanos" => self.nanos = dec.read_i32()?,
+                "seconds" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.seconds = dec.read_i64()?;
+                }
+                "nanos" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
+                    self.nanos = dec.read_i32()?;
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }

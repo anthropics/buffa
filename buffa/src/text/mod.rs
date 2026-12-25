@@ -43,7 +43,7 @@ mod error;
 mod string;
 mod token;
 
-pub use decoder::TextDecoder;
+pub use decoder::{SeenFields, TextDecoder};
 pub use encoder::TextEncoder;
 pub use error::{ParseError, ParseErrorKind};
 pub use string::{escape_bytes, escape_str, unescape, unescape_str, UnescapeError};
@@ -81,6 +81,14 @@ pub trait TextFormat: crate::Message {
     /// [`unknown_field`](TextDecoder::unknown_field). Hand-written
     /// implementations can explicitly call
     /// [`skip_value`](TextDecoder::skip_value) when lenient parsing is needed.
+    ///
+    /// In duplicate-rejection mode (see
+    /// [`TextDecoder::with_duplicate_field_rejection`]) generated
+    /// implementations call `note_field` for every non-repeated field and
+    /// oneof they read, so a second specification is a
+    /// [`ParseErrorKind::DuplicateField`] error instead of an overwrite;
+    /// hand-written implementations should call it too for the same
+    /// behavior. It is a no-op under `merge_from_str` semantics.
     ///
     /// # Errors
     ///
@@ -120,6 +128,11 @@ pub fn encode_to_string_pretty<M: TextFormat>(msg: &M) -> String {
 ///
 /// # Errors
 ///
+/// A non-repeated field, or a oneof, specified more than once is a
+/// [`ParseErrorKind::DuplicateField`] error here (the text format
+/// permits one specification); [`merge_from_str`] keeps overwrite
+/// semantics instead.
+///
 /// Any [`ParseError`] — syntax errors, unknown field names, type
 /// mismatches, depth limit exceeded, or
 /// [`ParseErrorKind::ElementMemoryLimitExceeded`] when the repeated and map
@@ -128,7 +141,8 @@ pub fn encode_to_string_pretty<M: TextFormat>(msg: &M) -> String {
 /// Use [`decode_from_str_with_element_memory_limit`] to raise that bound.
 pub fn decode_from_str<M: TextFormat + Default>(s: &str) -> Result<M, ParseError> {
     let mut msg = M::default();
-    merge_from_str(&mut msg, s)?;
+    let mut dec = TextDecoder::new(s).with_duplicate_field_rejection();
+    msg.merge_text(&mut dec)?;
     Ok(msg)
 }
 
@@ -139,7 +153,10 @@ pub fn decode_from_str<M: TextFormat + Default>(s: &str) -> Result<M, ParseError
 ///
 /// # Errors
 ///
-/// As [`decode_from_str`].
+/// As [`decode_from_str`], except that duplicate specifications of
+/// non-repeated fields and oneofs are not errors here: merge
+/// semantics overwrite them, so `ParseErrorKind::DuplicateField`
+/// is never produced by this entry point.
 pub fn merge_from_str<M: TextFormat>(msg: &mut M, s: &str) -> Result<(), ParseError> {
     let mut dec = TextDecoder::new(s);
     msg.merge_text(&mut dec)
@@ -164,7 +181,9 @@ pub fn decode_from_str_with_element_memory_limit<M: TextFormat + Default>(
     element_memory_limit: usize,
 ) -> Result<M, ParseError> {
     let mut msg = M::default();
-    let mut dec = TextDecoder::new(s).with_element_memory_limit(element_memory_limit);
+    let mut dec = TextDecoder::new(s)
+        .with_element_memory_limit(element_memory_limit)
+        .with_duplicate_field_rejection();
     msg.merge_text(&mut dec)?;
     Ok(msg)
 }
