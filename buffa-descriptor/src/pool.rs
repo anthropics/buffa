@@ -1238,6 +1238,7 @@ enum SymbolKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LinkOptions {
     import_visibility: bool,
+    redacted_strings: bool,
     required_dependencies: bool,
 }
 
@@ -1245,6 +1246,7 @@ impl Default for LinkOptions {
     fn default() -> Self {
         Self {
             import_visibility: true,
+            redacted_strings: false,
             required_dependencies: false,
         }
     }
@@ -1267,6 +1269,19 @@ impl LinkOptions {
         self
     }
 
+    /// Whether the `Debug` output of this pool's `DynamicMessage`s treats every
+    /// field with `string` or `bytes` values as `[debug_redact = true]`.
+    /// Default `false`. Use it for a schema that holds secrets but does not
+    /// mark them with that option.
+    ///
+    /// The `type_url` of an `Any` is still printed, and so are the keys of a
+    /// map whose values are of another type.
+    #[must_use]
+    pub fn with_redacted_strings(mut self, on: bool) -> Self {
+        self.redacted_strings = on;
+        self
+    }
+
     /// Whether a file whose `dependency` list names a file that is neither in
     /// the pool nor in the set being added is rejected
     /// ([`PoolError::DependencyNotFound`]). Default `false`. Weak
@@ -1281,6 +1296,12 @@ impl LinkOptions {
     #[must_use]
     pub fn import_visibility(&self) -> bool {
         self.import_visibility
+    }
+
+    /// See [`with_redacted_strings`](Self::with_redacted_strings).
+    #[must_use]
+    pub fn redacted_strings(&self) -> bool {
+        self.redacted_strings
     }
 
     /// See [`with_required_dependencies`](Self::with_required_dependencies).

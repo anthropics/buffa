@@ -148,7 +148,7 @@ impl ::core::fmt::Debug for Any {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         f.debug_struct("Any")
             .field("type_url", &self.type_url)
-            .field("value", &self.value)
+            .field("value", &::core::format_args!("[REDACTED]"))
             .finish()
     }
 }

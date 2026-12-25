@@ -754,7 +754,7 @@ fn view_struct_field(
         return Ok(Some((
             tokens,
             ident,
-            crate::message::is_debug_redacted(field),
+            crate::message::is_hidden_in_debug(scope, field),
         )));
     }
 
@@ -799,7 +799,7 @@ fn view_struct_field(
     Ok(Some((
         tokens,
         ident,
-        crate::message::is_debug_redacted(field),
+        crate::message::is_hidden_in_debug(scope, field),
     )))
 }
 

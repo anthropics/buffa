@@ -607,7 +607,7 @@ fn lazy_struct_field(
         return Ok(Some((
             quote! { #doc #deprecated_attr pub #ident: #map_ty, },
             ident,
-            crate::message::is_debug_redacted(field),
+            crate::message::is_hidden_in_debug(scope, field),
         )));
     }
 
@@ -647,7 +647,7 @@ fn lazy_struct_field(
     Ok(Some((
         quote! { #doc #deprecated_attr pub #ident: #rust_type, },
         ident,
-        crate::message::is_debug_redacted(field),
+        crate::message::is_hidden_in_debug(scope, field),
     )))
 }
 

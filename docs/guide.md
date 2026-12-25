@@ -1070,6 +1070,12 @@ the option too, so descriptor-driven decode paths redact the same fields.
 This affects `Debug` formatting only — binary, JSON, and text-format
 serialization are unchanged.
 
+The `value` of a `google.protobuf.Any` is always redacted, because the packed
+message may have such fields. For a schema that does not mark its secrets,
+`LinkOptions::with_redacted_strings(true)` makes a pool's `DynamicMessage`s
+redact all fields with `string` or `bytes` values. It applies only to a pool
+that you build, not to a generated `descriptor_pool()`.
+
 ### `[deprecated = true]` and `#[deprecated]`
 
 Fields and enum values annotated with the standard `[deprecated = true]` option

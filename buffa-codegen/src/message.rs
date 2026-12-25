@@ -2136,7 +2136,7 @@ fn generate_field(
         tokens,
         ident: rust_name,
         setter,
-        debug_redact: is_debug_redacted(field),
+        debug_redact: is_hidden_in_debug(scope, field),
         deprecated: option_deprecated || caller_deprecated,
     }))
 }
@@ -2152,6 +2152,17 @@ pub(crate) fn is_map_field(
 /// annotated `[debug_redact = true]`. Interpolated into `format_args!` as the
 /// format string, so it must not contain `{` or `}`.
 pub(crate) const DEBUG_REDACT_PLACEHOLDER: &str = "[REDACTED]";
+
+/// True when generated `Debug` output must hide this field of `scope`'s
+/// message. That includes the payload of an `Any`, which can hold
+/// `debug_redact` fields in encoded form.
+pub(crate) fn is_hidden_in_debug(
+    scope: MessageScope<'_>,
+    field: &crate::generated::descriptor::FieldDescriptorProto,
+) -> bool {
+    is_debug_redacted(field)
+        || (scope.proto_fqn == "google.protobuf.Any" && field.number == Some(2))
+}
 
 /// True when the field carries `[debug_redact = true]`, i.e. its value must
 /// not appear in generated `Debug` output.
