@@ -1959,7 +1959,7 @@ impl<'s, 'a, V: LazyMessageView<'a>> IntoIterator for &'s LazyRepeatedView<'a, V
 /// [`count`](Iterator::count) and [`last`](Iterator::last) skip elements
 /// without decoding them, so a skipped element is not validated: a malformed
 /// element is reported only when it is yielded.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct LazyRepeatedIter<'s, 'a, V> {
     inner: core::slice::Iter<'s, &'a [u8]>,
     depth: u32,
@@ -2018,6 +2018,15 @@ impl<'a, V: LazyMessageView<'a>> DoubleEndedIterator for LazyRepeatedIter<'_, 'a
 }
 
 impl<'a, V: LazyMessageView<'a>> ExactSizeIterator for LazyRepeatedIter<'_, 'a, V> {}
+
+// Without the elements' bytes, which can hold `debug_redact` fields.
+impl<V> core::fmt::Debug for LazyRepeatedIter<'_, '_, V> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LazyRepeatedIter")
+            .field("len", &self.inner.len())
+            .finish()
+    }
+}
 
 impl<V> Clone for LazyRepeatedView<'_, V> {
     #[inline]
@@ -2475,13 +2484,13 @@ struct UnknownFieldsState<'a> {
     manual_spans: bool,
 }
 
-// Manual impl: `last_tail` is an internal coalescing cursor that extends to
-// the end of the input buffer — deriving Debug would dump the remaining
-// message bytes on every `{:?}` print.
+// Manual impl, without the bytes: a field that a newer schema marks
+// `debug_redact` is unknown here. Generated views derive `Debug`, so they
+// print this.
 impl core::fmt::Debug for UnknownFieldsView<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("UnknownFieldsView")
-            .field("records", &self.records_slice())
+            .field("encoded_len", &self.encoded_len())
             .finish_non_exhaustive()
     }
 }
@@ -5529,16 +5538,13 @@ mod unknown_fields_view_repr {
         assert_sync::<UnknownFieldsView<'_>>();
     }
 
-    // The manual `Debug` impl exists to keep `last_tail` — which runs to the end
-    // of the input buffer — out of the output, while still showing the records.
     #[test]
-    fn debug_shows_records_and_hides_the_coalescing_cursor() {
+    fn debug_shows_the_length_of_unknown_fields_and_not_their_bytes() {
         let mut ufv = UnknownFieldsView::new();
-        assert!(format!("{ufv:?}").contains("records: []"));
-
         ufv.push_raw(&[0x08, 0x2a]);
-        let rendered = format!("{ufv:?}");
-        assert!(rendered.contains("records: [Borrowed("), "{rendered}");
-        assert!(!rendered.contains("last_tail"), "{rendered}");
+        assert_eq!(
+            format!("{ufv:?}"),
+            "UnknownFieldsView { encoded_len: 2, .. }"
+        );
     }
 }
