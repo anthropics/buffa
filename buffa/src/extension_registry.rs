@@ -302,7 +302,8 @@ pub mod helpers {
     use crate::extension::codecs::*;
     use crate::extension::ExtensionCodec;
     use crate::type_registry::{
-        enter_any_expansion, is_outermost_expansion, AnyExpansionGuard, ANY_EXPANSION_TOO_DEEP,
+        enter_any_expansion, enter_parse_expansion, is_outermost_expansion, AnyExpansionGuard,
+        ANY_EXPANSION_TOO_DEEP,
     };
     use crate::unknown_fields::{UnknownField, UnknownFieldData};
     use crate::{DecodeError, DecodeOptions};
@@ -646,8 +647,8 @@ pub mod helpers {
 
     // ── Message-typed: uses the target type's own Serialize / Deserialize ───
 
-    /// Enter one level of expansion: `M`'s `Serialize` and `Deserialize` impls
-    /// convert the extensions and `Any` values in `M` in turn.
+    /// Enter one level of expansion: `M`'s `Serialize` impl expands the
+    /// extensions and `Any` values in `M` in turn.
     fn enter_expansion(n: u32) -> Result<AnyExpansionGuard, String> {
         enter_any_expansion().ok_or_else(|| format!("field {n}: {ANY_EXPANSION_TOO_DEEP}"))
     }
@@ -671,7 +672,7 @@ pub mod helpers {
     where
         M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
     {
-        let _depth_guard = enter_expansion(n)?;
+        let _depth_guard = enter_parse_expansion(&v).map_err(|e| format!("field {n}: {e}"))?;
         let m: M = serde_json::from_value(v).map_err(|e| alloc::format!("field {n}: {e}"))?;
         let bytes = m
             .try_encode_to_vec()
@@ -699,7 +700,7 @@ pub mod helpers {
     where
         M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
     {
-        let _depth_guard = enter_expansion(n)?;
+        let _depth_guard = enter_parse_expansion(&v).map_err(|e| format!("field {n}: {e}"))?;
         let m: M = serde_json::from_value(v).map_err(|e| alloc::format!("field {n}: {e}"))?;
         let data =
             GroupCodec::<M>::try_encode_one(&m).map_err(|e| alloc::format!("field {n}: {e}"))?;

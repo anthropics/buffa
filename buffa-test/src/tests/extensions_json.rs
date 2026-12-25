@@ -251,9 +251,33 @@ fn nested_extensions_are_expanded_up_to_the_cap() {
         (0..cap).fold(Tree::default(), wrap_kid),
         (0..cap).fold(Tree::default(), wrap_kids),
     ];
+    let wrap_branch = |tree: Tree, _| {
+        let mut parent = Tree::default();
+        parent.set_extension(
+            &BRANCH,
+            Branch {
+                tree: buffa::MessageField::some(tree),
+                ..Default::default()
+            },
+        );
+        parent
+    };
+    // The innermost message is past the cap, with the records of its extension.
+    let mut two_kids = Tree::default();
+    two_kids.set_extension(&KIDS, vec![Tree::default(), Tree::default()]);
     let past_cap = [
-        (0..cap + 2).fold(Tree::default(), wrap_kid),
-        (0..cap + 2).fold(Tree::default(), wrap_kids),
+        (
+            (0..cap + 1).fold(Tree::default(), wrap_kid),
+            r#"[buffa.test.extjson.kid]: "\252\006\000""#,
+        ),
+        (
+            (0..cap).fold(two_kids, wrap_kids),
+            r#"[buffa.test.extjson.kids]: "\242\006\000\242\006\000""#,
+        ),
+        (
+            (0..cap + 1).fold(Tree::default(), wrap_branch),
+            r#"[buffa.test.extjson.branch]: "\263\006\n\000\264\006""#,
+        ),
     ];
 
     for tree in at_cap {
@@ -266,25 +290,31 @@ fn nested_extensions_are_expanded_up_to_the_cap() {
             cap
         );
     }
-    for tree in past_cap {
+    for (tree, records) in past_cap {
         let err = serde_json::to_string(&tree).unwrap_err().to_string();
         assert!(err.contains(&format!("{cap} levels")), "{err}");
-        // The first extension past the cap has an empty body.
+        // The first extension past the cap keeps its records, as bytes that the
+        // parser refuses: an empty body would lose them without an error.
         let text = buffa::text::encode_to_string(&tree);
         assert_eq!(text.matches('[').count(), cap + 1, "{text}");
+        assert!(text.contains(records), "{text}");
+        let err = buffa::text::decode_from_str::<Tree>(&text).unwrap_err();
+        assert_eq!(
+            err.kind,
+            buffa::text::ParseErrorKind::RecursionLimitExceeded
+        );
     }
 }
 
 #[test]
-fn text_reads_nested_expansions_up_to_one_past_the_cap() {
+fn text_reads_nested_expansions_up_to_the_cap() {
     let kid = |body: String| format!("[buffa.test.extjson.kid] {{{body}}}");
     let kids = |body: String| format!("[buffa.test.extjson.kids]: [{{{body}}}]");
     let branch = |body: String| format!("[buffa.test.extjson.branch] {{tree {{{body}}}}}");
     let any = |body: String| format!("any {{[{}] {{{body}}}}}", Tree::TYPE_URL);
 
     install_type_registry();
-    // The encoder writes an extension past its cap with an empty body.
-    let deepest = 11;
+    let deepest = 10;
     let wraps: [&[&dyn Fn(String) -> String]; 5] = [
         &[&kid],
         &[&kids],
@@ -366,6 +396,26 @@ fn json_reads_nested_expansions_up_to_the_cap() {
         // The refusal released every level it had entered.
         assert_eq!(serde_json::from_str::<Tree>(&json).unwrap(), at_cap);
     }
+}
+
+#[test]
+fn dynamic_message_reads_json_nested_past_the_cap() {
+    use buffa_descriptor::reflect::DynamicMessage;
+
+    let depth = 60;
+    let open = format!(r#"{{"@type":"{}","value":"#, Any::TYPE_URL);
+    let json = format!("{}{{}}{}", open.repeat(depth), "}".repeat(depth));
+
+    let pool = buffa_types::google::protobuf::__buffa::reflect::descriptor_pool();
+    let index = pool.message_index("google.protobuf.Any").unwrap();
+    let message = DynamicMessage::from_json(pool.clone(), index, &json).expect("no cap");
+    let mut any: Any = message.to_message().expect("an Any");
+    let mut levels = 0;
+    while !any.type_url.is_empty() {
+        any = buffa::Message::decode_from_slice(&any.value).expect("the next Any");
+        levels += 1;
+    }
+    assert_eq!(levels, depth);
 }
 
 #[test]

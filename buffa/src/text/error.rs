@@ -82,7 +82,7 @@ pub enum ParseErrorKind {
     UnknownEnumValue,
 
     /// Message nesting exceeded [`RECURSION_LIMIT`](crate::RECURSION_LIMIT),
-    /// or `google.protobuf.Any` values and extensions nested more than 11
+    /// or `google.protobuf.Any` values and extensions nested more than 10
     /// levels deep.
     #[error("recursion limit exceeded")]
     RecursionLimitExceeded,

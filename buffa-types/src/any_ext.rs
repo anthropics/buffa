@@ -440,12 +440,6 @@ impl serde::Serialize for Base64Bytes<'_> {
     }
 }
 
-/// Enter one level of expansion, for as long as the guard lives.
-#[cfg(feature = "json")]
-fn enter_expansion() -> Result<buffa::type_registry::AnyExpansionGuard, &'static str> {
-    buffa::type_registry::enter_any_expansion().ok_or(buffa::type_registry::ANY_EXPANSION_TOO_DEEP)
-}
-
 #[cfg(feature = "json")]
 impl serde::Serialize for Any {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -469,7 +463,10 @@ impl serde::Serialize for Any {
                 // holding an `Any` re-enters this impl. See
                 // `MAX_ANY_EXPANSION_DEPTH` for why the decoder's recursion
                 // limit does not bound that.
-                let _depth_guard = enter_expansion().map_err(serde::ser::Error::custom)?;
+                let _depth_guard =
+                    buffa::type_registry::enter_any_expansion().ok_or_else(|| {
+                        serde::ser::Error::custom(buffa::type_registry::ANY_EXPANSION_TOO_DEEP)
+                    })?;
                 let json_val = to_json(&self.value).map_err(serde::ser::Error::custom)?;
                 if is_wkt {
                     let mut map = s.serialize_map(Some(2))?;
@@ -561,12 +558,14 @@ impl<'de> serde::Deserialize<'de> for Any {
                         "Any with WKT type {type_url:?} has unexpected field {field:?}"
                     )));
                 }
-                let _depth_guard = enter_expansion().map_err(serde::de::Error::custom)?;
+                let _depth_guard = buffa::type_registry::enter_parse_expansion(&json_val)
+                    .map_err(serde::de::Error::custom)?;
                 from_json(json_val).map_err(serde::de::Error::custom)?
             }
             Some((from_json, false)) => {
-                let _depth_guard = enter_expansion().map_err(serde::de::Error::custom)?;
                 let json_obj = serde_json::Value::Object(obj);
+                let _depth_guard = buffa::type_registry::enter_parse_expansion(&json_obj)
+                    .map_err(serde::de::Error::custom)?;
                 from_json(json_obj).map_err(serde::de::Error::custom)?
             }
             // The opaque form below is for a type URL. An unresolved bare

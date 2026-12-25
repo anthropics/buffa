@@ -45,4 +45,11 @@ fn nested_expansions_stop_at_ten() {
     let mut text = String::new();
     write_any(&mut TextEncoder::new(&mut text)).unwrap();
     assert_eq!(text.matches('[').count(), 10, "{text}");
+
+    // Starting from the extension, the 11th level is an extension. Its record
+    // is written as bytes, so the text does not read as an empty message.
+    let mut text = String::new();
+    write_payload(&mut TextEncoder::new(&mut text)).unwrap();
+    assert_eq!(text.matches('[').count(), 11, "{text}");
+    assert!(text.contains(r#"[test.node]: "\242\006\000""#), "{text}");
 }

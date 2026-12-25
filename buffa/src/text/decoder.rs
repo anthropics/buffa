@@ -750,9 +750,7 @@ impl<'a> TextDecoder<'a> {
         &mut self,
         read: impl FnOnce(&mut Self) -> Result<T, ParseError>,
     ) -> Result<T, ParseError> {
-        // One level more than `TextEncoder` expands, because it writes an
-        // extension past its cap with an empty body.
-        if self.expansion_depth > crate::type_registry::MAX_TEXT_EXPANSION_DEPTH {
+        if self.expansion_depth >= crate::type_registry::MAX_OWN_EXPANSION_DEPTH {
             return Err(self.tok.err_here(ParseErrorKind::RecursionLimitExceeded));
         }
         self.expansion_depth += 1;
