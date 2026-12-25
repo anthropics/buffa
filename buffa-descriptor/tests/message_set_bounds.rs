@@ -170,6 +170,61 @@ fn dynamic_messages_write_extensions_as_message_set_items() {
 }
 
 #[test]
+fn dynamic_messages_read_back_message_set_items() {
+    for number in [1000, 1_000_000_000] {
+        let mut set = descriptor_set(number, true, false);
+        set.file[0].message_type[1]
+            .field
+            .push(FieldDescriptorProto {
+                name: Some("text".into()),
+                number: Some(1),
+                label: Some(Label::LABEL_REPEATED),
+                r#type: Some(Type::TYPE_STRING),
+                ..Default::default()
+            });
+        let pool = Arc::new(DescriptorPool::new(set.clone()).unwrap());
+        let item = |text: &str| {
+            let payload = [&[0x0a, text.len() as u8], text.as_bytes()].concat();
+            let mut item = vec![0x0b, 0x10];
+            buffa::encoding::encode_varint(number as u64, &mut item);
+            item.extend([0x1a, payload.len() as u8]);
+            item.extend(payload);
+            item.push(0x0c);
+            item
+        };
+        let decode = |pool: &Arc<DescriptorPool>, bytes: &[u8]| {
+            let index = pool.message_index("test.Container").unwrap();
+            DynamicMessage::decode(pool.clone(), index, bytes).unwrap()
+        };
+
+        let bytes = item("a");
+        let container = decode(&pool, &bytes);
+        assert!(container.unknown_fields().is_empty());
+        assert!(container.field_by_number(number as u32).is_some());
+        assert_eq!(container.encode_to_vec(), bytes);
+        assert_eq!(decode(&pool, &container.encode_to_vec()), container);
+
+        // Items with one type ID merge.
+        let twice = decode(&pool, &[item("a"), item("b")].concat());
+        let Some(Value::Message(payload)) = twice.field_by_number(number as u32) else {
+            panic!("the extension is set");
+        };
+        assert!(matches!(payload.field_by_number(1), Some(Value::List(l)) if l.len() == 2));
+
+        // Without the extension, the item is an unknown field and survives.
+        set.file[0].extension.clear();
+        let pool = Arc::new(DescriptorPool::new(set).unwrap());
+        let container = decode(&pool, &bytes);
+        assert_eq!(
+            container.unknown_fields().iter().next().unwrap().number,
+            number as u32
+        );
+        assert_eq!(container.encode_to_vec(), bytes);
+        assert_eq!(container.encoded_len(), bytes.len());
+    }
+}
+
+#[test]
 fn unrelated_message_set_does_not_relax_ordinary_fields() {
     let mut set = descriptor_set(1000, true, false);
     set.file[0].message_type[1]

@@ -249,10 +249,8 @@ fn high_type_ids_roundtrip_through_generated_and_dynamic_messages() {
             })
             .unwrap();
         assert_eq!(descriptor.field().number(), number);
-        // Typed MessageSet reflection is not implemented by DynamicMessage.
-        // Its existing unknown-group preservation must retain the whole Item.
-        assert!(dynamic.field_by_number(number).is_none());
-        assert_eq!(dynamic.unknown_fields().len(), 1);
+        assert!(dynamic.field_by_number(number).is_some());
+        assert!(dynamic.unknown_fields().is_empty());
         let reencoded = dynamic.encode_to_vec();
         assert_eq!(reencoded, bytes);
         let generated = Container::decode_from_slice(&reencoded).unwrap();

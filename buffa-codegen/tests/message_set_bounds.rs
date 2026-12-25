@@ -134,3 +134,21 @@ fn ordinary_fields_keep_the_ordinary_limit() {
     });
     assert!(generate(&files, &["extension.proto".into()], &config()).is_err());
 }
+
+#[test]
+fn large_numbers_need_a_singular_message_extension() {
+    for (label, ty) in [
+        (Label::LABEL_OPTIONAL, Type::TYPE_INT32),
+        (Label::LABEL_OPTIONAL, Type::TYPE_GROUP),
+        (Label::LABEL_REPEATED, Type::TYPE_MESSAGE),
+    ] {
+        let mut files = files(MAX + 1, true, false);
+        let extension = &mut files[1].extension[0];
+        extension.label = Some(label);
+        extension.r#type = Some(ty);
+        if ty == Type::TYPE_INT32 {
+            extension.type_name = None;
+        }
+        assert!(generate(&files, &["extension.proto".into()], &config()).is_err());
+    }
+}

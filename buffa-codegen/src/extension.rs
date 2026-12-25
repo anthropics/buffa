@@ -72,7 +72,12 @@ fn generate_one(
         .as_deref()
         .ok_or(CodeGenError::MissingField("extension.name"))?;
     let extendee = field.extendee.as_deref().unwrap_or("<unknown>");
-    let max_number = if ctx.is_message_set(extendee) {
+    // A MessageSet item holds a message. Any other extension is written as an
+    // ordinary field, whose tag can't have a larger number.
+    let is_item = ctx.is_message_set(extendee)
+        && field.r#type == Some(Type::TYPE_MESSAGE)
+        && field.label != Some(Label::LABEL_REPEATED);
+    let max_number = if is_item {
         i32::MAX
     } else {
         buffa::encoding::MAX_FIELD_NUMBER as i32

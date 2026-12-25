@@ -439,6 +439,9 @@ impl DynamicMessage {
         ctx: DecodeContext<'_>,
     ) -> Result<(), DecodeError> {
         let number = tag.field_number();
+        if number == 1 && tag.wire_type() == WireType::StartGroup && self.is_message_set() {
+            return self.merge_message_set_item(buf, ctx);
+        }
         // Take the FieldDescriptor by index to avoid borrowing the
         // MessageDescriptor (which lives behind self.pool) across the
         // mutation of self.fields. Extract the small `Copy` parts we need.
@@ -553,6 +556,39 @@ impl DynamicMessage {
 
     /// Merge new wire bytes for a singular message field into the existing
     /// `Value::Message` at `number`, instead of replacing it.
+    /// Merge one item of a MessageSet, whose start tag has been read, into the
+    /// extension that its type ID names.
+    ///
+    /// An item with an unregistered type ID becomes an unknown field with that
+    /// number, as in generated code. [`write_to`](Self::write_to) makes it an
+    /// item again.
+    fn merge_message_set_item(
+        &mut self,
+        buf: &mut impl Buf,
+        ctx: DecodeContext<'_>,
+    ) -> Result<(), DecodeError> {
+        let (number, bytes) = message_set::merge_item(buf, ctx.descend()?)?;
+        let Some(FieldKind::Singular(SingularKind::Message(midx))) =
+            self.field_or_extension(number).map(|fd| fd.kind)
+        else {
+            self.unknown.push(UnknownField {
+                number,
+                data: UnknownFieldData::LengthDelimited(bytes),
+            });
+            return Ok(());
+        };
+        let ctx = ctx.descend()?;
+        let mut message = match self.fields.remove(&number) {
+            Some(Value::Message(existing)) => existing,
+            _ => DynamicMessage::new(Arc::clone(&self.pool), midx),
+        };
+        let result = message.merge_buf(&mut &bytes[..], ctx);
+        // As in `merge_into_existing_message`, keep what was merged.
+        self.unsorted_maps |= message.unsorted_maps;
+        self.fields.insert(number, Value::Message(message));
+        result
+    }
+
     fn merge_into_existing_message(
         &mut self,
         number: u32,
@@ -1028,7 +1064,19 @@ impl DynamicMessage {
                 encode_field(fd, value, message_set, &self.pool, cache, buf);
             }
         }
-        self.unknown.write_to(buf);
+        if !message_set {
+            self.unknown.write_to(buf);
+            return;
+        }
+        for field in self.unknown.iter() {
+            if let UnknownFieldData::LengthDelimited(bytes) = &field.data {
+                write_item_start(field.number, bytes.len(), buf);
+                buf.put_slice(bytes);
+                encode_varint(message_set::ITEM_END_TAG, buf);
+            } else {
+                field.write_to(buf);
+            }
+        }
     }
 
     /// Encode this message to a fresh `Vec<u8>`.
@@ -1096,8 +1144,20 @@ impl DynamicMessage {
     /// and map entry into `cache` for [`write_to`](Self::write_to), which
     /// consumes them in the same order.
     fn compute_size(&self, cache: &mut SizeCache) -> usize {
-        let mut len = self.unknown.encoded_len();
         let message_set = self.is_message_set();
+        let mut len = if message_set {
+            self.unknown
+                .iter()
+                .map(|field| match &field.data {
+                    UnknownFieldData::LengthDelimited(bytes) => {
+                        message_set::item_encoded_len(field.number, bytes.len())
+                    }
+                    _ => field.encoded_len(),
+                })
+                .sum()
+        } else {
+            self.unknown.encoded_len()
+        };
         for (&number, value) in self.fields.iter() {
             if let Some(fd) = self.field_or_extension(number) {
                 if should_skip_on_encode(fd, value) {
@@ -2587,6 +2647,15 @@ fn default_scalar_ref(s: ScalarType) -> ValueRef<'static> {
 
 // ── Encode helpers ──────────────────────────────────────────────────────────
 
+/// Write a MessageSet item up to its payload of `len` bytes.
+fn write_item_start(number: u32, len: usize, buf: &mut impl buffa::EncodeSink) {
+    encode_varint(message_set::ITEM_START_TAG, buf);
+    encode_varint(message_set::TYPE_ID_TAG, buf);
+    encode_uint32(number, buf);
+    encode_varint(message_set::MESSAGE_TAG, buf);
+    encode_varint(len as u64, buf);
+}
+
 fn encode_field(
     fd: &FieldDescriptor,
     value: &Value,
@@ -2601,11 +2670,7 @@ fn encode_field(
     match (&fd.kind, value) {
         // The number of a MessageSet's extension can be too large for a tag.
         (FieldKind::Singular(_), Value::Message(m)) if message_set => {
-            encode_varint(message_set::ITEM_START_TAG, buf);
-            encode_varint(message_set::TYPE_ID_TAG, buf);
-            encode_uint32(fd.number, buf);
-            encode_varint(message_set::MESSAGE_TAG, buf);
-            encode_varint(u64::from(cache.consume_next()), buf);
+            write_item_start(fd.number, cache.consume_next() as usize, buf);
             m.write_to(cache, buf);
             encode_varint(message_set::ITEM_END_TAG, buf);
         }
