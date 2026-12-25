@@ -1348,6 +1348,32 @@ impl<'a> CodeGenContext<'a> {
             .map_or(self.config.preserve_unknown_fields, |(_, enabled)| *enabled)
     }
 
+    /// Whether this message gets view types.
+    ///
+    /// Starts from [`CodeGenConfig::generate_views`] and applies
+    /// [`CodeGenConfig::generate_views_in`]; the **last** matching rule
+    /// wins. Rules use proto-segment-aware prefix matching, so a rule
+    /// naming a message also covers the messages nested inside it, while a
+    /// rule naming a nested message does not cover its enclosing message.
+    /// `msg_fqn` is the message's proto path, with or without a leading dot
+    /// (`"pkg.Msg"` or `".pkg.Msg"`).
+    pub fn generate_views(&self, msg_fqn: &str) -> bool {
+        let rules = &self.config.generate_views_in;
+        if rules.is_empty() {
+            return self.config.generate_views;
+        }
+        let dotted = if msg_fqn.starts_with('.') {
+            Cow::Borrowed(msg_fqn)
+        } else {
+            Cow::Owned(format!(".{msg_fqn}"))
+        };
+        rules
+            .iter()
+            .rev()
+            .find(|(prefix, _)| matches_proto_prefix(prefix, &dotted))
+            .map_or(self.config.generate_views, |(_, enabled)| *enabled)
+    }
+
     /// The last [`CodeGenConfig::codec_strategy_in`] rule that covers this
     /// message, if any: the rule that decided its strategy, as opposed to the
     /// global default. `msg_fqn` is the message's proto path, with or without

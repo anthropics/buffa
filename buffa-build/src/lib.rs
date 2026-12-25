@@ -132,6 +132,59 @@ impl Config {
         self
     }
 
+    /// Enable view generation for matching messages, on top of the global
+    /// [`generate_views`](Self::generate_views) setting.
+    ///
+    /// Each path is a fully-qualified proto path prefix, e.g.
+    /// `".svc.Request"` for one message or `".svc"` for a package (same
+    /// matching as [`preserve_unknown_fields_in`](Self::preserve_unknown_fields_in));
+    /// `"."` matches every message. A leading dot is added if missing and
+    /// trailing dots are trimmed. An empty path is warned about and ignored
+    /// so `"."` remains the only catch-all spelling.
+    ///
+    /// A rule covers the message it names **and every message nested inside
+    /// it**; a rule naming a nested message does not cover its enclosing
+    /// message. Rules are enable-only, so this builder cannot exclude a
+    /// nested message from a rule that names its parent
+    /// ([`CodeGenConfig::generate_views_in`](buffa_codegen::CodeGenConfig::generate_views_in)
+    /// also accepts disabling entries, and the last matching entry wins).
+    ///
+    /// Repeated calls accumulate. The call order relative to
+    /// [`generate_views`](Self::generate_views) does not matter; the rules
+    /// apply on top of whichever global value is in force at
+    /// [`compile`](Self::compile) time. They only change the outcome when
+    /// the global setting is off. A rule that matches no generated message
+    /// produces a `cargo:warning` from this build (surfaced via
+    /// [`CodeGenWarning`](buffa_codegen::CodeGenWarning)), since an inert
+    /// rule silently omits the view types it was meant to keep.
+    ///
+    /// An enabled message's view refers to the view types of its
+    /// message-typed fields, so include every message type reachable from
+    /// the enabled messages — or keep the global setting on.
+    ///
+    /// ```rust,ignore
+    /// buffa_build::Config::new()
+    ///     .generate_views(false)
+    ///     .generate_views_in(&[".svc.Request", ".svc.Reply"])
+    /// ```
+    #[must_use]
+    pub fn generate_views_in(mut self, paths: &[impl AsRef<str>]) -> Self {
+        for raw in paths.iter().map(AsRef::as_ref) {
+            let normalized = normalize_override_path(raw);
+            if normalized.is_empty() {
+                println!(
+                    "cargo:warning=buffa: generate_views_in path '{raw}' \
+                     normalizes to empty and will be ignored"
+                );
+                continue;
+            }
+            self.codegen_config
+                .generate_views_in
+                .push((normalized, true));
+        }
+        self
+    }
+
     /// Additionally generate the lazy view family (`FooLazyView<'a>`)
     /// alongside the unchanged eager views (default: false).
     ///
@@ -142,7 +195,8 @@ impl Config {
     /// *access* (and in the fallible `to_owned_message`), not at decode.
     /// Groups and map message values stay eager; lazy views have no `ReflectMessage`/`OwnedView`/text surface. Eager
     /// codegen output is byte-identical with or without the flag. Requires
-    /// [`generate_views`](Self::generate_views). See
+    /// view generation for at least one message ([`generate_views`](Self::generate_views)
+    /// or [`generate_views_in`](Self::generate_views_in)). See
     /// [`CodeGenConfig::lazy_views`] for full semantics.
     #[must_use]
     pub fn lazy_views(mut self, enabled: bool) -> Self {
@@ -3675,6 +3729,24 @@ mod tests {
         assert_eq!(
             config.preserve_unknown_fields_in,
             vec![(".wa.Keep".to_string(), true)]
+        );
+    }
+
+    #[test]
+    fn generate_views_in_normalizes_paths() {
+        let config = Config::new()
+            .generate_views(false)
+            .generate_views_in(&["svc.Request", ".svc.Reply.", " .svc.Other ", ".", "", "..."])
+            .codegen_config;
+        assert!(!config.generate_views);
+        assert_eq!(
+            config.generate_views_in,
+            vec![
+                (".svc.Request".to_string(), true),
+                (".svc.Reply".to_string(), true),
+                (".svc.Other".to_string(), true),
+                (".".to_string(), true),
+            ]
         );
     }
 

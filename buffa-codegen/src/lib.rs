@@ -1227,7 +1227,37 @@ pub struct TableCodecFallbackReason {
 pub struct CodeGenConfig {
     /// Whether to generate borrowed view types (`MyMessageView<'a>`) in
     /// addition to owned types.
+    ///
+    /// Path-scoped overrides go in
+    /// [`generate_views_in`](Self::generate_views_in); the last matching rule
+    /// wins over this global default.
     pub generate_views: bool,
+    /// Path-scoped overrides for [`generate_views`](Self::generate_views).
+    /// Each entry is `(proto_path_prefix, enabled)`, with a leading dot
+    /// (`".pkg.Msg"`).
+    ///
+    /// Matching uses the same proto-segment-aware prefix rules as
+    /// [`preserve_unknown_fields_in`](Self::preserve_unknown_fields_in): a
+    /// rule covers the message it names *and every message nested inside
+    /// it*, and `"."` covers everything. A rule naming a nested message does
+    /// not cover its enclosing message. The **last** matching rule wins, so
+    /// a later, more specific entry can carve a nested message back out of
+    /// an earlier, broader one.
+    ///
+    /// Only messages whose effective setting is enabled get a view struct,
+    /// its owned-view wrapper, a lazy view (when
+    /// [`lazy_views`](Self::lazy_views) is on), view-oneof and lazy-oneof
+    /// enums, and natural-path re-exports. The common use is
+    /// `generate_views = false` plus rules enabling every request-reachable
+    /// message type: generated view code is a large fraction of compile
+    /// cost, and response-only messages never need one. An enabled message's
+    /// view still refers to the view types of its message-typed fields, so
+    /// include that reachable closure — an enabled view over a disabled
+    /// field type does not compile.
+    ///
+    /// A rule that matches no generated message produces a
+    /// [`CodeGenWarning::GenerateViewsRuleMatchedNothing`].
+    pub generate_views_in: Vec<(String, bool)>,
     /// Whether to additionally generate the lazy view family
     /// (`MyMessageLazyView<'a>`) alongside the eager views (default: false).
     ///
@@ -1259,9 +1289,10 @@ pub struct CodeGenConfig {
     /// - No `ReflectMessage`, `OwnedView`, or text-format surface — use the
     ///   eager family for those.
     ///
-    /// Requires [`generate_views`](Self::generate_views) (the lazy family
-    /// reuses eager view-oneof enums and eager sub-view types); with
-    /// views disabled the flag is ignored with a warning.
+    /// Requires view generation for at least one message — globally or
+    /// through [`generate_views_in`](Self::generate_views_in) (the lazy
+    /// family reuses eager view-oneof enums and eager sub-view types); when
+    /// no message gets views the flag is ignored with a warning.
     pub lazy_views: bool,
     /// Whether to preserve unknown fields (default: true).
     ///
@@ -2125,6 +2156,7 @@ impl Default for CodeGenConfig {
     fn default() -> Self {
         Self {
             generate_views: true,
+            generate_views_in: Vec::new(),
             lazy_views: false,
             preserve_unknown_fields: true,
             preserve_unknown_fields_in: Vec::new(),
@@ -2566,6 +2598,17 @@ pub enum CodeGenWarning {
         /// The rule's path as configured.
         rule: String,
     },
+    /// A [`generate_views_in`](CodeGenConfig::generate_views_in) rule matched
+    /// no message being generated, so it changed nothing. Usually a typo, a
+    /// field path instead of a message path, or a rule for a package mapped
+    /// through `extern_path` — the affected messages silently keep the
+    /// global [`generate_views`](CodeGenConfig::generate_views) setting,
+    /// which for an enabling rule means the intended view types are missing.
+    #[non_exhaustive]
+    GenerateViewsRuleMatchedNothing {
+        /// The rule's path as configured.
+        rule: String,
+    },
     /// A [`deny_unknown_json_fields_in`](CodeGenConfig::deny_unknown_json_fields_in)
     /// rule matched no message being generated, so it changed nothing. Usually
     /// a typo, a field path instead of a message path, or a rule for a package
@@ -2816,6 +2859,14 @@ impl core::fmt::Display for CodeGenWarning {
                     f,
                     "preserve_unknown_fields_in rule '{rule}' matched no generated message; \
                      those messages keep the global preserve_unknown_fields setting — \
+                     check the path against the fully-qualified proto message names"
+                )
+            }
+            Self::GenerateViewsRuleMatchedNothing { rule } => {
+                write!(
+                    f,
+                    "generate_views_in rule '{rule}' matched no generated message; \
+                     those messages keep the global generate_views setting — \
                      check the path against the fully-qualified proto message names"
                 )
             }
@@ -3760,6 +3811,16 @@ pub fn generate_with_diagnostics(
         }
     }
 
+    // A `generate_views_in` rule that names no generated message (typo,
+    // field path, extern-mapped package) leaves its intended messages on
+    // the global default — for an enabling rule, silently without the view
+    // types the code was written against — so warn per rule.
+    for (rule, _) in &config.generate_views_in {
+        if !rule_matches_generated_message(rule, file_descriptors, files_to_generate) {
+            ctx.warn(CodeGenWarning::GenerateViewsRuleMatchedNothing { rule: rule.clone() });
+        }
+    }
+
     // JSON strictness needs JSON deserializers to attach to. Warn once per run.
     if !config.generate_json
         && (config.deny_unknown_json_fields
@@ -3855,8 +3916,12 @@ pub fn generate_with_diagnostics(
         ctx.plan_table_codec(file_descriptors, files_to_generate)?;
     }
 
-    // Lazy views need the eager view machinery; warn once per run.
-    if config.lazy_views && !config.generate_views {
+    // Lazy views need the eager view machinery for at least one message;
+    // warn once per run when no message can get views, globally or by rule.
+    if config.lazy_views
+        && !config.generate_views
+        && !config.generate_views_in.iter().any(|(_, enabled)| *enabled)
+    {
         ctx.warn(CodeGenWarning::LazyViewsRequireViews);
     }
 
@@ -4917,7 +4982,7 @@ fn generate_proto_content(
         // shadow the glob — see rustc E0659. `self::` resolves it
         // deterministically. `#[doc(inline)]` makes rustdoc render the type's
         // full page at the natural path instead of a "Re-export of …" stub.
-        if ctx.config.generate_views {
+        if ctx.generate_views(&proto_fqn) {
             let view_ident = format_ident!("{rust_name}View");
             root_reexports.push(message::ReexportCandidate {
                 name: view_ident.to_string(),
@@ -5347,7 +5412,7 @@ fn generate_package_mod(
     // every message also contributes to `view`, so `!view.is_empty()` is
     // sufficient — `view_oneof` non-empty implies `view` non-empty.
     debug_assert!(view_oneof.is_empty() || !view.is_empty());
-    let view_mod = if ctx.config.generate_views && !view.is_empty() {
+    let view_mod = if !view.is_empty() {
         feature_gates::cfg_block(
             quote! {
                 pub mod view {
