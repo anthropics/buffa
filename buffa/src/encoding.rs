@@ -815,7 +815,7 @@ pub fn decode_unknown_field(
                     }
                     break;
                 }
-                nested.push(decode_unknown_field(nested_tag, buf, ctx)?);
+                nested.push_compact(decode_unknown_field(nested_tag, buf, ctx)?);
             }
             UnknownFieldData::Group(nested)
         }

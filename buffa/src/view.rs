@@ -2509,7 +2509,11 @@ impl<'a> UnknownFieldsView<'a> {
     /// unknown field at all.
     #[cold]
     fn alloc_state() -> alloc::boxed::Box<UnknownFieldsState<'a>> {
-        alloc::boxed::Box::default()
+        alloc::boxed::Box::new(UnknownFieldsState {
+            // Adjacent fields share a record, so most messages need only one.
+            records: alloc::vec::Vec::with_capacity(1),
+            ..Default::default()
+        })
     }
 
     /// The records, or an empty slice when nothing was ever pushed.
@@ -2696,7 +2700,9 @@ impl<'a> UnknownFieldsView<'a> {
         };
         let limit = core::cell::Cell::new(budget);
         let ctx = crate::DecodeContext::new(depth, &limit);
-        let mut out = crate::UnknownFields::new();
+        // The budget is at least the number of fields. `Vec` would make room
+        // for four even if there are fewer.
+        let mut out = crate::UnknownFields::with_capacity(budget.min(4));
         for record in &state.records {
             let mut cur = record.as_slice();
             while !cur.is_empty() {
