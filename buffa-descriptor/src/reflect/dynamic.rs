@@ -763,9 +763,7 @@ impl DynamicMessage {
             match entry_tag.field_number() {
                 1 => {
                     // Key and value tags must carry the wire type of the
-                    // declared type, as in the owned map codec. That includes a
-                    // message value, which unlike an ordinary message field
-                    // cannot use the legacy group encoding.
+                    // declared type, as in the owned map codec.
                     check_wire_type(entry_tag, map_key_wire_type(key_ty))?;
                     key = Some(decode_map_key(key_ty, entry_tag, &mut entry)?);
                 }
@@ -2699,28 +2697,14 @@ fn singular_wire_type(kind: SingularKind, delimited: bool) -> WireType {
 /// Whether `actual` is an acceptable wire type for a field of the given
 /// `kind`. Mismatched fields are treated as unknown per the protobuf spec.
 ///
-/// Lists and maps accept `LengthDelimited` (the packed/map-entry framing) in
-/// addition to the per-element wire type; messages accept both
-/// `LengthDelimited` and `StartGroup` regardless of the resolved `delimited`
-/// flag, because a peer using the other encoding is interoperable per spec.
+/// A packable repeated field is read packed or unpacked, whichever way it is
+/// declared.
 fn wire_type_compatible(kind: FieldKind, actual: WireType, delimited: bool) -> bool {
     match kind {
-        FieldKind::Singular(SingularKind::Message(_)) => {
-            // Both encodings are valid wire forms for a message; the
-            // decoder branches on the actual wire type. `delimited` only
-            // affects the *encode* side.
-            let _ = delimited;
-            matches!(actual, WireType::LengthDelimited | WireType::StartGroup)
-        }
-        FieldKind::Singular(sk) => actual == singular_wire_type(sk, false),
-        // Lists: packed payload is `LengthDelimited`; expanded/non-packable
-        // is the per-element wire type. Accept either, since the spec
-        // permits a packable repeated field to appear in either form.
-        FieldKind::List(SingularKind::Message(_)) => {
-            matches!(actual, WireType::LengthDelimited | WireType::StartGroup)
-        }
+        FieldKind::Singular(sk) => actual == singular_wire_type(sk, delimited),
         FieldKind::List(sk) => {
-            actual == WireType::LengthDelimited || actual == singular_wire_type(sk, false)
+            actual == singular_wire_type(sk, delimited)
+                || (is_packable(sk) && actual == WireType::LengthDelimited)
         }
         // Maps: each entry is a `LengthDelimited` synthetic message.
         FieldKind::Map { .. } => actual == WireType::LengthDelimited,

@@ -399,12 +399,8 @@ impl ::buffa::Message for FieldMask {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::decode_string(buf)?;
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&__elem),

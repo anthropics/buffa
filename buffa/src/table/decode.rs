@@ -154,7 +154,10 @@ unsafe fn merge_one(
     buf: &mut &[u8],
     ctx: DecodeContext<'_>,
 ) -> Result<(), DecodeError> {
-    let Some(e) = table.find(tag.field_number()) else {
+    // A field sent with another wire type is an unknown field. The checks in
+    // the arms matter only for the key and the value of a map entry.
+    let entry = table.find(tag.field_number());
+    let Some(e) = entry.filter(|e| e.reads(tag.wire_type())) else {
         // SAFETY: forwarded from the caller.
         return unsafe { merge_unknown(table, base, tag, buf, ctx) };
     };

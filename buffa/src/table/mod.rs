@@ -291,6 +291,14 @@ macro_rules! define_kind {
                 }
             }
 
+            /// The other wire type a field of this kind is read from, as a
+            /// number: a packed field can arrive unpacked, and the reverse.
+            const fn other_wire_type(self) -> Option<u32> {
+                match self {
+                    $(Kind::$name => define_kind!(@other $fam $ty $card),)*
+                }
+            }
+
             /// Whether the entry carries an index into the table's aux array.
             const fn aux_kind(self) -> Option<AuxKind> {
                 match self {
@@ -364,6 +372,11 @@ macro_rules! define_kind {
     (@wire Oneof $ty:ident $card:ident) => {
         panic!("a oneof member's wire type is its payload kind's, so build its entry with `Entry::oneof_member`")
     };
+    (@other Scalar $ty:ident PACKED) => { Some(<$ty as Sc>::WIRE as u32) };
+    (@other Enum $ty:ident PACKED) => { Some(WireType::Varint as u32) };
+    (@other Scalar $ty:ident REPEATED) => { Some(WireType::LengthDelimited as u32) };
+    (@other Enum $ty:ident REPEATED) => { Some(WireType::LengthDelimited as u32) };
+    (@other $fam:ident $ty:ident $card:ident) => { None };
     // The members of a oneof have no cardinality of their own.
     (@card ONEOF) => { IMPLICIT };
     (@card LEADER) => { IMPLICIT };
@@ -549,6 +562,13 @@ impl Entry {
 
     const fn number(&self) -> u32 {
         self.tag >> 3
+    }
+
+    /// Whether the field is read from a record with wire type `wire`.
+    #[inline]
+    fn reads(&self, wire: WireType) -> bool {
+        let wire = wire as u32;
+        wire == self.tag & 7 || self.kind.other_wire_type() == Some(wire)
     }
 }
 

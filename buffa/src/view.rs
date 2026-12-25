@@ -279,7 +279,7 @@ pub trait MessageView<'a>: Sized {
     /// [`decode_view_with_ctx`](Self::decode_view_with_ctx) to decode by hand
     /// never reaches the provided loop, so it can satisfy the trait with a
     /// one-line `Ok(cur)` stub. The canonical shape is a match on
-    /// `tag.field_number()`. Mark the method `#[inline]`: the provided loop
+    /// the field number and the wire type. Mark the method `#[inline]`: the provided loop
     /// calls it once per field across the crate boundary, so the hint lets the
     /// optimizer fold the match into that loop.
     ///
@@ -293,9 +293,9 @@ pub trait MessageView<'a>: Sized {
     ///     ctx: buffa::DecodeContext<'_>,
     /// ) -> Result<&'a [u8], buffa::DecodeError> {
     ///     let mut cur = cur;
-    ///     match tag.field_number() {
-    ///         1 => self.id = buffa::types::decode_int32(&mut cur)?,
-    ///         2 => self.name = buffa::types::borrow_str(&mut cur)?,
+    ///     match (tag.field_number(), tag.wire_type()) {
+    ///         (1, WireType::Varint) => self.id = buffa::types::decode_int32(&mut cur)?,
+    ///         (2, WireType::LengthDelimited) => self.name = buffa::types::borrow_str(&mut cur)?,
     ///         _ => buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?,
     ///     }
     ///     Ok(cur)

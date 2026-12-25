@@ -1304,7 +1304,8 @@ for the full list of variants (the enum is `#[non_exhaustive]`). Common cases:
 
 - `UnexpectedEof` — truncated input
 - `VarintTooLong` — malformed varint (≥ 10 bytes)
-- `WireTypeMismatch` — field on wire has a different type than schema expects
+- `WireTypeMismatch` — a map entry's key or value has a different wire type
+  than the schema expects; any other such field is an unknown field
 - `RecursionLimitExceeded` — too-deeply-nested message (attack or bug)
 - `MessageTooLarge` — exceeds configured size limit
 - `UnknownFieldLimitExceeded` — the message contains more unknown fields
@@ -2839,9 +2840,10 @@ impl Message for Int64Range {
         buf: &mut impl bytes::Buf,
         _ctx: buffa::DecodeContext<'_>,
     ) -> Result<(), DecodeError> {
-        match tag.field_number() {
-            1 => self.inner.start = buffa::types::decode_int64(buf)?,
-            2 => self.inner.end = buffa::types::decode_int64(buf)?,
+        use buffa::encoding::WireType::Varint;
+        match (tag.field_number(), tag.wire_type()) {
+            (1, Varint) => self.inner.start = buffa::types::decode_int64(buf)?,
+            (2, Varint) => self.inner.end = buffa::types::decode_int64(buf)?,
             _ => buffa::encoding::skip_field(tag, buf)?,
         }
         Ok(())
