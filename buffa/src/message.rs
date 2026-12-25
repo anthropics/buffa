@@ -132,6 +132,7 @@ pub struct DecodeContext<'a> {
     depth: u32,
     unknown_fields_remaining: &'a core::cell::Cell<usize>,
     element_memory_remaining: Option<&'a core::cell::Cell<usize>>,
+    charge_boxed_messages: bool,
 }
 
 impl<'a> DecodeContext<'a> {
@@ -143,6 +144,7 @@ impl<'a> DecodeContext<'a> {
             depth,
             unknown_fields_remaining: unknown_field_limit,
             element_memory_remaining: None,
+            charge_boxed_messages: true,
         }
     }
 
@@ -165,6 +167,30 @@ impl<'a> DecodeContext<'a> {
     ) -> Self {
         self.element_memory_remaining = Some(element_memory_limit);
         self
+    }
+
+    /// Stop charging singular messages that are stored behind a pointer. Only
+    /// for converting a message that the caller already holds decoded in
+    /// another form, where each of these messages exists already.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn without_boxed_message_charge(mut self) -> Self {
+        self.charge_boxed_messages = false;
+        self
+    }
+
+    /// Charge for a singular message that is stored behind a pointer, unless
+    /// the context was made
+    /// [`without_boxed_message_charge`](Self::without_boxed_message_charge).
+    /// Generated code calls this.
+    #[doc(hidden)]
+    #[inline]
+    pub fn register_boxed_message(&self, bytes: usize) -> Result<(), DecodeError> {
+        if self.charge_boxed_messages {
+            self.register_element_memory(bytes)
+        } else {
+            Ok(())
+        }
     }
 
     /// The remaining recursion depth.

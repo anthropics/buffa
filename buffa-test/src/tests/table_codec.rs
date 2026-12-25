@@ -1653,6 +1653,43 @@ fn the_element_memory_limit_covers_boxed_messages() {
     }
 }
 
+/// Without the charge for boxed messages, only elements are charged, also under
+/// a nested message, a list element and a map value.
+#[test]
+fn the_charge_for_boxed_messages_can_be_left_out() {
+    use core::{cell::Cell, mem::size_of};
+
+    fn charge<M: Message>(wire: &[u8]) -> usize {
+        let (unknown_fields, budget) = (Cell::new(0), Cell::new(usize::MAX));
+        let ctx = buffa::DecodeContext::new(buffa::RECURSION_LIMIT, &unknown_fields)
+            .with_element_memory(&budget)
+            .without_boxed_message_charge();
+        M::default().merge(&mut &wire[..], ctx).unwrap();
+        usize::MAX - budget.get()
+    }
+
+    // `Held.again.leaf` and `Held.single`.
+    let held = [0x1a, 2, 0x12, 0, 0x2a, 0];
+    assert_eq!(charge::<crate::tc5u::Held>(&held), 0);
+    assert_eq!(charge::<crate::tc5t::Held>(&held), 0);
+
+    // `HoldsHeld.list` and `HoldsHeld.by_id`, with `held` as the message.
+    let list = [&[0x12, 6][..], &held].concat();
+    let by_id = [&[0x0a, 10, 0x08, 1, 0x12, 6][..], &held].concat();
+    let element = size_of::<crate::tc5t::Held>();
+    assert_eq!(charge::<crate::tc5u::HoldsHeld>(&list), element);
+    assert_eq!(charge::<crate::tc5t::HoldsHeld>(&list), element);
+    let entry = size_of::<i32>() + element;
+    assert_eq!(charge::<crate::tc5u::HoldsHeld>(&by_id), entry);
+    assert_eq!(charge::<crate::tc5t::HoldsHeld>(&by_id), entry);
+
+    // A group, `Grouped.choice`, with a message in its oneof.
+    assert_eq!(
+        charge::<crate::stored_bytes::Grouped>(&[0x0b, 0x0a, 0, 0x0c]),
+        0
+    );
+}
+
 #[test]
 fn a_child_split_across_occurrences_merges_alike() {
     // `Cold.hot` (1) twice: {a = 1}, then {leaf = {x = 5}}; and `Cold.leaf` (3).
