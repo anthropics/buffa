@@ -247,7 +247,7 @@ impl Serialize for SingularRef<'_> {
             (SingularKind::Enum(eidx), Value::EnumNumber(n)) => {
                 serialize_enum(self.pool, eidx, *n, s)
             }
-            (SingularKind::Message(_), Value::Message(m)) => {
+            (SingularKind::Message(idx), Value::Message(m)) if m.is_type(idx, self.pool) => {
                 Nested::charge(m, self.depth)?.serialize(s)
             }
             _ => s.serialize_none(),
