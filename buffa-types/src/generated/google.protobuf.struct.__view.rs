@@ -517,6 +517,11 @@ impl<'a> ::buffa::MessageView<'a> for ValueView<'a> {
                         __sub_ctx,
                     )?;
                 } else {
+                    ctx.register_element_memory(
+                        ::buffa::__private::boxed_view_footprint::<
+                            super::super::__buffa::view::StructView,
+                        >(),
+                    )?;
                     view.kind = Some(
                         super::super::__buffa::view::oneof::value::Kind::StructValue(
                             ::buffa::alloc::boxed::Box::new(
@@ -548,6 +553,11 @@ impl<'a> ::buffa::MessageView<'a> for ValueView<'a> {
                         __sub_ctx,
                     )?;
                 } else {
+                    ctx.register_element_memory(
+                        ::buffa::__private::boxed_view_footprint::<
+                            super::super::__buffa::view::ListValueView,
+                        >(),
+                    )?;
                     view.kind = Some(
                         super::super::__buffa::view::oneof::value::Kind::ListValue(
                             ::buffa::alloc::boxed::Box::new(

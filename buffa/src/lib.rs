@@ -345,6 +345,30 @@ pub mod __private {
         view.max(owned)
     }
 
+    /// The memory to charge before decoding into a message field that stores its
+    /// message behind a pointer: the size of the message, or 0 if the field is
+    /// already set.
+    #[inline(always)]
+    #[must_use]
+    pub fn boxed_message_footprint<T: Default, P: crate::ProtoBox<T>>(
+        field: &crate::MessageField<T, P>,
+    ) -> usize {
+        if field.is_set() {
+            0
+        } else {
+            core::mem::size_of::<T>()
+        }
+    }
+
+    /// The memory to charge for the view of a message that the owned message
+    /// stores behind a pointer. As for [`view_element_footprint`], this is the
+    /// larger of the two sizes.
+    #[inline(always)]
+    #[must_use]
+    pub fn boxed_view_footprint<'a, V: crate::MessageView<'a>>() -> usize {
+        core::mem::size_of::<V>().max(core::mem::size_of::<V::Owned>())
+    }
+
     /// Re-exported for use in generated `DefaultInstance` implementations.
     ///
     /// Generated code refers to this as `::buffa::__private::OnceBox<T>` so

@@ -1518,6 +1518,8 @@ pub(crate) fn scalar_decode_arm(
     }
 
     let bit_stmt = required_bit_stmt.cloned().unwrap_or_default();
+    let owned_is_boxed = crate::impl_message::field_pointer_repr(ctx, scope.proto_fqn, field_name)
+        != crate::PointerRepr::Inline;
     let assign = match ty {
         Type::TYPE_STRING => {
             quote! { view.#ident = ::buffa::types::borrow_str(&mut cur)?; #bit_stmt }
@@ -1539,6 +1541,7 @@ pub(crate) fn scalar_decode_arm(
         }
         Type::TYPE_MESSAGE => {
             let vt = resolve_view_decode_tokens(scope, field)?;
+            let charge = charge_boxed_view(owned_is_boxed, &vt);
             quote! {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
@@ -1548,14 +1551,18 @@ pub(crate) fn scalar_decode_arm(
                     Some(existing) => {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
-                    None => view.#ident = ::buffa::MessageFieldView::set(
-                        <#vt as ::buffa::MessageView>::decode_view_ctx(sub, __sub_ctx)?
-                    ),
+                    None => {
+                        #charge
+                        view.#ident = ::buffa::MessageFieldView::set(
+                            <#vt as ::buffa::MessageView>::decode_view_ctx(sub, __sub_ctx)?
+                        )
+                    }
                 }
             }
         }
         Type::TYPE_GROUP => {
             let vt = resolve_view_decode_tokens(scope, field)?;
+            let charge = charge_boxed_view(owned_is_boxed, &vt);
             quote! {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_group(&mut cur, #field_number, __sub_ctx.depth())?;
@@ -1563,9 +1570,12 @@ pub(crate) fn scalar_decode_arm(
                     Some(existing) => {
                         ::buffa::MessageView::merge_into_view(existing, sub, __sub_ctx)?
                     }
-                    None => view.#ident = ::buffa::MessageFieldView::set(
-                        <#vt as ::buffa::MessageView>::decode_view_ctx(sub, __sub_ctx)?
-                    ),
+                    None => {
+                        #charge
+                        view.#ident = ::buffa::MessageFieldView::set(
+                            <#vt as ::buffa::MessageView>::decode_view_ctx(sub, __sub_ctx)?
+                        )
+                    }
                 }
             }
         }
@@ -1594,6 +1604,19 @@ fn charge_element(
             ::buffa::__private::#footprint(&view.#ident, |__owned: &#owned_path| &__owned.#ident),
         )?;
     })
+}
+
+/// Charge the element-memory budget for a singular message or oneof member, at
+/// its size in the view or in the owned message, whichever is larger.
+///
+/// If the owned message stores it inline, the parent's size already covers it.
+fn charge_boxed_view(owned_is_boxed: bool, view_ty: &TokenStream) -> TokenStream {
+    if !owned_is_boxed {
+        return quote! {};
+    }
+    quote! {
+        ctx.register_element_memory(::buffa::__private::boxed_view_footprint::<#view_ty>())?;
+    }
 }
 
 pub(crate) fn repeated_decode_arm(
@@ -1963,6 +1986,8 @@ pub(crate) fn oneof_decode_arms(
             let ty = effective_type(ctx, field, features);
             let field_features = crate::features::resolve_field(ctx, field, features);
             let variant = crate::oneof::oneof_variant_ident(name);
+            let variant_fqn = format!(".{}.{oneof_name}.{name}", scope.proto_fqn);
+            let owned_is_boxed = crate::oneof::variant_boxed(ctx, ty, &variant_fqn);
             let wire_type = wire_type_token(ty);
             let wire_check = wire_type_check(&quote! { tag }, &wire_type);
 
@@ -1971,6 +1996,7 @@ pub(crate) fn oneof_decode_arms(
                 Type::TYPE_BYTES => quote! { ::buffa::types::borrow_bytes(&mut cur)? },
                 Type::TYPE_MESSAGE => {
                     let vt = resolve_view_decode_tokens(scope, field)?;
+                    let charge = charge_boxed_view(owned_is_boxed, &vt);
                     // Proto merge semantics: if this same variant is already set,
                     // merge into the existing boxed view rather than replacing.
                     // Uses an early `return Ok(...)` since the merge path doesn't
@@ -1987,6 +2013,7 @@ pub(crate) fn oneof_decode_arms(
                                     __sub_ctx,
                                 )?;
                             } else {
+                                #charge
                                 view.#field_ident = Some(#view_enum::#variant(
                                     ::buffa::alloc::boxed::Box::new(
                                         <#vt as ::buffa::MessageView>::decode_view_ctx(sub, __sub_ctx)?
@@ -1998,6 +2025,7 @@ pub(crate) fn oneof_decode_arms(
                 }
                 Type::TYPE_GROUP => {
                     let vt = resolve_view_decode_tokens(scope, field)?;
+                    let charge = charge_boxed_view(owned_is_boxed, &vt);
                     return Ok(quote! {
                         #field_number => {
                             #wire_check
@@ -2010,6 +2038,7 @@ pub(crate) fn oneof_decode_arms(
                                     __sub_ctx,
                                 )?;
                             } else {
+                                #charge
                                 view.#field_ident = Some(#view_enum::#variant(
                                     ::buffa::alloc::boxed::Box::new(
                                         <#vt as ::buffa::MessageView>::decode_view_ctx(sub, __sub_ctx)?

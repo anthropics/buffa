@@ -67,6 +67,11 @@ pub const DEFAULT_UNKNOWN_FIELD_LIMIT: usize = 1_000_000;
 /// value still materializes in the map, and a few bytes of key buy a distinct
 /// slot, so `map<string, Message>` amplifies exactly as a repeated message does.
 ///
+/// The generated and view decoders also charge for each new singular message
+/// that the owned type stores behind a pointer. By default these are oneof
+/// members and recursive fields. Other singular messages are stored inline, so
+/// they are part of their parent's size.
+///
 /// Only the element footprint is counted. The *contents* of a string or bytes
 /// element are not, being already bounded by the input size that
 /// [`DecodeOptions::with_max_message_size`] governs, and packed scalars are not
@@ -231,7 +236,8 @@ impl<'a> DecodeContext<'a> {
     /// Charge `bytes` against the shared element-memory budget.
     ///
     /// Call **before** materializing an element of a repeated
-    /// length-delimited field, passing that element's `size_of`. Those are the
+    /// length-delimited field, or a singular message stored behind a pointer,
+    /// passing its `size_of`. Those are the
     /// fields where the wire is far cheaper than what it decodes into: an empty
     /// message element is two bytes and costs `size_of::<T>()`, so a payload
     /// well inside [`DecodeOptions::with_max_message_size`] can still expand by
@@ -1337,8 +1343,8 @@ impl DecodeOptions {
 
     /// Set the memory this decode may materialize in the elements of
     /// length-delimited containers — repeated message, string and bytes fields,
-    /// and map entries — shared across the whole decode tree rather than per
-    /// field or per message.
+    /// and map entries — and in singular messages stored behind a pointer. It is
+    /// shared across the whole decode tree rather than per field or per message.
     ///
     /// The lazy view family is the exception: there the budget is replayed
     /// per deferred subtree rather than shared, so a full traversal can
