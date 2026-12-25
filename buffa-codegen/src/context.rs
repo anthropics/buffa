@@ -356,6 +356,25 @@ pub(crate) fn validate_custom_attributes(
     .try_for_each(|(path, attr_str)| parse_custom_attribute(path, attr_str).map(drop))
 }
 
+/// Effective `generate_views` for `msg_fqn` under `config`: the last
+/// matching `generate_views_in` rule wins, otherwise the global setting.
+pub(crate) fn generate_views_enabled(config: &CodeGenConfig, msg_fqn: &str) -> bool {
+    let rules = &config.generate_views_in;
+    if rules.is_empty() {
+        return config.generate_views;
+    }
+    let dotted = if msg_fqn.starts_with('.') {
+        Cow::Borrowed(msg_fqn)
+    } else {
+        Cow::Owned(format!(".{msg_fqn}"))
+    };
+    rules
+        .iter()
+        .rev()
+        .find(|(prefix, _)| matches_proto_prefix(prefix, &dotted))
+        .map_or(config.generate_views, |(_, enabled)| *enabled)
+}
+
 impl<'a> CodeGenContext<'a> {
     /// Build a context from file descriptors, populating the type map.
     ///
@@ -1346,6 +1365,19 @@ impl<'a> CodeGenContext<'a> {
             .rev()
             .find(|(prefix, _)| matches_proto_prefix(prefix, &dotted))
             .map_or(self.config.preserve_unknown_fields, |(_, enabled)| *enabled)
+    }
+
+    /// Whether this message gets view types.
+    ///
+    /// Starts from [`CodeGenConfig::generate_views`] and applies
+    /// [`CodeGenConfig::generate_views_in`]; the **last** matching rule
+    /// wins. Rules use proto-segment-aware prefix matching, so a rule
+    /// naming a message also covers the messages nested inside it, while a
+    /// rule naming a nested message does not cover its enclosing message.
+    /// `msg_fqn` is the message's proto path, with or without a leading dot
+    /// (`"pkg.Msg"` or `".pkg.Msg"`).
+    pub fn generate_views(&self, msg_fqn: &str) -> bool {
+        generate_views_enabled(&self.config, msg_fqn)
     }
 
     /// The last [`CodeGenConfig::codec_strategy_in`] rule that covers this

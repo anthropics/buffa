@@ -49,9 +49,14 @@ pub(crate) fn plan_renames(
     config: &CodeGenConfig,
     generated_files: Option<&HashSet<String>>,
 ) -> HashSet<String> {
-    if !config.generate_views {
+    if !config.generate_views && !config.generate_views_in.iter().any(|(_, enabled)| *enabled) {
         return HashSet::new();
     }
+
+    // Effective per-message view setting, mirroring
+    // `GenerationContext::generate_views` (which needs a context that does
+    // not exist yet when this plan runs).
+    let views_enabled = |proto_fqn: &str| crate::context::generate_views_enabled(config, proto_fqn);
 
     let files = files.iter().filter(|file| {
         generated_files.map_or(true, |names| {
@@ -65,11 +70,21 @@ pub(crate) fn plan_renames(
         messages.insert(format!("{scope}.{rust_name}"), proto_fqn.to_owned());
     });
 
-    messages
-        .keys()
-        .filter_map(|name| name.strip_suffix("Owned"))
-        .filter_map(|name| messages.get(name).cloned())
-        .collect()
+    // A wrapper only collides when both view types exist: the base
+    // message's wrapper and the `...Owned` sibling's borrowed view.
+    let mut renames = HashSet::new();
+    for name in messages.keys() {
+        let Some(base) = name.strip_suffix("Owned") else {
+            continue;
+        };
+        let (Some(base_proto), Some(owned_proto)) = (messages.get(base), messages.get(name)) else {
+            continue;
+        };
+        if views_enabled(base_proto) && views_enabled(owned_proto) {
+            renames.insert(base_proto.clone());
+        }
+    }
+    renames
 }
 
 /// Generate the `FooOwnedView` wrapper for `msg`.

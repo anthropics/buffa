@@ -188,6 +188,15 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
         match key.trim() {
             "views" => codegen.generate_views = parse_bool("views", value)?,
             "lazy_views" => codegen.lazy_views = parse_bool("lazy_views", value)?,
+            // Repeatable. Enables view generation for matching messages (and
+            // the messages nested in them) on top of the global `views`
+            // default, whatever the option order; last matching rule wins.
+            // Same path grammar as `unknown_fields_in`.
+            "views_in" => {
+                codegen
+                    .generate_views_in
+                    .push((normalize_proto_path(value.trim(), "views_in")?, true));
+            }
             "unknown_fields" => {
                 codegen.preserve_unknown_fields = parse_bool("unknown_fields", value)?
             }
@@ -734,6 +743,30 @@ mod tests {
         ] {
             let err = parse_err(params);
             assert!(err.contains("unknown_fields_in rules"), "{params:?}: {err}");
+            assert!(err.contains("non-empty proto path"), "{params:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn views_in_is_repeatable_and_normalized() {
+        let config =
+            parse_config("views_in=wa.Keep,views=false,views_in=.wa.Also.,views_in= . ").unwrap();
+        assert!(!config.codegen.generate_views);
+        assert_eq!(
+            config.codegen.generate_views_in,
+            vec![
+                (".wa.Keep".to_string(), true),
+                (".wa.Also".to_string(), true),
+                (".".to_string(), true),
+            ]
+        );
+    }
+
+    #[test]
+    fn views_in_rejects_empty_or_whitespace() {
+        for params in ["views_in=", "views_in=   ", "views_in=..."] {
+            let err = parse_err(params);
+            assert!(err.contains("views_in rules"), "{params:?}: {err}");
             assert!(err.contains("non-empty proto path"), "{params:?}: {err}");
         }
     }

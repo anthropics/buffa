@@ -762,12 +762,13 @@ fn generate_message_with_nesting(
 
     // This message's view (struct + view-oneof enums), emitted with
     // `nesting` = msg-nesting; view.rs adds the +2/+3 kind-depth offsets.
-    let (own_view_top, own_view_oneofs) = if ctx.config.generate_views {
+    let (own_view_top, own_view_oneofs) = if ctx.generate_views(proto_fqn) {
         crate::view::generate_view_with_nesting(scope, msg, rust_name)?
     } else {
         (TokenStream::new(), TokenStream::new())
     };
-    let (own_lazy_top, own_lazy_oneofs) = if ctx.config.generate_views && ctx.config.lazy_views {
+    let (own_lazy_top, own_lazy_oneofs) = if ctx.generate_views(proto_fqn) && ctx.config.lazy_views
+    {
         (
             crate::lazy_view::generate_lazy_view_with_nesting(scope, msg, rust_name)?,
             crate::lazy_view::generate_lazy_oneof_enums(scope, msg, &oneof_idents)?,
@@ -1019,7 +1020,13 @@ fn collect_natural_reexports(
         ..
     } = scope;
 
-    if !ctx.config.generate_views && oneof_idents.is_empty() {
+    let current_views = ctx.generate_views(proto_fqn);
+    let nested_views_enabled = non_map_nested.iter().any(|nested| {
+        let nested_name = nested.name.as_deref().unwrap_or("");
+        ctx.generate_views(&format!("{proto_fqn}.{nested_name}"))
+    });
+
+    if !current_views && !nested_views_enabled && oneof_idents.is_empty() {
         // Nothing in the `__buffa::` tree relates to this message's module.
         return TokenStream::new();
     }
@@ -1098,7 +1105,7 @@ fn collect_natural_reexports(
         });
     }
 
-    if ctx.config.generate_views {
+    if current_views || nested_views_enabled {
         let views_gate = ctx.config.feature_gates().views;
         // Nested-message views: `__buffa::view::<msg>::BarView` → `BarView`.
         // The owned-view wrapper rides along: `BarOwnedView` → `BarOwnedView`.
@@ -1106,6 +1113,9 @@ fn collect_natural_reexports(
             let nested_name = nested.name.as_deref().unwrap_or("");
             let nested_rust_name = ctx.config.prefixed_type_name(nested_name);
             let nested_fqn = format!("{proto_fqn}.{nested_name}");
+            if !ctx.generate_views(&nested_fqn) {
+                continue;
+            }
             let view_ident = format_ident!("{nested_rust_name}View");
             candidates.push(ReexportCandidate {
                 name: view_ident.to_string(),
@@ -1135,6 +1145,9 @@ fn collect_natural_reexports(
         }
         // View oneof enums: `__buffa::view::oneof::<msg>::Kind` → `KindView`.
         for (_, enum_ident) in &oneof_pairs {
+            if !current_views {
+                continue;
+            }
             let view_ident = format_ident!("{}View", enum_ident);
             candidates.push(ReexportCandidate {
                 name: view_ident.to_string(),
@@ -1146,7 +1159,7 @@ fn collect_natural_reexports(
         }
         // Lazy view oneof enums: `__buffa::lazy_view::<msg>::Kind` → `KindLazyView`.
         // A nested message `Kind` keeps that name for its own lazy view.
-        if ctx.config.lazy_views {
+        if current_views && ctx.config.lazy_views {
             for (idx, fields) in crate::lazy_view::oneof_groups(msg) {
                 let Some(enum_ident) = oneof_idents.get(&idx) else {
                     continue;
