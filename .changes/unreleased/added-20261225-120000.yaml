@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+    **`ExtensionSet::extension_with_options`** (#927) reads an extension under your `DecodeOptions`. It returns an error for a value over the element-memory, recursion or unknown-field limit, which `extension` reads as `None` or as a shorter list. It applies the limits as given, so `DecodeOptions::new()` can reject a large value that `extension` returns whole. A hand-written `ExtensionCodec` that decodes messages should override the new provided method `decode_with_options`, which ignores the options by default. A repeated extension with a hand-written `SingularCodec` can still skip an element over a limit without an error.
+time: 2026-12-25T12:00:00.000000000+00:00

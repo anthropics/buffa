@@ -81,6 +81,7 @@ dependencies = [
  "bytes",
  "foldhash",
  "hashbrown 0.15.5",
+ "itoa",
  "once_cell",
  "rustversion",
  "serde",
@@ -118,6 +119,7 @@ version = "0.9.2"
 dependencies = [
  "arbitrary",
  "buffa",
+ "hashbrown 0.15.5",
  "rustversion",
  "serde",
  "serde_json",

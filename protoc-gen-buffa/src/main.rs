@@ -19,7 +19,6 @@ use std::io::{self, Read, Write};
 use buffa::Message;
 use buffa_codegen::generated::compiler::code_generator_response::File as CodeGeneratorResponseFile;
 use buffa_codegen::generated::compiler::CodeGeneratorResponse;
-use buffa_codegen::generated::descriptor::Edition;
 
 use buffa_codegen::{CodeGenConfig, CodecStrategy, EnumTypeOverride, FeatureOverride};
 
@@ -82,10 +81,10 @@ fn main() {
         Ok(()) => {}
         Err(e) => {
             // Protocol: write a response with an error string, don't just crash.
+            // It carries the edition range too, or buf rejects it unread.
             let response = CodeGeneratorResponse {
                 error: Some(format!("{}", e)),
-                supported_features: Some(feature_flags()),
-                ..Default::default()
+                ..buffa_codegen::plugin_response()
             };
             write_response(&response).unwrap_or_else(|io_err| {
                 eprintln!(
@@ -136,12 +135,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
 
     let response = CodeGeneratorResponse {
-        supported_features: Some(feature_flags()),
-        // Tell protoc which editions we support.
-        minimum_edition: Some(Edition::EDITION_PROTO2 as i32),
-        maximum_edition: Some(Edition::EDITION_2024 as i32),
         file: files,
-        ..Default::default()
+        ..buffa_codegen::plugin_response()
     };
 
     write_response(&response)?;
@@ -155,13 +150,6 @@ fn write_response(response: &CodeGeneratorResponse) -> io::Result<()> {
     io::stdout().write_all(&output)?;
     io::stdout().flush()?;
     Ok(())
-}
-
-/// Feature flags we support (bitmask).
-fn feature_flags() -> u64 {
-    const FEATURE_PROTO3_OPTIONAL: u64 = 1;
-    const FEATURE_SUPPORTS_EDITIONS: u64 = 2;
-    FEATURE_PROTO3_OPTIONAL | FEATURE_SUPPORTS_EDITIONS
 }
 
 /// Plugin configuration parsed from the parameter string.
@@ -202,6 +190,9 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
             "lazy_views" => codegen.lazy_views = parse_bool("lazy_views", value)?,
             "unknown_fields" => {
                 codegen.preserve_unknown_fields = parse_bool("unknown_fields", value)?
+            }
+            "reject_wire_type_mismatch" => {
+                codegen.reject_wire_type_mismatch = parse_bool("reject_wire_type_mismatch", value)?
             }
             // Repeatable. Enables preservation for matching messages (and the
             // messages nested in them) on top of the global `unknown_fields`
@@ -248,6 +239,13 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
                     .push(normalize_proto_path(path, "skip_debug")?);
             }
             "text" => codegen.generate_text = parse_bool("text", value)?,
+            // Also read the names that buffa 0.9 and earlier wrote for some
+            // DELIMITED fields. Without `text=true` it changes nothing and
+            // codegen warns.
+            "text_accept_delimited_type_names" => {
+                codegen.text_accept_delimited_type_names =
+                    parse_bool("text_accept_delimited_type_names", value)?
+            }
             "arbitrary" => codegen.generate_arbitrary = parse_bool("arbitrary", value)?,
             // `gate_impls=true` wraps generated impls in `#[cfg(feature = ...)]`
             // instead of emitting them unconditionally. For library crates whose
@@ -289,6 +287,14 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
             // methods. Like `register_types`, the default is on, so the
             // accepted spelling is the negation.
             "with_setters" => codegen.generate_with_setters = parse_bool("with_setters", value)?,
+            "deprecated_markers" => {
+                codegen.deprecated_markers = parse_bool("deprecated_markers", value)?
+            }
+            // `map_entries_omit_defaults=true` writes maps as prost does,
+            // leaving default entry fields out.
+            "map_entries_omit_defaults" => {
+                codegen.map_entries_omit_defaults = parse_bool("map_entries_omit_defaults", value)?
+            }
             // `reflection=true` selects the fast vtable mode (same as
             // `reflect_mode=vtable`); `reflect_mode=bridge` opts into the
             // smaller round-trip implementation.
@@ -654,6 +660,12 @@ mod tests {
     }
 
     #[test]
+    fn reject_wire_type_mismatch_true() {
+        let config = parse_config("reject_wire_type_mismatch=true").unwrap();
+        assert!(config.codegen.reject_wire_type_mismatch);
+    }
+
+    #[test]
     fn unknown_fields_true() {
         let config = parse_config("unknown_fields=true").unwrap();
         assert!(config.codegen.preserve_unknown_fields);
@@ -760,6 +772,21 @@ mod tests {
     fn idiomatic_field_names_defaults_off() {
         let config = parse_config("").unwrap();
         assert!(!config.codegen.idiomatic_field_names);
+    }
+
+    #[test]
+    fn map_entries_omit_defaults_is_off_unless_asked() {
+        assert!(!parse_config("").unwrap().codegen.map_entries_omit_defaults);
+        let config = parse_config("map_entries_omit_defaults=true").unwrap();
+        assert!(config.codegen.map_entries_omit_defaults);
+    }
+
+    #[test]
+    fn text_accept_delimited_type_names_is_off_unless_asked() {
+        let config = parse_config("text=true").unwrap();
+        assert!(!config.codegen.text_accept_delimited_type_names);
+        let config = parse_config("text=true,text_accept_delimited_type_names=true").unwrap();
+        assert!(config.codegen.text_accept_delimited_type_names);
     }
 
     #[test]
@@ -1181,6 +1208,12 @@ mod tests {
     fn with_setters_false() {
         let config = parse_config("with_setters=false").unwrap();
         assert!(!config.codegen.generate_with_setters);
+    }
+
+    #[test]
+    fn deprecated_markers_false() {
+        let config = parse_config("deprecated_markers=false").unwrap();
+        assert!(!config.codegen.deprecated_markers);
     }
 
     #[test]

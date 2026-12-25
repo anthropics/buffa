@@ -1,0 +1,5 @@
+kind: Security
+body: |-
+    **codegen: generated files stay in the output directory on Windows.**
+    Previously, a descriptor whose file name had a backslash or a drive letter could make `buffa-build` write elsewhere.
+time: 2026-12-23T01:50:00Z
