@@ -1,0 +1,4 @@
+kind: Changed
+body: |-
+    **Setting a member of a oneof on a `DynamicMessage` no longer allocates to clear the other members** (#939), when it's set, decoded or parsed from JSON.
+time: 2026-10-19T13:02:00.000000000+00:00

@@ -302,7 +302,8 @@ pub mod helpers {
     use crate::extension::codecs::*;
     use crate::extension::ExtensionCodec;
     use crate::type_registry::{
-        enter_any_expansion, is_outermost_expansion, AnyExpansionGuard, MAX_ANY_EXPANSION_DEPTH,
+        enter_any_expansion, enter_parse_expansion, is_outermost_expansion, AnyExpansionGuard,
+        ANY_EXPANSION_TOO_DEEP,
     };
     use crate::unknown_fields::{UnknownField, UnknownFieldData};
     use crate::{DecodeError, DecodeOptions};
@@ -649,9 +650,7 @@ pub mod helpers {
     /// Enter one level of expansion: `M`'s `Serialize` impl expands the
     /// extensions and `Any` values in `M` in turn.
     fn enter_expansion(n: u32) -> Result<AnyExpansionGuard, String> {
-        enter_any_expansion().ok_or_else(|| {
-            format!("field {n}: Any values and extensions nested deeper than {MAX_ANY_EXPANSION_DEPTH} levels")
-        })
+        enter_any_expansion().ok_or_else(|| format!("field {n}: {ANY_EXPANSION_TOO_DEEP}"))
     }
 
     /// JSON encode for a message-typed extension.
@@ -673,6 +672,7 @@ pub mod helpers {
     where
         M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
     {
+        let _depth_guard = enter_parse_expansion(&v).map_err(|e| format!("field {n}: {e}"))?;
         let m: M = serde_json::from_value(v).map_err(|e| alloc::format!("field {n}: {e}"))?;
         let bytes = m
             .try_encode_to_vec()
@@ -700,16 +700,11 @@ pub mod helpers {
     where
         M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
     {
+        let _depth_guard = enter_parse_expansion(&v).map_err(|e| format!("field {n}: {e}"))?;
         let m: M = serde_json::from_value(v).map_err(|e| alloc::format!("field {n}: {e}"))?;
-        let bytes = m
-            .try_encode_to_vec()
-            .map_err(|e| alloc::format!("field {n}: {e}"))?;
-        let fields = UnknownFields::decode_from_slice(&bytes)
-            .map_err(|e| alloc::format!("field {n}: {e}"))?;
-        Ok(alloc::vec![UnknownField {
-            number: n,
-            data: UnknownFieldData::Group(fields),
-        }])
+        let data =
+            GroupCodec::<M>::try_encode_one(&m).map_err(|e| alloc::format!("field {n}: {e}"))?;
+        Ok(alloc::vec![UnknownField { number: n, data }])
     }
 
     // ── Repeated: JSON array, per-element conversion respects proto type ────

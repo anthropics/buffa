@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **An array or object in place of an enum value is rejected before its contents are read** (#944). `optional`, `repeated` and map enum fields first built the whole array or object in memory, which could take over 90 times its size in the JSON text, and then returned the error. Fields inside a `google.protobuf.Any` or an extension are still built first.
+time: 2026-12-10T15:40:00+00:00

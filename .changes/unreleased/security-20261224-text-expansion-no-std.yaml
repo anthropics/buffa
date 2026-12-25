@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+    **Text format expands nested extensions and `google.protobuf.Any` payloads at most 10 levels deep without the `std` feature too** (#947). Release 0.9.2 expanded up to 100 nested `Any` payloads and any number of nested extensions, which a message decoded from untrusted input could use to overflow the stack. Past the limit, text format writes an `Any` unexpanded and an extension as a bytes literal, as it does with `std`. JSON serialization without `std` has a limit of 100, because all threads share that count.
+time: 2026-12-24T22:20:00+00:00

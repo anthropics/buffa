@@ -1,0 +1,3 @@
+kind: Changed
+body: '**The textproto tokenizer skips comments and long runs of whitespace faster** (#938). Other text parses at the same speed.'
+time: 2026-12-25T15:00:00+00:00

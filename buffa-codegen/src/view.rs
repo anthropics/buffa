@@ -1104,6 +1104,11 @@ pub(crate) fn generate_oneof_view_enum(
     if fields.is_empty() {
         return Ok(TokenStream::new());
     }
+    let oneof_name = msg
+        .oneof_decl
+        .get(idx)
+        .and_then(|oneof| oneof.name.as_deref())
+        .ok_or(CodeGenError::MissingField("oneof.name"))?;
 
     // View-oneof enums share the owned oneof's identifier (no `View` suffix)
     // — the `__buffa::view::oneof::` tree position disambiguates. They live
@@ -1146,7 +1151,10 @@ pub(crate) fn generate_oneof_view_enum(
                 }
                 _ => scalar_ty(ty),
             };
-            Ok(quote! { #variant(#vty) })
+            let deprecated_attr =
+                crate::message::oneof_member_is_deprecated(ctx, f, scope.proto_fqn, oneof_name)
+                    .then(|| quote! { #[deprecated] });
+            Ok(quote! { #deprecated_attr #variant(#vty) })
         })
         .collect::<Result<Vec<_>, CodeGenError>>()?;
 

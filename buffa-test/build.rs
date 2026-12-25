@@ -1038,9 +1038,9 @@ fn main() {
     // text, JSON, lazy views and vtable reflection are on so every guarded
     // surface is compiled. The proof is that this crate compiles clean under
     // `-D warnings`. `generate_arbitrary` adds the `Arbitrary` impls, which
-    // only a build with the `arbitrary` feature compiles. One field takes its
-    // `#[deprecated]` from `field_attribute`, which marks and guards the same
-    // items as the option. `HandMarkedGroup.body` takes one from
+    // only a build with the `arbitrary` feature compiles. One field and one
+    // oneof variant take their `#[deprecated]` from `field_attribute`, which
+    // marks and guards the same items as the option. `HandMarkedGroup.body` takes one from
     // `oneof_struct_field_attribute`, which guards the impls that visit the
     // oneof's struct field.
     let mut deprecated = buffa_build::Config::new()
@@ -1048,6 +1048,10 @@ fn main() {
         .includes(&["protos/"])
         .field_attribute(
             ".deprecated.LegacyProfile.hand_marked",
+            "#[deprecated(note = \"marked in build.rs\")]",
+        )
+        .field_attribute(
+            ".deprecated.LegacyContact.method.pager",
             "#[deprecated(note = \"marked in build.rs\")]",
         )
         .oneof_struct_field_attribute(
@@ -1061,14 +1065,34 @@ fn main() {
         .generate_reflection(true)
         .generate_arbitrary(true);
     // `Audit` takes the table codec, where the field offsets are taken inside
-    // a `static` rather than an impl.
+    // a `static` rather than an impl. `TableContact` takes it for its oneof.
     if table_codec {
-        deprecated =
-            deprecated.codec_strategy_in(buffa_build::CodecStrategy::Table, &[".deprecated.Audit"]);
+        deprecated = deprecated.codec_strategy_in(
+            buffa_build::CodecStrategy::Table,
+            &[".deprecated.Audit", ".deprecated.TableContact"],
+        );
     }
     deprecated
         .compile()
         .expect("buffa_build failed for deprecated.proto");
+
+    // The same file with the option's markers off. One oneof variant is still
+    // `#[deprecated]` through `field_attribute`, and needs its guards.
+    let unmarked_out =
+        std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("deprecated_unmarked");
+    std::fs::create_dir_all(&unmarked_out).expect("create deprecated_unmarked dir");
+    buffa_build::Config::new()
+        .files(&["protos/deprecated.proto"])
+        .includes(&["protos/"])
+        .deprecated_markers(false)
+        .field_attribute(
+            ".deprecated.LegacyContact.method.pager",
+            "#[deprecated(note = \"marked in build.rs\")]",
+        )
+        .lazy_views(true)
+        .out_dir(unmarked_out)
+        .compile()
+        .expect("buffa_build failed for deprecated.proto with deprecated_markers=false");
 
     // The proto2 half. A `[default = …]` names a deprecated enum variant or
     // an alias of one, so the `Default` impl, `Message::clear` and the
@@ -1337,7 +1361,17 @@ fn main() {
             ".buffa.test.strictjson.StrictPlain",
             ".buffa.test.strictjson.StrictOneof",
             ".buffa.test.strictjson.StrictExt",
+            ".buffa.test.strictjson.StrictEmpty",
+            ".buffa.test.strictjson.StrictDerived",
         ])
+        .field_attribute(
+            ".buffa.test.strictjson.StrictDerived.value",
+            "#[serde(alias = \"val\")]",
+        )
+        .field_attribute(
+            ".buffa.test.strictjson.LenientDerived.value",
+            "#[serde(alias = \"val\")]",
+        )
         .compile()
         .expect("buffa_build failed for strict_json.proto");
 
