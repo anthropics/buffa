@@ -273,7 +273,7 @@ pub(crate) const RECURSION_LIMIT_EXCEEDED: &str = "recursion limit exceeded";
 /// Returns `true` for both generated-message JSON decoding and reflective
 /// `DynamicMessage::from_json` element-memory budget errors, and `false` for
 /// `DecodeOptions::decode_json_from_*`'s `max_message_size` rejection
-/// (`"message exceeds maximum size"`).
+/// (`"message length exceeds the size limit"`).
 #[must_use]
 pub fn is_element_memory_limit_error(err: &serde_json::Error) -> bool {
     is_element_memory_limit_message(&alloc::string::ToString::to_string(err))
@@ -466,6 +466,10 @@ mod std_impl {
                 }
             }
         })
+    }
+
+    pub(crate) fn budget_scope_id() -> u64 {
+        STATE.with(|cell| cell.get().scope_id)
     }
 
     pub(crate) fn budget_snapshot() -> Option<usize> {
@@ -774,6 +778,18 @@ pub(crate) fn charge_element_memory<E: serde::de::Error>(
     #[cfg(not(feature = "std"))]
     {
         global::charge_element_memory(local_used, bytes)
+    }
+}
+
+/// Identify the parse that owns a reservation, even across nested scopes.
+pub(crate) fn budget_scope_id() -> u64 {
+    #[cfg(feature = "std")]
+    {
+        std_impl::budget_scope_id()
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        0
     }
 }
 

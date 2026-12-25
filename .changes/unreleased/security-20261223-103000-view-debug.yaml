@@ -1,4 +1,0 @@
-kind: Security
-body: |-
-    **The debug output of views no longer contains the bytes of unknown fields** (#903). They can hold fields that a newer schema marks `debug_redact`. Owned messages already left them out. The debug output of `LazyRepeatedIter` no longer contains its elements' bytes either.
-time: 2026-12-23T10:30:00Z

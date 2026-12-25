@@ -1,3 +1,0 @@
-kind: Fixed
-body: '**`buffa_build::Config::compile` no longer fails on Windows when the list of `.proto` files is long**: every file was passed to protoc as an argument, and Windows limits a command line to 32,767 characters, so a few hundred files with long paths failed with "The filename or extension is too long. (os error 206)". Arguments that would not fit are now passed in a temporary file (`protoc @file`). Shorter argument lists are passed as before.'
-time: 2026-12-20T17:21:56.000000+05:30

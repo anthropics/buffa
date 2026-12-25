@@ -1,4 +1,0 @@
-kind: Breaking changes
-body: |-
-    **A known field that arrives with an unexpected wire type is kept as an unknown field** (#914, closes #717). It failed the decode with `DecodeError::WireTypeMismatch`, where other protobuf implementations keep it. The field itself keeps its default or an earlier value, so a status code, for example, can now read as 0 where the decode used to fail. Code that does not use the table codec must be regenerated to get the change. A map entry whose key or value has the wrong wire type is still an error. `DynamicMessage` no longer reads a message field from a group, or a group field from a length-delimited record: both are unknown fields.
-time: 2026-12-06T19:36:00-08:00

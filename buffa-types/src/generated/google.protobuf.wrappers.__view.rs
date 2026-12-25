@@ -290,7 +290,13 @@ const _: () = {
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        super::super::__buffa::reflect::descriptor_pool(),
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
         }
     }
     impl<'a> ::buffa_descriptor::reflect::ReflectElement for DoubleValueView<'a> {
@@ -608,7 +614,13 @@ const _: () = {
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        super::super::__buffa::reflect::descriptor_pool(),
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
         }
     }
     impl<'a> ::buffa_descriptor::reflect::ReflectElement for FloatValueView<'a> {
@@ -926,7 +938,13 @@ const _: () = {
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        super::super::__buffa::reflect::descriptor_pool(),
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
         }
     }
     impl<'a> ::buffa_descriptor::reflect::ReflectElement for Int64ValueView<'a> {
@@ -1244,7 +1262,13 @@ const _: () = {
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        super::super::__buffa::reflect::descriptor_pool(),
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
         }
     }
     impl<'a> ::buffa_descriptor::reflect::ReflectElement for UInt64ValueView<'a> {
@@ -1562,7 +1586,13 @@ const _: () = {
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        super::super::__buffa::reflect::descriptor_pool(),
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
         }
     }
     impl<'a> ::buffa_descriptor::reflect::ReflectElement for Int32ValueView<'a> {
@@ -1880,7 +1910,13 @@ const _: () = {
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        super::super::__buffa::reflect::descriptor_pool(),
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
         }
     }
     impl<'a> ::buffa_descriptor::reflect::ReflectElement for UInt32ValueView<'a> {
@@ -2198,7 +2234,13 @@ const _: () = {
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        super::super::__buffa::reflect::descriptor_pool(),
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
         }
     }
     impl<'a> ::buffa_descriptor::reflect::ReflectElement for BoolValueView<'a> {
@@ -2516,7 +2558,13 @@ const _: () = {
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        super::super::__buffa::reflect::descriptor_pool(),
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
         }
     }
     impl<'a> ::buffa_descriptor::reflect::ReflectElement for StringValueView<'a> {
@@ -2834,7 +2882,13 @@ const _: () = {
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        super::super::__buffa::reflect::descriptor_pool(),
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
         }
     }
     impl<'a> ::buffa_descriptor::reflect::ReflectElement for BytesValueView<'a> {

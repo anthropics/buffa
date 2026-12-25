@@ -329,13 +329,17 @@ pub mod __private {
     /// Opaque RAII recursion guard returned by [`enter_json_recursion`].
     #[cfg(feature = "json")]
     #[must_use]
-    pub struct JsonRecursionGuard(#[allow(dead_code)] crate::json::RecursionGuard);
+    pub struct JsonRecursionGuard(
+        #[allow(dead_code)] crate::json::RecursionGuard,
+        core::marker::PhantomData<*mut ()>,
+    );
 
     /// Enter one level of JSON/YAML message or container recursion.
     #[cfg(feature = "json")]
     #[inline]
     pub fn enter_json_recursion<E: serde::de::Error>() -> Result<JsonRecursionGuard, E> {
-        crate::json::enter_recursion().map(JsonRecursionGuard)
+        crate::json::enter_recursion()
+            .map(|guard| JsonRecursionGuard(guard, core::marker::PhantomData))
     }
 
     /// `DeserializeSeed` for an unboxed nested message (e.g. a non-boxed oneof
@@ -448,7 +452,11 @@ pub mod __private {
     /// RAII guard that refunds temporary buffered element-memory charges taken
     /// between `before_snapshot` and the point `from_snapshot` is constructed.
     #[cfg(feature = "json")]
-    pub struct JsonBudgetRefundGuard(usize);
+    pub struct JsonBudgetRefundGuard {
+        scope_id: u64,
+        thread: core::marker::PhantomData<*mut ()>,
+        delta: usize,
+    }
 
     #[cfg(feature = "json")]
     impl JsonBudgetRefundGuard {
@@ -459,14 +467,20 @@ pub mod __private {
             let cost = before
                 .zip(crate::json::budget_snapshot())
                 .map_or(0, |(b, a)| b.saturating_sub(a));
-            Self(cost)
+            Self {
+                delta: cost,
+                scope_id: crate::json::budget_scope_id(),
+                thread: core::marker::PhantomData,
+            }
         }
     }
 
     #[cfg(feature = "json")]
     impl Drop for JsonBudgetRefundGuard {
         fn drop(&mut self) {
-            crate::json::refund_element_memory(self.0);
+            if crate::json::budget_scope_id() == self.scope_id {
+                crate::json::refund_element_memory(self.delta);
+            }
         }
     }
 
@@ -477,11 +491,22 @@ pub mod __private {
     #[inline]
     #[must_use]
     pub fn unknown_field_footprint(field: &crate::UnknownField) -> usize {
-        let heap = match &field.data {
-            crate::UnknownFieldData::LengthDelimited(bytes) => bytes.len(),
-            _ => 0,
-        };
-        core::mem::size_of::<crate::UnknownField>().saturating_add(heap)
+        fn cost(field: &crate::UnknownField, remaining: u32) -> Option<usize> {
+            let slot = core::mem::size_of::<crate::UnknownField>();
+            match &field.data {
+                crate::UnknownFieldData::LengthDelimited(bytes) => slot.checked_add(bytes.len()),
+                crate::UnknownFieldData::Group(children) => {
+                    let next = remaining.checked_sub(1)?;
+                    children
+                        .iter()
+                        .try_fold(slot, |sum, child| sum.checked_add(cost(child, next)?))
+                }
+                _ => Some(slot),
+            }
+        }
+        // A custom extension can supply records that bypassed wire decoding.
+        // Never traverse an unbounded tree, even for a size estimate.
+        cost(field, crate::RECURSION_LIMIT).unwrap_or(usize::MAX)
     }
 
     /// Accumulator for decoded JSON extension records that charges each

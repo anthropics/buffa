@@ -135,6 +135,9 @@ pub struct DecodeContext<'a> {
     depth: u32,
     unknown_fields_remaining: &'a core::cell::Cell<usize>,
     element_memory_remaining: Option<&'a core::cell::Cell<usize>>,
+    /// The budget for singular messages stored behind a pointer, if they do not
+    /// share the element-memory budget.
+    boxed_message_memory_remaining: Option<&'a core::cell::Cell<usize>>,
 }
 
 impl<'a> DecodeContext<'a> {
@@ -146,6 +149,7 @@ impl<'a> DecodeContext<'a> {
             depth,
             unknown_fields_remaining: unknown_field_limit,
             element_memory_remaining: None,
+            boxed_message_memory_remaining: None,
         }
     }
 
@@ -167,6 +171,16 @@ impl<'a> DecodeContext<'a> {
         element_memory_limit: &'a core::cell::Cell<usize>,
     ) -> Self {
         self.element_memory_remaining = Some(element_memory_limit);
+        self
+    }
+
+    /// Charge singular messages that are stored behind a pointer to the budget in
+    /// `limit` instead of the element-memory budget. For converting a message
+    /// that the caller already holds decoded in another form.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_boxed_message_memory(mut self, limit: &'a core::cell::Cell<usize>) -> Self {
+        self.boxed_message_memory_remaining = Some(limit);
         self
     }
 
@@ -239,8 +253,7 @@ impl<'a> DecodeContext<'a> {
     /// Charge `bytes` against the shared element-memory budget.
     ///
     /// Call **before** materializing an element of a repeated
-    /// length-delimited field, or a singular message stored behind a pointer,
-    /// passing its `size_of`. Those are the
+    /// length-delimited field, passing that element's `size_of`. Those are the
     /// fields where the wire is far cheaper than what it decodes into: an empty
     /// message element is two bytes and costs `size_of::<T>()`, so a payload
     /// well inside [`DecodeOptions::with_max_message_size`] can still expand by
@@ -250,6 +263,10 @@ impl<'a> DecodeContext<'a> {
     /// columnar payloads. The reflective `DynamicMessage` decoder does charge
     /// them: its store is a `Vec<Value>`, so a 1-byte varint becomes a whole
     /// `Value` slot and the ratio is an order of magnitude worse.
+    ///
+    /// For a singular message that a hand-written [`Message`] stores behind a
+    /// pointer, such as a `Box`, call
+    /// [`register_boxed_message`](Self::register_boxed_message) instead.
     ///
     /// A view decoder passes the `size_of` of the owned element if that is larger,
     /// because converting the view does not charge.
@@ -262,16 +279,48 @@ impl<'a> DecodeContext<'a> {
     /// Returns [`DecodeError::ElementMemoryLimitExceeded`] (leaving the budget
     /// unchanged) when `bytes` exceeds what remains.
     pub fn register_element_memory(&self, bytes: usize) -> Result<(), DecodeError> {
-        let Some(cell) = self.element_memory_remaining else {
-            return Ok(());
-        };
-        let remaining = cell.get();
-        if bytes > remaining {
-            return Err(DecodeError::ElementMemoryLimitExceeded);
-        }
-        cell.set(remaining - bytes);
-        Ok(())
+        charge_memory(self.element_memory_remaining, bytes)
     }
+
+    /// Charge `bytes` for a singular message that its parent stores behind a
+    /// pointer.
+    ///
+    /// Call **before** allocating the message, passing its `size_of`. Do not
+    /// call it if the field is already set, because decoding then merges into
+    /// the existing message. A message that the parent stores inline is part of
+    /// the parent's size and is not charged.
+    ///
+    /// The charge is to the budget of
+    /// [`register_element_memory`](Self::register_element_memory), except in
+    /// `buffa_descriptor`'s `DynamicMessage::to_message`, which has a larger
+    /// budget for these messages.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecodeError::ElementMemoryLimitExceeded`] (leaving the budget
+    /// unchanged) when `bytes` exceeds what remains.
+    pub fn register_boxed_message(&self, bytes: usize) -> Result<(), DecodeError> {
+        let budget = self
+            .boxed_message_memory_remaining
+            .or(self.element_memory_remaining);
+        charge_memory(budget, bytes)
+    }
+}
+
+/// Take `bytes` from a memory budget, if there is one.
+fn charge_memory(
+    budget: Option<&core::cell::Cell<usize>>,
+    bytes: usize,
+) -> Result<(), DecodeError> {
+    let Some(cell) = budget else {
+        return Ok(());
+    };
+    let remaining = cell.get();
+    if bytes > remaining {
+        return Err(DecodeError::ElementMemoryLimitExceeded);
+    }
+    cell.set(remaining - bytes);
+    Ok(())
 }
 
 /// Maximum encoded size of a protobuf message: 2 GiB − 1 (`0x7FFF_FFFF`).
@@ -1193,12 +1242,11 @@ pub trait MessageName {
 /// Note that `serde_json` also enforces its own structural recursion limit
 /// (128 by default).
 ///
-/// Callers invoking `serde_json::from_str` or another `Deserializer` (such as
-/// `buffa-yaml`) directly still receive per-container
-/// [`DEFAULT_ELEMENT_MEMORY_LIMIT`] protection and [`RECURSION_LIMIT`] nesting
-/// bounds; wrap the call in `crate::json::with_json_parse_options` (or
-/// configure `set_global_json_parse_options` on `no_std`) to customize them or
-/// share one cumulative element-memory budget across the entire message tree.
+/// Bare Serde calls use per-container memory limits outside a scope.
+/// On `std`, `crate::json::with_json_parse_options` shares one cumulative
+/// budget. The YAML adapter installs a scope but requires a separate input
+/// length bound. On `no_std`, global options configure per-container limits
+/// and concurrent parses share the recursion counter.
 ///
 /// For `buffa_descriptor`'s reflective JSON parser (`DynamicMessage::from_json`),
 /// configure the element-memory limit via
@@ -1434,6 +1482,53 @@ impl DecodeOptions {
     #[cfg(feature = "std")]
     pub fn is_reader_size_unbounded(&self) -> bool {
         self.unbounded_reader_size
+    }
+
+    /// Default options for decoding `len` bytes that a message stores encoded,
+    /// such as the value of an `Any` or the records of an extension, where the
+    /// caller cannot pass options.
+    ///
+    /// The element-memory limit is 32 bytes for each encoded byte, so a long
+    /// list of small messages fits. It is at least the default, and at most 256
+    /// MiB because the bytes can come from a peer.
+    ///
+    /// `outermost` says that the bytes are not inside another `Any` or extension
+    /// that is being written. The messages of all levels are live at once and
+    /// hold the same bytes again, so an inner one gets the default limit.
+    pub(crate) fn for_stored_bytes(len: usize, outermost: bool) -> Self {
+        const MAX: usize = 8 * DEFAULT_ELEMENT_MEMORY_LIMIT;
+        let limit = if outermost {
+            len.saturating_mul(32)
+                .clamp(DEFAULT_ELEMENT_MEMORY_LIMIT, MAX)
+        } else {
+            DEFAULT_ELEMENT_MEMORY_LIMIT
+        };
+        Self::new().with_element_memory_limit(limit)
+    }
+
+    /// The text of `error`, with the value of the limit that it reports.
+    #[cfg(feature = "json")]
+    pub(crate) fn describe_error(&self, error: &DecodeError) -> alloc::string::String {
+        use alloc::format;
+        match error {
+            DecodeError::ElementMemoryLimitExceeded => {
+                format!("{error} (the limit is {} bytes)", self.element_memory_limit)
+            }
+            DecodeError::UnknownFieldLimitExceeded => {
+                format!("{error} (the limit is {})", self.unknown_field_limit)
+            }
+            DecodeError::RecursionLimitExceeded => {
+                format!("{error} (the limit is {})", self.recursion_limit)
+            }
+            _ => format!("{error}"),
+        }
+    }
+
+    /// Run `f` with a context that has these limits.
+    pub(crate) fn with_context<R>(&self, f: impl FnOnce(DecodeContext<'_>) -> R) -> R {
+        let limit = core::cell::Cell::new(self.unknown_field_limit);
+        let elem_budget = core::cell::Cell::new(self.element_memory_limit);
+        f(DecodeContext::new(self.recursion_limit, &limit).with_element_memory(&elem_budget))
     }
 
     /// Decode a message from a buffer.
@@ -1956,6 +2051,20 @@ mod tests {
         // A lone 0xFF byte is not a valid varint tag.
         let result = FlatMsg::decode_from_slice(&[0xFF]);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn stored_bytes_limit_scales_between_the_default_and_a_ceiling() {
+        const MIB: usize = 1024 * 1024;
+        let limit = |len, outermost| {
+            DecodeOptions::for_stored_bytes(len, outermost).element_memory_limit() / MIB
+        };
+        for (len, expected) in [(0, 32), (MIB, 32), (4 * MIB, 128), (8 * MIB, 256)] {
+            assert_eq!(limit(len, true), expected);
+        }
+        assert_eq!(limit(9 * MIB, true), 256);
+        assert_eq!(limit(usize::MAX, true), 256);
+        assert_eq!(limit(usize::MAX, false), 32);
     }
 
     #[test]

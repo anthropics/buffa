@@ -9,6 +9,7 @@
 syntax = "proto2";
 package buffa.test.extjson;
 
+import "google/protobuf/any.proto";
 import "google/protobuf/struct.proto";
 
 message Ann {
@@ -46,9 +47,13 @@ extend Carrier {
 message Tree {
   extensions 100 to 200;
   optional int32 v = 1;
+  optional google.protobuf.Any any = 2;
 }
 
 extend Tree {
   repeated Tree kids = 100;
   optional Tree kid = 101;
+  optional group Branch = 102 {
+    optional Tree tree = 1;
+  }
 }

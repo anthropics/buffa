@@ -684,42 +684,64 @@ impl<'de, T: Default + serde::Deserialize<'de>, P: ProtoBox<T>> serde::Deseriali
     for MessageField<T, P>
 {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct MessageFieldVisitor<T, P>(core::marker::PhantomData<(T, P)>);
-
-        impl<'de, T: Default + serde::Deserialize<'de>, P: ProtoBox<T>> serde::de::Visitor<'de>
-            for MessageFieldVisitor<T, P>
+        use crate::json_helpers::BoxedMessage;
+        // Serde flatten recognizes optional fields through Option. Charge
+        // only present children, using the configured pointer's footprint.
+        struct Present<T, P>(BoxedMessage<T>, core::marker::PhantomData<P>);
+        impl<'de, T: Default + serde::Deserialize<'de>, P: ProtoBox<T>> serde::Deserialize<'de>
+            for Present<T, P>
         {
-            type Value = MessageField<T, P>;
-
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a message or null")
-            }
-
-            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
-                Ok(MessageField::none())
-            }
-
-            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
-                Ok(MessageField::none())
-            }
-
-            fn visit_some<D: serde::Deserializer<'de>>(
-                self,
-                deserializer: D,
-            ) -> Result<Self::Value, D::Error> {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
                 let _depth = crate::json::enter_recursion()?;
-                if <P as ProtoBox<T>>::HEAP_FOOTPRINT > 0 {
-                    let mut local = 0usize;
-                    crate::json::charge_element_memory(
-                        &mut local,
-                        <P as ProtoBox<T>>::HEAP_FOOTPRINT,
-                    )?;
+                let mut local = 0;
+                crate::json::charge_element_memory(&mut local, P::HEAP_FOOTPRINT)?;
+                Ok(Self(
+                    BoxedMessage::deserialize(d)?,
+                    core::marker::PhantomData,
+                ))
+            }
+        }
+        #[inline(never)]
+        fn unbox<T: Default, P: ProtoBox<T>>(value: Option<Present<T, P>>) -> MessageField<T, P> {
+            value
+                .map(|Present(BoxedMessage(message), _)| *message)
+                .into()
+        }
+        Option::<Present<T, P>>::deserialize(d).map(unbox)
+    }
+
+    fn deserialize_in_place<D: serde::Deserializer<'de>>(
+        d: D,
+        place: &mut Self,
+    ) -> Result<(), D::Error> {
+        use serde::de::DeserializeSeed;
+
+        struct Set<'a, T: Default, P>(&'a mut MessageField<T, P>);
+        impl<'de, T, P> DeserializeSeed<'de> for Set<'_, T, P>
+        where
+            T: Default + serde::Deserialize<'de>,
+            P: ProtoBox<T>,
+        {
+            type Value = ();
+            fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+                // Not inlined, so that the message is not on the stack while
+                // it is read.
+                #[inline(never)]
+                fn set_default<T: Default, P: ProtoBox<T>>(
+                    field: &mut MessageField<T, P>,
+                ) -> &mut T {
+                    field.get_or_insert_default()
                 }
-                T::deserialize(deserializer).map(MessageField::some)
+                let _depth = crate::json::enter_recursion()?;
+                let mut local = 0;
+                crate::json::charge_element_memory(&mut local, P::HEAP_FOOTPRINT)?;
+                T::deserialize_in_place(d, set_default(self.0))
             }
         }
 
-        d.deserialize_option(MessageFieldVisitor::<T, P>(core::marker::PhantomData))
+        *place = Self::none();
+        crate::json_helpers::NullableDeserializeSeed(Set(place)).deserialize(d)?;
+        Ok(())
     }
 }
 

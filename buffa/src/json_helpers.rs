@@ -33,9 +33,11 @@
 
 pub mod buffered;
 #[doc(hidden)]
+pub mod number;
+#[doc(hidden)]
 pub mod wkt;
 
-use buffered::BufferedValue;
+use buffered::BufferedEnum;
 
 // ── Lenient base64 engines ──────────────────────────────────────────────────
 //
@@ -427,7 +429,7 @@ pub mod proto_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(Vis::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, Vis::<C>(core::marker::PhantomData))
     }
 }
 
@@ -501,7 +503,7 @@ pub mod proto_str_key_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(Vis::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, Vis::<C>(core::marker::PhantomData))
     }
 }
 
@@ -654,7 +656,7 @@ pub mod proto_enum {
                 }
             }
         }
-        d.deserialize_any(V(core::marker::PhantomData))
+        super::number::deserialize_any(d, V(core::marker::PhantomData))
     }
 }
 
@@ -855,7 +857,7 @@ pub mod repeated_enum {
                 let mut out = Vec::with_capacity(
                     super::clamp_size_hint_for::<crate::EnumValue<E>>(seq.size_hint(), 0),
                 );
-                while let Some(super::BufferedValue(raw)) = seq.next_element()? {
+                while let Some(super::BufferedEnum(raw)) = seq.next_element()? {
                     match super::try_deserialize_enum::<crate::EnumValue<E>>(raw) {
                         Ok(Some(v)) => {
                             crate::json::charge_element_memory(&mut local_used, elem_size)?;
@@ -868,8 +870,7 @@ pub mod repeated_enum {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<E>(core::marker::PhantomData))
-            .map(C::from)
+        super::number::deserialize_any(d, V::<E>(core::marker::PhantomData)).map(C::from)
     }
 }
 
@@ -936,7 +937,7 @@ pub mod map_enum {
                 let entry_size = core::mem::size_of::<(C::Key, C::Value)>().max(1);
                 let mut out = C::default();
                 while let Some(key) = map.next_key::<C::Key>()? {
-                    let super::BufferedValue(raw) = map.next_value()?;
+                    let super::BufferedEnum(raw) = map.next_value()?;
                     match super::try_deserialize_enum::<C::Value>(raw) {
                         Ok(Some(v)) => {
                             crate::json::charge_element_memory(&mut local_used, entry_size)?;
@@ -949,7 +950,7 @@ pub mod map_enum {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, V::<C>(core::marker::PhantomData))
     }
 }
 
@@ -997,7 +998,7 @@ pub mod opt_null_value {
     pub fn deserialize<'de, E: crate::Enumeration, D: Deserializer<'de>>(
         d: D,
     ) -> Result<Option<crate::EnumValue<E>>, D::Error> {
-        let super::BufferedValue(raw) = serde::Deserialize::deserialize(d)?;
+        let super::BufferedEnum(raw) = serde::Deserialize::deserialize(d)?;
         super::try_deserialize_enum::<crate::EnumValue<E>>(raw).map_err(serde::de::Error::custom)
     }
 }
@@ -1128,7 +1129,7 @@ where
             let mut out = C::default();
             while let Some(k) = map.next_key::<K>()? {
                 let k = (self.0)(k).map_err(serde::de::Error::custom)?;
-                let BufferedValue(raw) = map.next_value()?;
+                let BufferedEnum(raw) = map.next_value()?;
                 if let Some(v) =
                     try_deserialize_enum::<C::Value>(raw).map_err(serde::de::Error::custom)?
                 {
@@ -1491,7 +1492,7 @@ macro_rules! int_serde_module {
                         convert(v, &self)
                     }
                 }
-                d.deserialize_any(Vis)
+                number::deserialize_any(d, Vis)
             }
         }
     };
@@ -1698,7 +1699,7 @@ pub mod float {
                 Ok(v as f32)
             }
         }
-        d.deserialize_any(V)
+        super::number::deserialize_any(d, V)
     }
 }
 
@@ -1774,7 +1775,7 @@ pub mod double {
                 Ok(v as f64)
             }
         }
-        d.deserialize_any(V)
+        super::number::deserialize_any(d, V)
     }
 }
 
@@ -1953,7 +1954,7 @@ pub mod bytes_key_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(Vis::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, Vis::<C>(core::marker::PhantomData))
     }
 }
 
@@ -2016,7 +2017,7 @@ pub mod bytes_key_bytes_val_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, V::<C>(core::marker::PhantomData))
     }
 }
 
@@ -2031,6 +2032,7 @@ pub mod bytes_key_bytes_val_map {
 ///
 /// Use with `#[serde(with = "::buffa::json_helpers::string_key_map")]`.
 pub mod string_key_map {
+    use super::BoxedMessage;
     use crate::map_codec::MapStorage;
     use alloc::string::ToString;
     use core::fmt::Display;
@@ -2060,13 +2062,38 @@ pub mod string_key_map {
         C::Value: serde::Deserialize<'de>,
         D: Deserializer<'de>,
     {
-        struct MapVisitor<C>(core::marker::PhantomData<C>);
-        impl<'de, C> serde::de::Visitor<'de> for MapVisitor<C>
+        deserialize_via::<C, C::Value, D>(d, |value| value)
+    }
+
+    /// Like [`deserialize`], but reads each message outside the stack.
+    #[doc(hidden)]
+    pub fn deserialize_messages<'de, C, D>(d: D) -> Result<C, D::Error>
+    where
+        C: MapStorage + Default,
+        C::Key: FromStr,
+        <C::Key as FromStr>::Err: Display,
+        C::Value: Default + serde::Deserialize<'de>,
+        D: Deserializer<'de>,
+    {
+        deserialize_via::<C, BoxedMessage<C::Value>, D>(d, |message| *message.0)
+    }
+
+    /// Read each value as a `V`, then convert it with `into_value`.
+    fn deserialize_via<'de, C, V, D>(d: D, into_value: fn(V) -> C::Value) -> Result<C, D::Error>
+    where
+        C: MapStorage + Default,
+        C::Key: FromStr,
+        <C::Key as FromStr>::Err: Display,
+        V: serde::Deserialize<'de>,
+        D: Deserializer<'de>,
+    {
+        struct MapVisitor<C: MapStorage, V>(fn(V) -> C::Value);
+        impl<'de, C, V> serde::de::Visitor<'de> for MapVisitor<C, V>
         where
             C: MapStorage + Default,
             C::Key: FromStr,
             <C::Key as FromStr>::Err: Display,
-            C::Value: serde::Deserialize<'de>,
+            V: serde::Deserialize<'de>,
         {
             type Value = C;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -2091,14 +2118,23 @@ pub mod string_key_map {
                             e
                         ))
                     })?;
-                    let value = map.next_value()?;
+                    #[inline(never)]
+                    fn insert<C: MapStorage, V>(
+                        map: &mut C,
+                        key: C::Key,
+                        value: V,
+                        into_value: fn(V) -> C::Value,
+                    ) {
+                        map.storage_insert(key, into_value(value));
+                    }
+                    let value = map.next_value::<V>()?;
                     crate::json::charge_element_memory(&mut local_used, entry_size)?;
-                    out.storage_insert(key, value);
+                    insert(&mut out, key, value, self.0);
                 }
                 Ok(out)
             }
         }
-        d.deserialize_any(MapVisitor::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, MapVisitor::<C, V>(into_value))
     }
 }
 
@@ -2227,9 +2263,9 @@ pub mod opt_enum {
         d: D,
     ) -> Result<Option<crate::EnumValue<E>>, D::Error> {
         // First, deserialize the raw value. null → None immediately.
-        let raw: Option<super::BufferedValue> = serde::Deserialize::deserialize(d)?;
+        let raw: Option<super::BufferedEnum> = serde::Deserialize::deserialize(d)?;
         let raw = match raw {
-            Some(super::BufferedValue(v)) => v,
+            Some(super::BufferedEnum(v)) => v,
             None => return Ok(None),
         };
 
@@ -2306,6 +2342,208 @@ impl<'de, T: serde::Deserialize<'de>> serde::de::DeserializeSeed<'de>
     fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<T, D::Error> {
         T::deserialize(d)
     }
+}
+
+// ── reading nested messages in place ─────────────────────────────────────────
+//
+// A nested message is read straight into the memory it ends up in. The
+// functions that name its type by value are never inlined, so the stack frames
+// that stay open while it is read have no room for it.
+//
+// Only generated code calls the public items here, so they are hidden from the
+// documentation.
+
+/// The key of a JSON object member, borrowed from the input where it can be.
+#[doc(hidden)]
+pub struct FieldName<'de>(alloc::borrow::Cow<'de, str>);
+
+impl FieldName<'_> {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for FieldName<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = FieldName<'de>;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a field name")
+            }
+            fn visit_borrowed_str<E>(self, v: &'de str) -> Result<Self::Value, E> {
+                Ok(FieldName(v.into()))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                self.visit_string(v.into())
+            }
+            fn visit_string<E>(self, v: alloc::string::String) -> Result<Self::Value, E> {
+                Ok(FieldName(v.into()))
+            }
+        }
+        d.deserialize_str(V)
+    }
+}
+
+/// Fail if the field `name` was `seen` before, and mark it as seen.
+#[doc(hidden)]
+pub fn check_duplicate<E: serde::de::Error>(seen: &mut bool, name: &'static str) -> Result<(), E> {
+    if core::mem::replace(seen, true) {
+        return Err(E::duplicate_field(name));
+    }
+    Ok(())
+}
+
+/// Read the next value of `$map` into `$place` with the function `$deserialize`.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __next_value_into {
+    ($map:ident, $place:expr, $ty:ty, $deserialize:path) => {{
+        struct __BuffaSeed<'a>(&'a mut $ty);
+        impl<'de> ::serde::de::DeserializeSeed<'de> for __BuffaSeed<'_> {
+            type Value = ();
+            fn deserialize<__D: ::serde::Deserializer<'de>>(
+                self,
+                d: __D,
+            ) -> ::core::result::Result<(), __D::Error> {
+                *self.0 = $deserialize(d)?;
+                Ok(())
+            }
+        }
+        $map.next_value_seed(__BuffaSeed(&mut $place))?
+    }};
+}
+
+/// `DeserializeSeed` that reads the value into an existing one.
+struct InPlaceSeed<'a, T>(&'a mut T);
+
+impl<'de, T: serde::Deserialize<'de>> serde::de::DeserializeSeed<'de> for InPlaceSeed<'_, T> {
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+        T::deserialize_in_place(d, self.0)
+    }
+}
+
+/// Read the next value of `map` into `place`.
+#[doc(hidden)]
+#[inline(never)]
+pub fn next_value_into<'de, A, T>(map: &mut A, place: &mut T) -> Result<(), A::Error>
+where
+    A: serde::de::MapAccess<'de>,
+    T: serde::Deserialize<'de>,
+{
+    map.next_value_seed(InPlaceSeed(place))
+}
+
+/// `DeserializeSeed` for a message behind the pointer `P`.
+#[doc(hidden)]
+pub struct BoxedMessageSeed<T, P>(core::marker::PhantomData<(T, P)>);
+
+impl<T, P> BoxedMessageSeed<T, P> {
+    pub fn new() -> Self {
+        Self(core::marker::PhantomData)
+    }
+}
+
+impl<T, P> Default for BoxedMessageSeed<T, P> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<'de, T, P> serde::de::DeserializeSeed<'de> for BoxedMessageSeed<T, P>
+where
+    T: Default + serde::Deserialize<'de>,
+    P: crate::ProtoBox<T>,
+{
+    type Value = P;
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<P, D::Error> {
+        #[inline(never)]
+        fn new_default<T: Default, P: crate::ProtoBox<T>>() -> P {
+            P::new(T::default())
+        }
+        let _depth = crate::json::enter_recursion()?;
+        let mut local = 0;
+        crate::json::charge_element_memory(&mut local, P::HEAP_FOOTPRINT)?;
+        let mut message: P = new_default();
+        T::deserialize_in_place(d, &mut message)?;
+        Ok(message)
+    }
+}
+
+/// A message that is read into a `Box`, not on the stack.
+pub(crate) struct BoxedMessage<T>(pub(crate) alloc::boxed::Box<T>);
+
+impl<'de, T: Default + serde::Deserialize<'de>> serde::Deserialize<'de> for BoxedMessage<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // Map storage and MessageField charge the retained representation.
+        // This temporary box only keeps a large value off the caller's stack.
+        #[inline(never)]
+        fn allocate<T: Default>() -> alloc::boxed::Box<T> {
+            alloc::boxed::Box::default()
+        }
+        let mut value = allocate::<T>();
+        T::deserialize_in_place(d, &mut value)?;
+        Ok(Self(value))
+    }
+}
+
+/// Deserialize a repeated message field. JSON `null` is an empty list.
+#[doc(hidden)]
+pub fn repeated_message<'de, T, D>(d: D) -> Result<alloc::vec::Vec<T>, D::Error>
+where
+    T: Default + serde::Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    use alloc::vec::Vec;
+
+    struct Push<'a, T>(&'a mut Vec<T>, &'a mut usize);
+    impl<'de, T: Default + serde::Deserialize<'de>> serde::de::DeserializeSeed<'de> for Push<'_, T> {
+        type Value = ();
+        fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+            #[inline(never)]
+            fn push_default<T: Default>(list: &mut Vec<T>) -> &mut T {
+                let index = list.len();
+                list.push(T::default());
+                &mut list[index]
+            }
+            crate::json::charge_element_memory(self.1, core::mem::size_of::<T>().max(1))?;
+            T::deserialize_in_place(d, push_default(self.0))
+        }
+    }
+
+    struct V<T>(core::marker::PhantomData<T>);
+    impl<'de, T: Default + serde::Deserialize<'de>> serde::de::Visitor<'de> for V<T> {
+        type Value = Vec<T>;
+        fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str("an array or null")
+        }
+        fn visit_unit<E>(self) -> Result<Vec<T>, E> {
+            Ok(Vec::new())
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<T>, A::Error> {
+            let _depth = crate::json::enter_recursion()?;
+            let mut list = Vec::new();
+            let mut used = 0;
+            while seq.next_element_seed(Push(&mut list, &mut used))?.is_some() {}
+            Ok(list)
+        }
+    }
+    // Ask explicitly for a sequence so tagged YAML takes the same path
+    // as other repeated fields. NullableDeserializeSeed handles JSON null.
+    impl<'de, T: Default + serde::Deserialize<'de>> serde::de::DeserializeSeed<'de> for V<T> {
+        type Value = Vec<T>;
+        fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+            d.deserialize_seq(self)
+        }
+    }
+    serde::de::DeserializeSeed::deserialize(
+        NullableDeserializeSeed(V::<T>(core::marker::PhantomData)),
+        d,
+    )
+    .map(Option::unwrap_or_default)
 }
 
 // ── message_field_always_present ──────────────────────────────────────────────
@@ -2474,7 +2712,7 @@ pub mod closed_enum {
                 }
             }
         }
-        d.deserialize_any(V(core::marker::PhantomData))
+        super::number::deserialize_any(d, V(core::marker::PhantomData))
     }
 }
 
@@ -2501,9 +2739,9 @@ pub mod opt_closed_enum {
     pub fn deserialize<'de, E: crate::Enumeration + Default, D: Deserializer<'de>>(
         d: D,
     ) -> Result<Option<E>, D::Error> {
-        let raw: Option<super::BufferedValue> = serde::Deserialize::deserialize(d)?;
+        let raw: Option<super::BufferedEnum> = serde::Deserialize::deserialize(d)?;
         let raw = match raw {
-            Some(super::BufferedValue(v)) => v,
+            Some(super::BufferedEnum(v)) => v,
             None => return Ok(None),
         };
 
@@ -2563,7 +2801,7 @@ pub mod repeated_closed_enum {
                 let elem_size = core::mem::size_of::<E>().max(1);
                 let mut out =
                     Vec::with_capacity(super::clamp_size_hint_for::<E>(seq.size_hint(), 0));
-                while let Some(super::BufferedValue(raw)) = seq.next_element()? {
+                while let Some(super::BufferedEnum(raw)) = seq.next_element()? {
                     match super::try_deserialize_closed_enum::<E>(&raw) {
                         Ok(Some(v)) => {
                             crate::json::charge_element_memory(&mut local_used, elem_size)?;
@@ -2576,8 +2814,7 @@ pub mod repeated_closed_enum {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<E>(core::marker::PhantomData))
-            .map(C::from)
+        super::number::deserialize_any(d, V::<E>(core::marker::PhantomData)).map(C::from)
     }
 }
 
@@ -2642,7 +2879,7 @@ pub mod map_closed_enum {
                 let entry_size = core::mem::size_of::<(C::Key, C::Value)>().max(1);
                 let mut out = C::default();
                 while let Some(key) = map.next_key::<C::Key>()? {
-                    let super::BufferedValue(raw) = map.next_value()?;
+                    let super::BufferedEnum(raw) = map.next_value()?;
                     match super::try_deserialize_closed_enum::<C::Value>(&raw) {
                         Ok(Some(v)) => {
                             crate::json::charge_element_memory(&mut local_used, entry_size)?;
@@ -2655,7 +2892,7 @@ pub mod map_closed_enum {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, V::<C>(core::marker::PhantomData))
     }
 }
 

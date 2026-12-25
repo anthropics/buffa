@@ -318,7 +318,8 @@ impl serde::Serialize for FieldMask {
     /// path: an empty component, a character outside `[a-z0-9_.]` (or `-` after
     /// the first component), or a path that cannot round-trip through camelCase
     /// (already camelCase, consecutive underscores, a digit immediately after
-    /// an underscore).
+    /// an underscore). In a map key, some underscores are errors too; see
+    /// [`field_mask_path_round_trips`].
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let camel_paths: Vec<String> = self
             .paths
@@ -880,6 +881,15 @@ mod tests {
             assert_eq!(json, r#""nodeLabels.us-east1.maxSize""#);
             let back: FieldMask = serde_json::from_str(&json).unwrap();
             assert_eq!(back.paths, mask.paths);
+        }
+
+        #[test]
+        fn map_key_with_uppercase_is_rejected() {
+            // Read as snake_case, each would name another key.
+            for key in ["us-East1", "Content-Type", "X-id", "3fA9", "node-3fA9"] {
+                let json = format!(r#""labels.{key}""#);
+                assert!(serde_json::from_str::<FieldMask>(&json).is_err(), "{key}");
+            }
         }
 
         #[test]

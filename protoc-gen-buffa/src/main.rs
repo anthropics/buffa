@@ -191,6 +191,9 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
             "unknown_fields" => {
                 codegen.preserve_unknown_fields = parse_bool("unknown_fields", value)?
             }
+            "reject_wire_type_mismatch" => {
+                codegen.reject_wire_type_mismatch = parse_bool("reject_wire_type_mismatch", value)?
+            }
             // Repeatable. Enables preservation for matching messages (and the
             // messages nested in them) on top of the global `unknown_fields`
             // default, whatever the option order; last matching rule wins.
@@ -654,6 +657,12 @@ mod tests {
     fn unknown_fields_false() {
         let config = parse_config("unknown_fields=false").unwrap();
         assert!(!config.codegen.preserve_unknown_fields);
+    }
+
+    #[test]
+    fn reject_wire_type_mismatch_true() {
+        let config = parse_config("reject_wire_type_mismatch=true").unwrap();
+        assert!(config.codegen.reject_wire_type_mismatch);
     }
 
     #[test]

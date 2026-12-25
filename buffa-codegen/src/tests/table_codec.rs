@@ -1714,6 +1714,16 @@ fn a_message_with_maps_falls_back_when_map_entries_omit_defaults() {
 }
 
 #[test]
+fn every_message_falls_back_when_reject_wire_type_mismatch_is_set() {
+    let config = CodeGenConfig {
+        reject_wire_type_mismatch: true,
+        ..table_config(CodecStrategy::Table)
+    };
+    let (code, _) = run_maps(&config);
+    assert!(tables(&code).is_empty(), "{code}");
+}
+
+#[test]
 fn a_map_of_messages_without_a_table_is_reached_through_the_message_impl() {
     // `Leaf` is unrolled by a rule, so the map's values have no table here.
     let config = CodeGenConfig {
