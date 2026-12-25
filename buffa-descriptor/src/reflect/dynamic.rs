@@ -1,18 +1,17 @@
 //! Map-backed dynamic protobuf message.
 //!
-//! [`DynamicMessage`] holds field values keyed by field number in a
-//! `BTreeMap<u32, Value>` plus a descriptor reference. Encode and decode are
+//! [`DynamicMessage`] holds field values keyed by field number,
+//! plus a descriptor reference. Encode and decode are
 //! driven by the descriptor — there is no per-type generated code. This is
 //! the v1 reflection target for runtime-loaded schemas (schema registries,
 //! gRPC reflection, transcoding gateways) and the bridge target for
 //! generated messages reflected via encode/decode round-trip.
 //!
 //! Wire round-tripping preserves unknown fields. Field-number ordering is
-//! deterministic (`BTreeMap` iteration) so re-encoding produces canonical
+//! deterministic, so re-encoding produces canonical
 //! output for known fields; unknown fields are appended in arrival order.
 
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -42,19 +41,20 @@ use buffa::{
     DecodeContext, DecodeError, Message, MessageName, SizeCache, UnknownField, UnknownFieldData,
 };
 
+use super::field_map::FieldMap;
 use super::message::{ReflectCow, ReflectError, ReflectMessage, ReflectMessageMut};
 use super::value::{MapKey, MapValue, Value, ValueRef};
 
 /// A dynamically-typed protobuf message.
 ///
 /// Holds a descriptor reference (an [`Arc<DescriptorPool>`] plus a
-/// [`MessageIndex`]) and a `BTreeMap` of field values keyed by field number.
+/// [`MessageIndex`]) and a map of field values keyed by field number.
 /// Encode, decode, get, set, has, and clear are all descriptor-driven.
 #[derive(Clone)]
 pub struct DynamicMessage {
     pool: Arc<DescriptorPool>,
     msg_idx: MessageIndex,
-    fields: BTreeMap<u32, Value>,
+    fields: FieldMap,
     unknown: UnknownFields,
     /// Whether [`sort_maps`](Self::sort_maps) has work to do.
     unsorted_maps: bool,
@@ -72,7 +72,7 @@ impl core::fmt::Debug for DynamicMessage {
 /// `Debug` adapter for [`DynamicMessage`]'s field map: values whose field
 /// carries `[debug_redact = true]` print the `[REDACTED]` marker instead of
 /// their contents, mirroring the redaction in generated `Debug` impls.
-/// Unredacted entries print exactly as the underlying `BTreeMap` would.
+/// Unredacted entries print exactly as those of a `BTreeMap` would.
 ///
 /// The marker literal must stay in sync with `buffa-codegen`'s
 /// `DEBUG_REDACT_PLACEHOLDER` so generated and reflective output agree.
@@ -102,7 +102,7 @@ impl RedactedFields<'_> {
 impl core::fmt::Debug for RedactedFields<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let mut map = f.debug_map();
-        for (number, value) in &self.0.fields {
+        for (number, value) in self.0.fields.iter() {
             // Numbers with no resolvable descriptor print unredacted; `fields`
             // never holds such entries today (unknown numbers are routed to
             // `unknown` during decode, and `set` is descriptor-keyed), so this
@@ -154,7 +154,7 @@ impl DynamicMessage {
         Self {
             pool,
             msg_idx,
-            fields: BTreeMap::new(),
+            fields: FieldMap::new(),
             unknown: UnknownFields::new(),
             unsorted_maps: false,
         }
@@ -531,7 +531,8 @@ impl DynamicMessage {
         // comes here for each record of a member.
         let to_clear: alloc::vec::Vec<u32> = if self.fields.len() < o.field_indices.len() {
             self.fields
-                .keys()
+                .iter()
+                .map(|(n, _)| n)
                 .copied()
                 .filter(|&n| n != keep_number)
                 .filter(|&n| md.field(n).is_some_and(|f| f.oneof_index == Some(oi)))
@@ -609,8 +610,7 @@ impl DynamicMessage {
         }
         let list = match self
             .fields
-            .entry(number)
-            .or_insert_with(|| Value::List(Vec::new()))
+            .get_or_insert_with(number, || Value::List(Vec::new()))
         {
             Value::List(l) => l,
             other => {
@@ -717,8 +717,7 @@ impl DynamicMessage {
     fn push_closed_enum_list_value(&mut self, number: u32, raw: i32) {
         match self
             .fields
-            .entry(number)
-            .or_insert_with(|| Value::List(Vec::new()))
+            .get_or_insert_with(number, || Value::List(Vec::new()))
         {
             Value::List(list) => list.push(Value::EnumNumber(raw)),
             other => *other = Value::List(alloc::vec![Value::EnumNumber(raw)]),
@@ -819,8 +818,7 @@ impl DynamicMessage {
         self.unsorted_maps = true;
         match self
             .fields
-            .entry(number)
-            .or_insert_with(|| Value::Map(MapValue::new()))
+            .get_or_insert_with(number, || Value::Map(MapValue::new()))
         {
             Value::Map(m) => {
                 m.push_unsorted(k, v);
@@ -892,8 +890,7 @@ impl DynamicMessage {
         self.unsorted_maps = true;
         match self
             .fields
-            .entry(number)
-            .or_insert_with(|| Value::Map(MapValue::new()))
+            .get_or_insert_with(number, || Value::Map(MapValue::new()))
         {
             Value::Map(m) => {
                 m.push_unsorted(k, v);
@@ -1020,7 +1017,7 @@ impl DynamicMessage {
     /// put into `cache`. The caller must have checked the total against the
     /// 2 GiB limit.
     fn write_to(&self, cache: &mut SizeCache, buf: &mut impl buffa::EncodeSink) {
-        for (&number, value) in &self.fields {
+        for (&number, value) in self.fields.iter() {
             // Skip if neither the descriptor nor the extension index
             // recognizes this number anymore (defensive — the fields map
             // should be in sync with the descriptor).
@@ -1100,7 +1097,7 @@ impl DynamicMessage {
     /// consumes them in the same order.
     fn compute_size(&self, cache: &mut SizeCache) -> usize {
         let mut len = self.unknown.encoded_len();
-        for (&number, value) in &self.fields {
+        for (&number, value) in self.fields.iter() {
             if let Some(fd) = self.field_or_extension(number) {
                 if should_skip_on_encode(fd, value) {
                     continue;

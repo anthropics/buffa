@@ -24,6 +24,7 @@
 
 mod containers;
 mod dynamic;
+mod field_map;
 #[cfg(feature = "json")]
 mod json;
 mod message;
