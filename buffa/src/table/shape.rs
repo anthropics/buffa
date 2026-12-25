@@ -17,8 +17,6 @@ use crate::{EnumValue, Enumeration, Message, MessageField, ProtoBox};
 pub trait MsgSlot {
     /// The message type the field holds.
     type Msg;
-    /// Heap allocation footprint (in bytes) when materializing an unset slot.
-    const HEAP_FOOTPRINT: usize = core::mem::size_of::<Self::Msg>();
     /// The message, creating the default if the field is unset.
     fn place(&mut self) -> &mut Self::Msg;
     /// The message, or `None` if the field is unset.
@@ -27,7 +25,6 @@ pub trait MsgSlot {
 
 impl<T: Default, P: ProtoBox<T>> MsgSlot for MessageField<T, P> {
     type Msg = T;
-    const HEAP_FOOTPRINT: usize = <P as ProtoBox<T>>::HEAP_FOOTPRINT;
 
     #[inline]
     fn place(&mut self) -> &mut T {
@@ -60,9 +57,9 @@ pub struct MsgVt {
     /// the message itself ([`direct`](Self::direct)), which is what a oneof
     /// member needs, and not through a field's storage.
     pub(super) direct: bool,
-    /// Heap allocation footprint (in bytes) charged to the element-memory
-    /// budget when materializing an unset singular message field.
-    pub(super) alloc_size: usize,
+    /// The size of the message if it is stored behind a pointer, which setting
+    /// the field charges, or 0.
+    pub(super) boxed_size: usize,
 }
 
 /// # Safety
@@ -102,6 +99,14 @@ unsafe fn direct_get(slot: *const u8) -> *const u8 {
 }
 
 impl MsgVt {
+    /// The same descriptor for a message, an `M`, that is stored behind a
+    /// pointer, so that decoding charges the element-memory budget for it.
+    #[must_use]
+    pub const fn boxed<M>(mut self) -> Self {
+        self.boxed_size = core::mem::size_of::<M>();
+        self
+    }
+
     /// Describe a field of type `F`, whose message is a table message and
     /// `table` is its table.
     #[must_use]
@@ -111,7 +116,7 @@ impl MsgVt {
             place: place_impl::<F>,
             get: get_impl::<F>,
             direct: false,
-            alloc_size: F::HEAP_FOOTPRINT,
+            boxed_size: 0,
         }
     }
 
@@ -131,7 +136,7 @@ impl MsgVt {
             place: place_impl::<F>,
             get: get_impl::<F>,
             direct: false,
-            alloc_size: F::HEAP_FOOTPRINT,
+            boxed_size: 0,
         }
     }
 
@@ -184,7 +189,7 @@ impl MsgVt {
             place: direct_place,
             get: direct_get,
             direct: true,
-            alloc_size: core::mem::size_of::<M>(),
+            boxed_size: 0,
         }
     }
 
@@ -198,7 +203,7 @@ impl MsgVt {
             place: direct_place,
             get: direct_get,
             direct: true,
-            alloc_size: core::mem::size_of::<M>(),
+            boxed_size: 0,
         }
     }
 }

@@ -475,12 +475,6 @@ impl MapValue {
         &self.entries
     }
 
-    /// Mutable access to entries for post-decode normalization of nested
-    /// message values. Callers must not mutate keys.
-    pub(crate) fn entries_mut(&mut self) -> &mut [(MapKey, Value)] {
-        &mut self.entries
-    }
-
     /// Consume the map into its sorted, de-duplicated entries, for rebuilding
     /// a map whose values must be transformed by value rather than cloned.
     ///

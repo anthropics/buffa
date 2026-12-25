@@ -450,6 +450,9 @@ impl serde::Serialize for Any {
         use serde::ser::SerializeMap;
 
         if self.type_url.is_empty() {
+            if !self.value.is_empty() {
+                return Err(serde::ser::Error::custom("Any has a value but no type_url"));
+            }
             return s.serialize_map(Some(0))?.end();
         }
 
@@ -466,7 +469,7 @@ impl serde::Serialize for Any {
                 // limit does not bound that.
                 let Some(_depth_guard) = buffa::type_registry::enter_any_expansion() else {
                     return Err(serde::ser::Error::custom(alloc::format!(
-                        "Any expansion nested deeper than {} levels",
+                        "Any values and extensions nested deeper than {} levels",
                         buffa::type_registry::MAX_ANY_EXPANSION_DEPTH
                     )));
                 };
@@ -1244,6 +1247,15 @@ mod tests {
                 let json = serde_json::to_string(&any).unwrap();
                 assert_eq!(json, "{}");
             });
+        }
+
+        #[test]
+        fn serialize_any_with_a_value_and_no_type_url_is_an_error() {
+            let any = Any {
+                value: vec![0x08, 0x2A].into(),
+                ..Default::default()
+            };
+            assert!(serde_json::to_string(&any).is_err());
         }
 
         const RAW_VALUE_KEY: &str = "$serde_json::private::RawValue";

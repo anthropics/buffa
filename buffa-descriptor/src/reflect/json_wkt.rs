@@ -351,11 +351,11 @@ fn deserialize_json_value<'de, D: Deserializer<'de>>(
         }
         fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
             // Charge both `Value.list_value`'s singular sub-message slot and
-            // `ListValue`'s `BTreeMap` leaf (materialized even when empty) to
+            // `ListValue`'s field-map allowance (materialized even when empty) to
             // match the binary reflective decoder exactly.
             charge(
                 self.budget,
-                core::mem::size_of::<Value>() + super::dynamic::DYNAMIC_BTREE_LEAF_BYTES,
+                core::mem::size_of::<Value>() + super::dynamic::NESTED_FIELD_BUDGET,
             )?;
             let lv_idx = self
                 .pool
@@ -373,11 +373,11 @@ fn deserialize_json_value<'de, D: Deserializer<'de>>(
         }
         fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
             // Charge both `Value.struct_value`'s singular sub-message slot and
-            // `Struct`'s `BTreeMap` leaf (materialized even when empty) to
+            // `Struct`'s field-map allowance (materialized even when empty) to
             // match the binary reflective decoder exactly.
             charge(
                 self.budget,
-                core::mem::size_of::<Value>() + super::dynamic::DYNAMIC_BTREE_LEAF_BYTES,
+                core::mem::size_of::<Value>() + super::dynamic::NESTED_FIELD_BUDGET,
             )?;
             let s_idx = self
                 .pool

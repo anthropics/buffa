@@ -43,7 +43,7 @@ const STRUCT_FDS_BYTES: &[u8] = include_bytes!("protos/json_struct_test.fds");
 
 /// One repeated element or singular sub-message costs a `Value` slot, as in `reflect/dynamic.rs`.
 const ELEMENT: usize = size_of::<Value>();
-/// Estimated first `BTreeMap` leaf allocation of a non-empty nested `DynamicMessage`.
+/// Estimated first field-map allowance of a non-empty nested `DynamicMessage`.
 const NESTED_FIELDS: usize = 11 * (size_of::<u32>() + size_of::<Value>());
 /// One map entry costs a key slot plus a value slot, likewise.
 const MAP_ENTRY: usize = size_of::<MapKey>() + size_of::<Value>();

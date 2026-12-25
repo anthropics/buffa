@@ -272,8 +272,7 @@ fn map_message_values_reject_group_wire_encoding() {
     let idx = p.message_index("reflect.test.Containers").unwrap();
 
     // `children` is map<int32, Inner>. Map values always use the
-    // length-delimited message encoding, even though ordinary message fields
-    // may also use the legacy group encoding.
+    // length-delimited message encoding.
     let mut entry = Vec::new();
     Tag::new(1, WireType::Varint).encode(&mut entry);
     encode_varint(7, &mut entry);
@@ -549,10 +548,9 @@ fn closed_enum_map_entry_wire_types_are_checked() {
     );
 }
 
-/// Negative control for the map wire-type checks: a message-typed field that
-/// is not a map value may still arrive group-encoded, singular or repeated.
+/// A message field that is not declared as a group is not read from one.
 #[test]
-fn group_encoded_message_fields_outside_maps_still_decode() {
+fn group_encoded_message_fields_are_unknown() {
     let p = pool();
     let idx = p.message_index("reflect.test.Containers").unwrap();
 
@@ -566,18 +564,8 @@ fn group_encoded_message_fields_outside_maps_still_decode() {
     }
 
     let msg = DynamicMessage::decode(Arc::clone(&p), idx, &wire).unwrap();
-    let id_of = |m: &DynamicMessage| m.field_by_number(1).cloned();
-    let Some(Value::Message(nested)) = msg.field_by_number(5) else {
-        panic!("nested group not decoded");
-    };
-    assert_eq!(id_of(nested), Some(Value::String("g".into())));
-    let Some(Value::List(inners)) = msg.field_by_number(8) else {
-        panic!("repeated group not decoded");
-    };
-    let [Value::Message(inner)] = inners.as_slice() else {
-        panic!("expected one repeated element, got {inners:?}");
-    };
-    assert_eq!(id_of(inner), Some(Value::String("g".into())));
+    assert_eq!(msg.unknown_fields().iter().count(), 2);
+    assert_eq!(msg.encode_to_vec(), wire);
 }
 
 #[test]
@@ -2165,6 +2153,60 @@ fn packed_closed_enum_keeps_valid_values_before_truncated_varint() {
     );
 }
 
+#[test]
+fn decode_of_a_large_oneof_is_linear_in_its_members() {
+    use buffa::encoding::{encode_varint, Tag, WireType};
+    use buffa_descriptor::generated::descriptor::field_descriptor_proto::{Label, Type};
+    use buffa_descriptor::generated::descriptor::{
+        DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet,
+        OneofDescriptorProto,
+    };
+    use std::time::{Duration, Instant};
+
+    const MEMBERS: u32 = 18_000;
+    let set = FileDescriptorSet {
+        file: vec![FileDescriptorProto {
+            name: Some("large_oneof.proto".into()),
+            syntax: Some("proto3".into()),
+            message_type: vec![DescriptorProto {
+                name: Some("Large".into()),
+                field: (1..=MEMBERS)
+                    .map(|n| FieldDescriptorProto {
+                        name: Some(format!("f{n}")),
+                        number: Some(n as i32),
+                        label: Some(Label::LABEL_OPTIONAL),
+                        r#type: Some(Type::TYPE_BOOL),
+                        oneof_index: Some(0),
+                        ..Default::default()
+                    })
+                    .collect(),
+                oneof_decl: vec![OneofDescriptorProto {
+                    name: Some("one".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let pool = Arc::new(DescriptorPool::new(set).unwrap());
+    let idx = pool.message_index("Large").unwrap();
+    let mut wire = Vec::new();
+    // Each member in turn, so that each one replaces the last.
+    for n in 1..=MEMBERS {
+        Tag::new(n, WireType::Varint).encode(&mut wire);
+        encode_varint(1, &mut wire);
+    }
+    let start = Instant::now();
+    let message = DynamicMessage::decode(pool, idx, &wire).unwrap();
+    let took = start.elapsed();
+    assert!(message.field_by_number(MEMBERS).is_some());
+    assert!(message.field_by_number(MEMBERS - 1).is_none());
+    // Some milliseconds, or seconds if each record looks up every member.
+    assert!(took < Duration::from_secs(1));
+}
+
 /// Reflective map decode must not be quadratic in the entry count.
 ///
 /// `MapValue` is a sorted `Vec`, so a sorted insert per wire entry shifts the
@@ -2237,13 +2279,78 @@ fn reflective_map_decode_is_not_quadratic_in_entry_order() {
     );
 }
 
+/// A pool with `google.protobuf.Value`.
+fn value_pool() -> Arc<DescriptorPool> {
+    let fds = include_bytes!("protos/json_struct_test.fds");
+    Arc::new(DescriptorPool::decode(fds).expect("pool"))
+}
+
+fn length_delimited_field(number: u32, payload: &[u8]) -> Vec<u8> {
+    use buffa::encoding::{Tag, WireType};
+
+    let mut wire = Vec::new();
+    Tag::new(number, WireType::LengthDelimited).encode(&mut wire);
+    buffa::types::encode_bytes(payload, &mut wire);
+    wire
+}
+
+/// A singular message can arrive in many pieces. Its maps are sorted once, when
+/// the message that holds it is complete: the root, a list element or a map value.
+#[test]
+fn maps_of_a_message_in_pieces_are_sorted_once() {
+    use length_delimited_field as field;
+    use std::time::{Duration, Instant};
+
+    // A `Value` whose `struct_value` arrives in one piece per map entry.
+    fn value(keys: impl Iterator<Item = usize>) -> Vec<u8> {
+        keys.flat_map(|k| field(5, &field(1, &field(1, format!("{k:08}").as_bytes()))))
+            .collect()
+    }
+
+    let pool = value_pool();
+    let idx = pool.message_index("google.protobuf.Value").unwrap();
+    let decode = |wire: &[u8]| DynamicMessage::decode(Arc::clone(&pool), idx, wire).unwrap();
+
+    let in_list = |v: Vec<u8>| field(6, &field(1, &v));
+    let in_map = |v: Vec<u8>| field(5, &field(1, &field(2, &v)));
+    for hold in [&|v| v, &in_list, &in_map] as [&dyn Fn(Vec<u8>) -> Vec<u8>; 3] {
+        assert_eq!(
+            decode(&hold(value((0..9).rev()))).encode_to_vec(),
+            decode(&hold(value(0..9))).encode_to_vec(),
+        );
+    }
+
+    // Milliseconds, or minutes with a sort for each piece.
+    let wire = value((0..40_000).rev());
+    let start = Instant::now();
+    decode(&wire);
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn encode_is_linear_in_nesting_depth() {
+    use std::time::{Duration, Instant};
+
+    // A list of 500,000 empty `Value`s in 45 further lists of one `Value` each.
+    let mut wire = [0x0a, 0x00].repeat(500_000);
+    for _ in 0..45 {
+        wire = length_delimited_field(1, &length_delimited_field(6, &wire));
+    }
+    let pool = value_pool();
+    let idx = pool.message_index("google.protobuf.ListValue").unwrap();
+    let list = DynamicMessage::decode(pool, idx, &wire).unwrap();
+    let start = Instant::now();
+    assert_eq!(list.encode_to_vec(), wire);
+    // Under a second, or many if each level measures what is below it.
+    assert!(start.elapsed() < Duration::from_secs(3));
+}
+
 /// A map inside a *group*-encoded message is normalized too.
 ///
 /// Map entries are appended unsorted during a decode and sorted once at the
-/// end, so every loop over `merge_one_field` has to do that. `merge_group`
-/// runs its own loop; if it skipped the pass, a map decoded inside a group
-/// would escape unsorted and its binary-search lookups would silently miss
-/// keys that are present.
+/// end. If that pass skipped a group, a map decoded inside one would escape
+/// unsorted and its binary-search lookups would silently miss keys that are
+/// present.
 ///
 /// The descriptor is built by hand rather than compiled, because no checked-in
 /// test proto pairs a group with a map.

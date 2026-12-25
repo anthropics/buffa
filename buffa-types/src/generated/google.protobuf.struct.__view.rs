@@ -50,19 +50,17 @@ impl<'a> ::buffa::MessageView<'a> for StructView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let entry_bytes = ::buffa::types::borrow_bytes(&mut cur)?;
                 let mut entry_cur: &'a [u8] = entry_bytes;
                 let mut key = "";
                 let mut val = ::core::default::Default::default();
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&key)
-                        + ::buffa::__private::element_footprint(&val),
+                    ::buffa::__private::view_entry_footprint(
+                        &view.fields,
+                        |__owned: &super::super::Struct| &__owned.fields,
+                    ),
                 )?;
                 while !entry_cur.is_empty() {
                     let entry_tag = ::buffa::encoding::Tag::decode(&mut entry_cur)?;
@@ -451,56 +449,36 @@ impl<'a> ::buffa::MessageView<'a> for ValueView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::Varint) => {
                 view.kind = Some(
                     super::super::__buffa::view::oneof::value::Kind::NullValue(
                         ::buffa::EnumValue::from(::buffa::types::decode_int32(&mut cur)?),
                     ),
                 );
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Fixed64,
-                )?;
+            (2u32, ::buffa::encoding::WireType::Fixed64) => {
                 view.kind = Some(
                     super::super::__buffa::view::oneof::value::Kind::NumberValue(
                         ::buffa::types::decode_double(&mut cur)?,
                     ),
                 );
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.kind = Some(
                     super::super::__buffa::view::oneof::value::Kind::StringValue(
                         ::buffa::types::borrow_str(&mut cur)?,
                     ),
                 );
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (4u32, ::buffa::encoding::WireType::Varint) => {
                 view.kind = Some(
                     super::super::__buffa::view::oneof::value::Kind::BoolValue(
                         ::buffa::types::decode_bool(&mut cur)?,
                     ),
                 );
             }
-            5u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (5u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 if let Some(
@@ -516,7 +494,9 @@ impl<'a> ::buffa::MessageView<'a> for ValueView<'a> {
                     )?;
                 } else {
                     ctx.register_element_memory(
-                        ::core::mem::size_of::<super::super::__buffa::view::StructView>(),
+                        ::buffa::__private::boxed_view_footprint::<
+                            super::super::__buffa::view::StructView,
+                        >(),
                     )?;
                     view.kind = Some(
                         super::super::__buffa::view::oneof::value::Kind::StructValue(
@@ -530,11 +510,7 @@ impl<'a> ::buffa::MessageView<'a> for ValueView<'a> {
                     );
                 }
             }
-            6u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (6u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 if let Some(
@@ -550,7 +526,7 @@ impl<'a> ::buffa::MessageView<'a> for ValueView<'a> {
                     )?;
                 } else {
                     ctx.register_element_memory(
-                        ::core::mem::size_of::<
+                        ::buffa::__private::boxed_view_footprint::<
                             super::super::__buffa::view::ListValueView,
                         >(),
                     )?;
@@ -1095,16 +1071,15 @@ impl<'a> ::buffa::MessageView<'a> for ListValueView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::ValueView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.values,
+                        |__owned: &super::super::ListValue| &__owned.values,
+                    ),
                 )?;
                 view.values
                     .push(

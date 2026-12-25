@@ -385,7 +385,7 @@ pub(crate) fn reflect_view_impls(
                 // decode_view -> to_dynamic chain with no ceiling anywhere.
                 // 512 bytes of element memory per encoded byte cannot reject
                 // these bytes — covering both `size_of::<Value>()` and a
-                // nested `DynamicMessage`'s `BTreeMap` leaf allocation — while
+                // nested `DynamicMessage`'s field-map allowance — while
                 // still bounding the conversion at a constant factor of what
                 // the caller already holds. Floored at the default so a small
                 // message is never held to a *tighter* bound than a plain

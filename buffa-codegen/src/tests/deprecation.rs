@@ -992,6 +992,18 @@ fn file_without_deprecation_emits_no_attributes() {
     );
 }
 
+#[test]
+fn markers_can_be_turned_off() {
+    let config = CodeGenConfig {
+        deprecated_markers: false,
+        idiomatic_enum_aliases: true,
+        ..Default::default()
+    };
+    let content = generate_squashed(deprecated_file(), &config);
+    assert!(!content.contains("#[deprecated]"), "{content}");
+    assert!(!content.contains("#[allow(deprecated)]"), "{content}");
+}
+
 // ── caller-supplied marker wins ─────────────────────────────────────
 
 #[test]

@@ -41,12 +41,8 @@ impl<'a> ::buffa::MessageView<'a> for SourceContextView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 view.file_name = ::buffa::types::borrow_str(&mut cur)?;
             }
             _ => {
