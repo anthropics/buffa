@@ -322,15 +322,9 @@ fn message_uses_size_cache(
         Type::TYPE_GROUP => true,
         _ => false,
     };
-    let oneof_nested = |f: &FieldDescriptorProto| {
-        matches!(
-            effective_type(ctx, f, features),
-            Type::TYPE_MESSAGE | Type::TYPE_GROUP
-        )
-    };
     fields.iter().any(|kind| match kind {
         FieldKind::Scalar(f) | FieldKind::Repeated(f) => is_nested(f),
-        FieldKind::Oneof { fields, .. } => fields.iter().copied().any(oneof_nested),
+        FieldKind::Oneof { fields, .. } => fields.iter().copied().any(is_nested),
         FieldKind::Map(f) => find_map_entry_fields(msg, f)
             .map(|(_, val_fd)| {
                 effective_type_in_map_entry(ctx, val_fd, features) == Type::TYPE_MESSAGE
@@ -761,29 +755,22 @@ pub fn generate_message_impl(
 /// `MapView`, `MessageFieldView`).
 /// Compute-size / write-to pair for a lazy message field: each recorded
 /// fragment is re-emitted as one LengthDelimited occurrence, byte-for-byte
-/// and **without validation**. `accessor` is `fragments` (singular) or
-/// `raw_elements` (repeated).
+/// and **without validation**. `fragments` is the expression that gives them.
 fn lazy_fragment_encode_stmts(
-    ctx: &CodeGenContext,
     field: &FieldDescriptorProto,
-    accessor: TokenStream,
+    fragments: TokenStream,
 ) -> Result<(TokenStream, TokenStream), CodeGenError> {
-    let field_name = field
-        .name
-        .as_deref()
-        .ok_or(CodeGenError::MissingField("field.name"))?;
     let field_number = validated_field_number(field)?;
-    let ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
     let ld_tag_len = tag_encoded_len(field_number, 2);
     let compute = quote! {
-        for __frag in self.#ident.#accessor() {
+        for __frag in #fragments {
             size += #ld_tag_len
                 + ::buffa::encoding::varint_len(__frag.len() as u64) as u64
                 + __frag.len() as u64;
         }
     };
     let write = quote! {
-        for __frag in self.#ident.#accessor() {
+        for __frag in #fragments {
             ::buffa::encoding::Tag::new(
                 #field_number,
                 ::buffa::encoding::WireType::LengthDelimited,
@@ -806,7 +793,7 @@ pub(crate) fn build_view_encode_methods(
     preserve_unknown_fields: bool,
     features: &ResolvedFeatures,
     oneof_idents: &std::collections::HashMap<usize, proc_macro2::Ident>,
-    view_oneof_prefix: &TokenStream,
+    view_oneof_prefix: crate::view::OneofPrefix<'_>,
     is_lazy: Option<&dyn Fn(&FieldDescriptorProto) -> bool>,
     vis: &TokenStream,
 ) -> Result<TokenStream, CodeGenError> {
@@ -824,12 +811,16 @@ pub(crate) fn build_view_encode_methods(
     for kind in &fields {
         match kind {
             FieldKind::Scalar(f) if lazy_message(f) => {
-                let (compute, write) = lazy_fragment_encode_stmts(ctx, f, quote! { fragments })?;
+                let ident = ctx.field_ident(f.name.as_deref().unwrap_or(""), f.number.unwrap_or(0));
+                let (compute, write) =
+                    lazy_fragment_encode_stmts(f, quote! { self.#ident.fragments() })?;
                 compute_stmts.push(compute);
                 write_stmts.push(write);
             }
             FieldKind::Repeated(f) if lazy_message(f) => {
-                let (compute, write) = lazy_fragment_encode_stmts(ctx, f, quote! { raw_elements })?;
+                let ident = ctx.field_ident(f.name.as_deref().unwrap_or(""), f.number.unwrap_or(0));
+                let (compute, write) =
+                    lazy_fragment_encode_stmts(f, quote! { self.#ident.raw_elements() })?;
                 compute_stmts.push(compute);
                 write_stmts.push(write);
             }
@@ -874,7 +865,8 @@ pub(crate) fn build_view_encode_methods(
                 fields,
             } => {
                 let field_ident = ctx.oneof_ident(name);
-                let qualified: TokenStream = quote! { #view_oneof_prefix #enum_ident };
+                let prefix = view_oneof_prefix(fields);
+                let qualified: TokenStream = quote! { #prefix #enum_ident };
                 let mut size_arms: Vec<TokenStream> = Vec::new();
                 let mut write_arms: Vec<TokenStream> = Vec::new();
                 for field in fields {
@@ -886,6 +878,13 @@ pub(crate) fn build_view_encode_methods(
                             .as_deref()
                             .ok_or(CodeGenError::MissingField("field.name"))?,
                     );
+                    if lazy_message(field) {
+                        let (compute, write) =
+                            lazy_fragment_encode_stmts(field, quote! { x.fragments() })?;
+                        size_arms.push(quote! { #qualified::#variant(x) => { #compute } });
+                        write_arms.push(quote! { #qualified::#variant(x) => { #write } });
+                        continue;
+                    }
                     let tag_len = tag_encoded_len(field_number, wire_type_byte(ty));
                     size_arms.push(oneof_size_arm(&qualified, &variant, tag_len, ty));
                     write_arms.push(oneof_write_arm(&qualified, &variant, field_number, ty));
@@ -921,8 +920,7 @@ pub(crate) fn build_view_encode_methods(
     };
 
     // Lazy bodies call ViewEncode methods on *eager* sub-views (groups, map
-    // values, oneof variants); the eager bodies live inside the ViewEncode
-    // impl itself where the trait is implicitly in scope.
+    // values); the eager bodies live inside the ViewEncode impl itself where the trait is implicitly in scope.
     let lazy_use = if is_lazy.is_some() {
         quote! {
             #[allow(unused_imports)]

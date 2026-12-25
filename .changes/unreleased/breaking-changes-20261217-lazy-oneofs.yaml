@@ -1,0 +1,4 @@
+kind: Breaking changes
+body: |-
+    **Lazy views decode a oneof's message variants on access** (#916). They were decoded in full together with the view, even if nothing read them. Such a variant now holds a `LazyMessageFieldView`, so reading it needs `.get_or_default()?`, and malformed bytes in it fail there and not in `decode_lazy`. If another variant follows on the wire and replaces it, they aren't noticed at all. A oneof `kind` with such a variant has an enum of its own on the lazy view, `KindLazyView` in the message's module, where it used `KindView`. Groups, well-known types and other extern types are still decoded with the view, and eager views don't change.
+time: 2026-12-17T09:15:00-08:00

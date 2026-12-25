@@ -1443,8 +1443,8 @@ buffa_build::Config::new()
 
 Each message additionally gets a `PersonLazyView<'a>` (the eager `PersonView`
 is unchanged) implementing `buffa::LazyMessageView`: `decode_lazy` records
-singular/repeated message fields as undecoded byte ranges and decodes them
-on access — by value, fallibly:
+singular/repeated message fields and oneof message variants as undecoded byte
+ranges and decodes them on access — by value, fallibly:
 
 ```rust,ignore
 use buffa::LazyMessageView;
@@ -1467,13 +1467,28 @@ Note the `get` shapes differ between the two lazy field types — singular
 `get(i)` returns `Option<Result<V, _>>` ("in range, then valid");
 `try_get(i)` offers the singular-shaped spelling on repeated fields.
 
+A oneof with such variants has an enum of its own on the lazy view, named
+`KindLazyView` for a oneof `kind`. If the message also has a nested message
+`Kind`, the enum is only at `__buffa::lazy_view::person::Kind`. Matching on it
+decodes nothing:
+
+```rust,ignore
+use person::KindLazyView;
+
+match &view.kind {
+    Some(KindLazyView::Employee(e)) => println!("{}", e.get_or_default()?.title),
+    Some(KindLazyView::Nickname(name)) => println!("{name}"),
+    None => {}
+}
+```
+
 Trade-offs to know about: sub-message bytes are validated on *access*, not at
 `decode_lazy` (so `to_owned_message` is fallible and the lazy `Serialize`
 impl reports deferred errors as serde errors); repeated access re-decodes (no
 caching — bind the result when reading several fields); lazy repeated fields
 are not slice-backed (`.get(i)`/`.iter()`/`.len()` instead of indexing);
-groups, oneof message variants, map message values, and extern-typed fields
-(WKTs, `extern_path`) stay eagerly decoded inside the lazy view; re-encoding
+groups, map message values, and extern-typed fields (WKTs, `extern_path`)
+stay eagerly decoded inside the lazy view; re-encoding
 replays the recorded bytes verbatim without validating them; and the lazy
 family has no reflection, `OwnedView`, or text-format surface — use the
 eager `PersonView` for those. The recursion and unknown-field budgets

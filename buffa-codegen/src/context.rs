@@ -1648,7 +1648,7 @@ pub(crate) enum AncillaryKind {
     View,
     /// `__buffa::view::oneof::<msg_path>::` — view oneof enums.
     ViewOneof,
-    /// `__buffa::lazy_view::<msg_path>::` — lazy view structs.
+    /// `__buffa::lazy_view::<msg_path>::` — lazy view structs and their oneof enums.
     LazyView,
 }
 

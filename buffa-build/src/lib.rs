@@ -140,8 +140,7 @@ impl Config {
     /// via fallible, by-value accessors (`.get()` / iteration) — untouched
     /// sub-trees cost nothing. Validation of deferred bytes happens on
     /// *access* (and in the fallible `to_owned_message`), not at decode.
-    /// Groups, oneof message variants, and map message values stay eager;
-    /// lazy views have no `ReflectMessage`/`OwnedView`/text surface. Eager
+    /// Groups and map message values stay eager; lazy views have no `ReflectMessage`/`OwnedView`/text surface. Eager
     /// codegen output is byte-identical with or without the flag. Requires
     /// [`generate_views`](Self::generate_views). See
     /// [`CodeGenConfig::lazy_views`] for full semantics.

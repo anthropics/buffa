@@ -1233,9 +1233,9 @@ pub struct CodeGenConfig {
     ///
     /// Lazy views implement `buffa::LazyMessageView`: `decode_lazy` performs
     /// a single non-recursive scan, recording singular/repeated message
-    /// fields as undecoded byte ranges (`LazyMessageFieldView` /
-    /// `LazyRepeatedView`) that decode on access — reading a few fields of
-    /// many sub-messages no longer allocates or recurses into untouched
+    /// fields and oneof message variants as undecoded byte ranges
+    /// (`LazyMessageFieldView` / `LazyRepeatedView`) that decode on access —
+    /// reading a few fields of many sub-messages no longer allocates or recurses into untouched
     /// sub-trees. The eager `MyMessageView` family is unchanged (output is
     /// byte-identical with or without this flag), so eager and lazy views
     /// coexist and generic `MessageView` consumers never silently inherit
@@ -1244,8 +1244,8 @@ pub struct CodeGenConfig {
     /// Semantics of the lazy family:
     ///
     /// - **Eager carve-outs**: groups / editions `DELIMITED` fields (no
-    ///   length prefix to defer), oneof message variants, and map message
-    ///   values use the eager view types.
+    ///   length prefix to defer) and map message values use the eager view
+    ///   types.
     /// - **Merge preserved**: a singular message field split across wire
     ///   occurrences is recorded as fragments and merged on access.
     /// - **Budgets flow**: the recursion depth, unknown-field allowance, and
@@ -1260,7 +1260,7 @@ pub struct CodeGenConfig {
     ///   eager family for those.
     ///
     /// Requires [`generate_views`](Self::generate_views) (the lazy family
-    /// reuses the eager view-oneof enums and eager sub-view types); with
+    /// reuses eager view-oneof enums and eager sub-view types); with
     /// views disabled the flag is ignored with a warning.
     pub lazy_views: bool,
     /// Whether to preserve unknown fields (default: true).

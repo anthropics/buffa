@@ -767,10 +767,13 @@ fn generate_message_with_nesting(
     } else {
         (TokenStream::new(), TokenStream::new())
     };
-    let own_lazy_top = if ctx.config.generate_views && ctx.config.lazy_views {
-        crate::lazy_view::generate_lazy_view_with_nesting(scope, msg, rust_name)?
+    let (own_lazy_top, own_lazy_oneofs) = if ctx.config.generate_views && ctx.config.lazy_views {
+        (
+            crate::lazy_view::generate_lazy_view_with_nesting(scope, msg, rust_name)?,
+            crate::lazy_view::generate_lazy_oneof_enums(scope, msg, &oneof_idents)?,
+        )
     } else {
-        TokenStream::new()
+        (TokenStream::new(), TokenStream::new())
     };
 
     // Wrap ancillary streams in this message's `pub mod {snake_name}`.
@@ -797,7 +800,7 @@ fn generate_message_with_nesting(
         quote! { #own_view_top #nested_wrapped }
     };
     let lazy_view_tree = {
-        let nested_wrapped = wrap(nested_lazy_view_tree);
+        let nested_wrapped = wrap(quote! { #own_lazy_oneofs #nested_lazy_view_tree });
         quote! { #own_lazy_top #nested_wrapped }
     };
 
@@ -1115,6 +1118,29 @@ fn collect_natural_reexports(
                     views_gate,
                 ),
             });
+        }
+        // Lazy view oneof enums: `__buffa::lazy_view::<msg>::Kind` → `KindLazyView`.
+        // A nested message `Kind` keeps that name for its own lazy view.
+        if ctx.config.lazy_views {
+            for (idx, fields) in crate::lazy_view::oneof_groups(msg) {
+                let Some(enum_ident) = oneof_idents.get(&idx) else {
+                    continue;
+                };
+                if !crate::lazy_view::has_lazy_variant(scope, &fields) {
+                    continue;
+                }
+                let lazy_ident = format_ident!("{}LazyView", enum_ident);
+                if candidates.iter().any(|c| lazy_ident == c.name) {
+                    continue;
+                }
+                candidates.push(ReexportCandidate {
+                    name: lazy_ident.to_string(),
+                    tokens: crate::feature_gates::cfg_block(
+                        quote! { #inline pub use #lazy_view_prefix #enum_ident as #lazy_ident; },
+                        views_gate,
+                    ),
+                });
+            }
         }
     }
 
