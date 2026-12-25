@@ -322,15 +322,9 @@ fn message_uses_size_cache(
         Type::TYPE_GROUP => true,
         _ => false,
     };
-    let oneof_nested = |f: &FieldDescriptorProto| {
-        matches!(
-            effective_type(ctx, f, features),
-            Type::TYPE_MESSAGE | Type::TYPE_GROUP
-        )
-    };
     fields.iter().any(|kind| match kind {
         FieldKind::Scalar(f) | FieldKind::Repeated(f) => is_nested(f),
-        FieldKind::Oneof { fields, .. } => fields.iter().copied().any(oneof_nested),
+        FieldKind::Oneof { fields, .. } => fields.iter().copied().any(is_nested),
         FieldKind::Map(f) => find_map_entry_fields(msg, f)
             .map(|(_, val_fd)| {
                 effective_type_in_map_entry(ctx, val_fd, features) == Type::TYPE_MESSAGE
@@ -588,6 +582,8 @@ pub fn generate_message_impl(
         }
     };
 
+    let wire_type_mismatch_arms = wire_type_mismatch_arms(ctx, msg, features)?;
+
     let unknown_fields_clear_stmt = if preserve_unknown_fields {
         quote! { self.__buffa_unknown_fields.clear(); }
     } else {
@@ -725,6 +721,7 @@ pub fn generate_message_impl(
                     use ::buffa::Enumeration as _;
                     match (tag.field_number(), tag.wire_type()) {
                         #(#merge_arms)*
+                        #wire_type_mismatch_arms
                         #unknown_fields_merge_arm
                     }
                     ::core::result::Result::Ok(())
@@ -758,29 +755,22 @@ pub fn generate_message_impl(
 /// `MapView`, `MessageFieldView`).
 /// Compute-size / write-to pair for a lazy message field: each recorded
 /// fragment is re-emitted as one LengthDelimited occurrence, byte-for-byte
-/// and **without validation**. `accessor` is `fragments` (singular) or
-/// `raw_elements` (repeated).
+/// and **without validation**. `fragments` is the expression that gives them.
 fn lazy_fragment_encode_stmts(
-    ctx: &CodeGenContext,
     field: &FieldDescriptorProto,
-    accessor: TokenStream,
+    fragments: TokenStream,
 ) -> Result<(TokenStream, TokenStream), CodeGenError> {
-    let field_name = field
-        .name
-        .as_deref()
-        .ok_or(CodeGenError::MissingField("field.name"))?;
     let field_number = validated_field_number(field)?;
-    let ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
     let ld_tag_len = tag_encoded_len(field_number, 2);
     let compute = quote! {
-        for __frag in self.#ident.#accessor() {
+        for __frag in #fragments {
             size += #ld_tag_len
                 + ::buffa::encoding::varint_len(__frag.len() as u64) as u64
                 + __frag.len() as u64;
         }
     };
     let write = quote! {
-        for __frag in self.#ident.#accessor() {
+        for __frag in #fragments {
             ::buffa::encoding::Tag::new(
                 #field_number,
                 ::buffa::encoding::WireType::LengthDelimited,
@@ -803,7 +793,7 @@ pub(crate) fn build_view_encode_methods(
     preserve_unknown_fields: bool,
     features: &ResolvedFeatures,
     oneof_idents: &std::collections::HashMap<usize, proc_macro2::Ident>,
-    view_oneof_prefix: &TokenStream,
+    view_oneof_prefix: crate::view::OneofPrefix<'_>,
     is_lazy: Option<&dyn Fn(&FieldDescriptorProto) -> bool>,
     vis: &TokenStream,
 ) -> Result<TokenStream, CodeGenError> {
@@ -821,12 +811,16 @@ pub(crate) fn build_view_encode_methods(
     for kind in &fields {
         match kind {
             FieldKind::Scalar(f) if lazy_message(f) => {
-                let (compute, write) = lazy_fragment_encode_stmts(ctx, f, quote! { fragments })?;
+                let ident = ctx.field_ident(f.name.as_deref().unwrap_or(""), f.number.unwrap_or(0));
+                let (compute, write) =
+                    lazy_fragment_encode_stmts(f, quote! { self.#ident.fragments() })?;
                 compute_stmts.push(compute);
                 write_stmts.push(write);
             }
             FieldKind::Repeated(f) if lazy_message(f) => {
-                let (compute, write) = lazy_fragment_encode_stmts(ctx, f, quote! { raw_elements })?;
+                let ident = ctx.field_ident(f.name.as_deref().unwrap_or(""), f.number.unwrap_or(0));
+                let (compute, write) =
+                    lazy_fragment_encode_stmts(f, quote! { self.#ident.raw_elements() })?;
                 compute_stmts.push(compute);
                 write_stmts.push(write);
             }
@@ -871,7 +865,8 @@ pub(crate) fn build_view_encode_methods(
                 fields,
             } => {
                 let field_ident = ctx.oneof_ident(name);
-                let qualified: TokenStream = quote! { #view_oneof_prefix #enum_ident };
+                let prefix = view_oneof_prefix(fields);
+                let qualified: TokenStream = quote! { #prefix #enum_ident };
                 let mut size_arms: Vec<TokenStream> = Vec::new();
                 let mut write_arms: Vec<TokenStream> = Vec::new();
                 for field in fields {
@@ -883,6 +878,23 @@ pub(crate) fn build_view_encode_methods(
                             .as_deref()
                             .ok_or(CodeGenError::MissingField("field.name"))?,
                     );
+                    if lazy_message(field) {
+                        let (compute, write) =
+                            lazy_fragment_encode_stmts(field, quote! { __fragments })?;
+                        // A variant set to a default message has no fragment, but
+                        // it's still set.
+                        let fragments = quote! {
+                            let __fragments: &[&[u8]] = match x.fragments() {
+                                [] => &[&[]],
+                                fragments => fragments,
+                            };
+                        };
+                        size_arms
+                            .push(quote! { #qualified::#variant(x) => { #fragments #compute } });
+                        write_arms
+                            .push(quote! { #qualified::#variant(x) => { #fragments #write } });
+                        continue;
+                    }
                     let tag_len = tag_encoded_len(field_number, wire_type_byte(ty));
                     size_arms.push(oneof_size_arm(&qualified, &variant, tag_len, ty));
                     write_arms.push(oneof_write_arm(&qualified, &variant, field_number, ty));
@@ -918,8 +930,7 @@ pub(crate) fn build_view_encode_methods(
     };
 
     // Lazy bodies call ViewEncode methods on *eager* sub-views (groups, map
-    // values, oneof variants); the eager bodies live inside the ViewEncode
-    // impl itself where the trait is implicitly in scope.
+    // values); the eager bodies live inside the ViewEncode impl itself where the trait is implicitly in scope.
     let lazy_use = if is_lazy.is_some() {
         quote! {
             #[allow(unused_imports)]
@@ -1557,10 +1568,44 @@ pub(crate) fn is_non_default_expr(ty: Type, field_ident: &Ident) -> TokenStream 
 /// as type `ty`.
 ///
 /// The arm matches one wire type. A record of the field with any other wire
-/// type reaches the `_` arm, which treats it as an unknown field.
+/// type reaches the `_` arm, which treats it as an unknown field, or an arm of
+/// [`wire_type_mismatch_arms`].
 pub(crate) fn field_arm_pattern(field_number: u32, ty: Type) -> TokenStream {
     let wire_type = wire_type_token(ty);
     quote! { (#field_number, #wire_type) }
+}
+
+/// The match arms that return an error for a field of `msg` with an unexpected
+/// wire type, under `reject_wire_type_mismatch`. They go after the arms that
+/// read the fields, and before the `_` arm.
+pub(crate) fn wire_type_mismatch_arms(
+    ctx: &CodeGenContext,
+    msg: &DescriptorProto,
+    features: &ResolvedFeatures,
+) -> Result<TokenStream, CodeGenError> {
+    if !ctx.config.reject_wire_type_mismatch {
+        return Ok(quote! {});
+    }
+    let mut arms = Vec::with_capacity(msg.field.len());
+    for field in &msg.field {
+        let mut ty = effective_type(ctx, field, features);
+        // A packable field is read from two wire types. The error names the
+        // packed one.
+        let is_packable = field.label == Some(Label::LABEL_REPEATED) && is_packed_type(ty);
+        if is_packable || crate::message::is_map_field(msg, field) {
+            ty = Type::TYPE_BYTES;
+        }
+        let number = validated_field_number(field)?;
+        let expected = wire_type_token(ty);
+        arms.push(quote! {
+            (#number, _) => {
+                return ::core::result::Result::Err(
+                    ::buffa::encoding::wire_type_mismatch(tag, #expected),
+                );
+            }
+        });
+    }
+    Ok(quote! { #(#arms)* })
 }
 
 /// Compute the varint length of a tag value at codegen time.
@@ -1964,7 +2009,7 @@ fn charge_boxed_message(
         return quote! {};
     }
     quote! {
-        ctx.register_element_memory(::buffa::__private::boxed_message_footprint(&self.#ident))?;
+        ctx.register_boxed_message(::buffa::__private::boxed_message_footprint(&self.#ident))?;
     }
 }
 
@@ -2752,7 +2797,7 @@ fn oneof_merge_arm(
     };
     // A boxed value is allocated outside the parent message, so it is charged.
     let charge = if boxed {
-        quote! { ctx.register_element_memory(::buffa::__private::element_footprint(&val))?; }
+        quote! { ctx.register_boxed_message(::buffa::__private::element_footprint(&val))?; }
     } else {
         quote! {}
     };

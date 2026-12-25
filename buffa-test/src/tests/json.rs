@@ -956,3 +956,82 @@ fn test_json_mixed_value_field_null_forwarding() {
     assert!(!decoded.dynamic.is_set());
     let _ = NullValue::NULL_VALUE; // silence unused import if not needed
 }
+
+#[test]
+fn messages_named_like_generated_helpers_round_trip() {
+    use crate::json_types::{__buffa::oneof::_s, _S, _V};
+
+    let json = r#"{"value":1,"items":[{"value":2,"text":"a"}],"visitor":{"value":3}}"#;
+    let message: _S = serde_json::from_str(json).unwrap();
+    assert!(matches!(&message.kind, Some(_s::Kind::Visitor(v)) if v.value == 3));
+    let first: &_V = &message.items[0];
+    assert_eq!(first.value, 2);
+    assert_eq!(serde_json::to_string(&message).unwrap(), json);
+
+    let json = r#"{"nested":{},"items":[{"byName":{"a":{}}}]}"#;
+    let message: crate::json_types::__Visitor = serde_json::from_str(json).unwrap();
+    assert!(message.items[0].by_name.contains_key("a"));
+    assert_eq!(serde_json::to_string(&message).unwrap(), json);
+}
+
+#[test]
+fn test_json_flattened_message_field() {
+    use crate::json_types::Scalar;
+    use buffa::{Inline, MessageField};
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Outer {
+        id: i32,
+        #[serde(flatten)]
+        boxed: MessageField<Scalar, Box<Scalar>>,
+    }
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct OuterInline {
+        id: i32,
+        #[serde(flatten)]
+        inline: MessageField<Scalar, Inline<Scalar>>,
+    }
+
+    let json = r#"{"id":1,"int32Val":2}"#;
+    let outer: Outer = serde_json::from_str(json).unwrap();
+    assert_eq!((outer.id, outer.boxed.int32_val), (1, 2));
+    assert_eq!(serde_json::to_string(&outer).unwrap(), json);
+    let outer: OuterInline = serde_json::from_str(json).unwrap();
+    assert_eq!((outer.id, outer.inline.int32_val), (1, 2));
+    assert_eq!(serde_json::to_string(&outer).unwrap(), json);
+}
+
+#[test]
+fn test_json_nested_messages_fit_the_stack() {
+    use crate::json_types::Deep;
+
+    assert!(std::mem::size_of::<Deep>() > 3000);
+    // Close to `serde_json`'s limit of 128 nested values.
+    for (open, close, levels) in [
+        (r#"{"singular":"#, "}", 125),
+        (r#"{"member":"#, "}", 125),
+        (r#"{"repeated":["#, "]}", 62),
+        (r#"{"byName":{"":"#, "}}", 62),
+        (r#"{"byNumber":{"1":"#, "}}", 62),
+        (r#"{"list":{"items":["#, "]}}", 41),
+    ] {
+        let json = format!("{}{{}}{}", open.repeat(levels), close.repeat(levels));
+        std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || serde_json::from_str::<Deep>(&json).map(drop))
+            .unwrap()
+            .join()
+            .unwrap()
+            .unwrap();
+    }
+}
+
+#[test]
+fn test_json_message_must_be_an_object_with_distinct_keys() {
+    use crate::json_types::{MixedOneofAndFields, Scalar};
+
+    assert!(serde_json::from_str::<Scalar>("[1]").is_err());
+    assert!(serde_json::from_str::<Scalar>(r#"{"int32Val":1,"int32_val":1}"#).is_err());
+    assert!(serde_json::from_str::<MixedOneofAndFields>(r#"{"id":1,"id":1}"#).is_err());
+    assert!(serde_json::from_str::<MixedOneofAndFields>(r#"{"num":1,"num":null}"#).is_err());
+}

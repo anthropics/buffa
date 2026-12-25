@@ -1350,6 +1350,17 @@ fn string_key_map_deserializes_string_keys() {
 }
 
 #[test]
+fn string_key_map_reads_values_without_a_default() {
+    #[derive(serde::Deserialize)]
+    struct NoDefault(i32);
+
+    let mut d = serde_json::Deserializer::from_str(r#"{"1":2}"#);
+    let map: std::collections::HashMap<i32, NoDefault> =
+        string_key_map::deserialize(&mut d).unwrap();
+    assert_eq!(map[&1].0, 2);
+}
+
+#[test]
 fn string_key_map_null_returns_empty() {
     let v: SerdeStringKeyMap = serde_json::from_str("null").unwrap();
     assert!(v.0.is_empty());
@@ -1649,6 +1660,38 @@ fn opt_closed_enum_none_roundtrip() {
     assert_eq!(json, "null");
     let recovered: SerdeOptClosedEnum = serde_json::from_str(&json).unwrap();
     assert_eq!(recovered.0, None);
+}
+
+// The input ends inside the array or object, so reading its contents would give
+// an end-of-input error.
+#[test]
+fn enum_fields_reject_an_array_or_object_before_reading_it() {
+    type StrDe<'a> = serde_json::Deserializer<serde_json::de::StrRead<'a>>;
+    type Map<V> = std::collections::HashMap<alloc::string::String, V>;
+
+    fn check<T>(prefix: &str, read: fn(&mut StrDe<'_>) -> Result<T, serde_json::Error>) {
+        for (value, found) in [("[[1], ", "sequence"), (r#"{"a": 1, "#, "map")] {
+            let json = alloc::format!("{prefix}{value}");
+            let err = read(&mut serde_json::Deserializer::from_str(&json))
+                .err()
+                .unwrap();
+            let expected = alloc::format!("invalid type: {found}");
+            assert!(err.to_string().contains(&expected), "{json}: {err}");
+        }
+    }
+
+    check("", |d| opt_enum::deserialize::<Color, _>(d));
+    check("", |d| opt_closed_enum::deserialize::<Color, _>(d));
+    check("[", |d| repeated_enum::deserialize::<Color, Vec<_>, _>(d));
+    check("[", |d| {
+        repeated_closed_enum::deserialize::<Color, Vec<_>, _>(d)
+    });
+    check(r#"{"k": "#, |d| {
+        map_enum::deserialize::<Map<crate::EnumValue<Color>>, _>(d)
+    });
+    check(r#"{"k": "#, |d| {
+        map_closed_enum::deserialize::<Map<Color>, _>(d)
+    });
 }
 
 // ── repeated_closed_enum tests ────────────────────────────────────────

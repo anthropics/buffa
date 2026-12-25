@@ -36,8 +36,9 @@
 //! [`Extension::new`] and [`Extension::with_default`] panic if the extension
 //! field number is 0 or greater than `i32::MAX`.
 //!
-//! [`extension`], [`extension_or_default`], [`set_extension`],
-//! [`try_set_extension`], and [`clear_extension`] panic if the descriptor's
+//! [`extension`], [`extension_with_options`], [`extension_or_default`],
+//! [`set_extension`], [`try_set_extension`], and [`clear_extension`] panic if
+//! the descriptor's
 //! [`extendee`](Extension::extendee) does not match the extendee message's
 //! [`PROTO_FQN`](ExtensionSet::PROTO_FQN). This catches bugs like
 //! `field_options.extension(&MESSAGE_LEVEL_OPTION)` at the first call site
@@ -71,6 +72,7 @@
 //! `Output` is therefore `Option<T>`, not `T` with a sentinel.
 //!
 //! [`extension`]: ExtensionSet::extension
+//! [`extension_with_options`]: ExtensionSet::extension_with_options
 //! [`set_extension`]: ExtensionSet::set_extension
 //! [`try_set_extension`]: ExtensionSet::try_set_extension
 //! [`clear_extension`]: ExtensionSet::clear_extension
@@ -79,8 +81,9 @@
 
 use core::marker::PhantomData;
 
-use crate::error::EncodeError;
+use crate::error::{DecodeError, EncodeError};
 use crate::unknown_fields::UnknownFields;
+use crate::DecodeOptions;
 
 /// Typed extension descriptor.
 ///
@@ -259,6 +262,26 @@ pub trait ExtensionCodec {
     /// Decode this extension's value from the extendee's unknown fields.
     fn decode(number: u32, fields: &UnknownFields) -> Self::Output;
 
+    /// Decode as [`decode`](Self::decode) does, but under the recursion,
+    /// unknown-field and element-memory limits of `options`, and return an
+    /// error if the value exceeds one of them.
+    ///
+    /// Defaults to `decode` and ignores `options`, which is correct for a
+    /// scalar codec. Override it in a codec that decodes messages. One that
+    /// wraps [`MessageCodec`](codecs::MessageCodec) forwards to its
+    /// `decode_with_options`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`DecodeError`] for the limit that the value exceeds.
+    fn decode_with_options(
+        number: u32,
+        fields: &UnknownFields,
+        _options: &DecodeOptions,
+    ) -> Result<Self::Output, DecodeError> {
+        Ok(Self::decode(number, fields))
+    }
+
     /// Encode `value` into the extendee's unknown fields.
     ///
     /// The caller is responsible for clearing any prior occurrences (see
@@ -278,7 +301,9 @@ pub trait ExtensionCodec {
     ///
     /// Returns [`EncodeError::MessageTooLarge`] if a message-typed value's
     /// encoded size exceeds the 2 GiB protobuf limit
-    /// ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)).
+    /// ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)), and
+    /// [`EncodeError::InvalidGroup`] if a group-encoded value nests groups too
+    /// deeply or has too many fields.
     fn try_encode(
         number: u32,
         value: Self::Value,
@@ -289,11 +314,23 @@ pub trait ExtensionCodec {
     ///
     /// # Panics
     ///
-    /// Panics if `try_encode` fails — i.e. a message-typed value's encoded
-    /// size exceeds the 2 GiB protobuf limit.
+    /// Panics if `try_encode` fails.
+    #[track_caller]
     fn encode(number: u32, value: Self::Value, fields: &mut UnknownFields) {
-        Self::try_encode(number, value, fields)
-            .unwrap_or_else(|_| crate::message::encode_size_overflow())
+        if let Err(err) = Self::try_encode(number, value, fields) {
+            panic_on_encode_error(&err);
+        }
+    }
+}
+
+/// The panic of every infallible method that wraps a `try_*` one here.
+#[cold]
+#[inline(never)]
+#[track_caller]
+fn panic_on_encode_error(err: &EncodeError) -> ! {
+    match err {
+        EncodeError::MessageTooLarge => crate::message::encode_size_overflow(),
+        err => panic!("{err} (the try_* variant of this method returns this as an error instead)"),
     }
 }
 
@@ -342,13 +379,15 @@ pub trait ExtensionSet {
     /// For repeated: `Vec<T>`, in wire order. A record that is malformed for
     /// this codec is skipped.
     ///
-    /// One decode budget covers every record of one extension. It is always
-    /// the crate default, whatever `DecodeOptions` decoded the carrier. For a
-    /// repeated message or group extension, each element's `size_of` is
-    /// charged to
-    /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](crate::DEFAULT_ELEMENT_MEMORY_LIMIT)
-    /// before the element is built, and the elements of the repeated and map
-    /// fields inside it are charged as it decodes. A charge is never
+    /// One decode budget covers every record of one extension, whatever
+    /// `DecodeOptions` decoded the carrier. It is the crate default, except
+    /// that the element-memory budget of a message or group extension is 32
+    /// bytes for each encoded byte of its records, but at least
+    /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](crate::DEFAULT_ELEMENT_MEMORY_LIMIT) and
+    /// at most 256 MiB.
+    /// For a repeated one, each element's `size_of` is charged before the
+    /// element is built, and the elements of the repeated and map fields
+    /// inside it are charged as it decodes. A charge is never
     /// refunded, also for an element that is skipped, so the budget bounds
     /// the element storage that one call builds. The contents of strings
     /// and bytes are outside this budget.
@@ -359,10 +398,9 @@ pub trait ExtensionSet {
     /// skipped like a malformed one, so only the element budget ends the
     /// list.
     ///
-    /// For a message or group extension each record is one element. To learn
-    /// whether elements are missing, compare the returned length with the
-    /// number of records in [`unknown_fields`](Self::unknown_fields) whose
-    /// `number` is [`ext.number()`](Extension::number).
+    /// To get an error for a value that exceeds a limit, or to change the
+    /// limits, use
+    /// [`extension_with_options`](Self::extension_with_options).
     ///
     /// # Panics
     ///
@@ -373,27 +411,66 @@ pub trait ExtensionSet {
         C::decode(ext.number, self.unknown_fields())
     }
 
+    /// Read an extension value under the recursion, unknown-field and
+    /// element-memory limits of `options`.
+    ///
+    /// This is [`extension`](Self::extension) except that it returns an error,
+    /// and not `None` or a shorter list, if the value exceeds one of these
+    /// limits. A malformed record still reads as `None` or is skipped. The
+    /// maximum message size in `options` does not apply.
+    ///
+    /// The limits apply as given. `extension` raises its element-memory limit
+    /// for large records, so [`DecodeOptions::new`] can reject a value that
+    /// `extension` returns whole.
+    ///
+    /// A codec written outside this crate ignores `options`, and reads the value
+    /// as `extension` does, unless it overrides
+    /// [`ExtensionCodec::decode_with_options`]. That includes a codec that wraps
+    /// [`MessageCodec`](codecs::MessageCodec).
+    ///
+    /// [`Repeated`](codecs::Repeated) applies `options` also with a
+    /// [`SingularCodec`](codecs::SingularCodec) written outside this crate. But
+    /// such a codec returns `None` for every element that it cannot decode, so an
+    /// element over the recursion or unknown-field limit is skipped, and the
+    /// result is `Ok` with a shorter list. The element-memory limit is reported
+    /// only if the codec spends the rest of the budget, as
+    /// [`decode_one_ctx`](codecs::SingularCodec::decode_one_ctx) describes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`DecodeError`] for the limit that the value exceeds.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `ext.extendee()` does not match `Self::PROTO_FQN`.
+    #[track_caller]
+    fn extension_with_options<C: ExtensionCodec>(
+        &self,
+        ext: &Extension<C>,
+        options: &DecodeOptions,
+    ) -> Result<C::Output, DecodeError> {
+        assert_extendee(ext, Self::PROTO_FQN);
+        C::decode_with_options(ext.number, self.unknown_fields(), options)
+    }
+
     /// Write an extension value, replacing any prior occurrences.
     ///
     /// # Panics
     ///
     /// Panics if `ext.extendee()` does not match `Self::PROTO_FQN`.
     ///
-    /// Message-typed extension values are encoded to wire bytes on `set`,
-    /// so this also panics if the value's encoded size exceeds the 2 GiB
-    /// protobuf limit ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)) —
-    /// see [`try_set_extension`](Self::try_set_extension) for the
-    /// error-returning variant.
+    /// Also panics if a message-typed value cannot be encoded.
+    /// [`try_set_extension`](Self::try_set_extension) returns an error instead.
     #[track_caller]
     fn set_extension<C: ExtensionCodec>(&mut self, ext: &Extension<C>, value: C::Value) {
-        self.try_set_extension(ext, value)
-            .unwrap_or_else(|_| crate::message::encode_size_overflow())
+        if let Err(err) = self.try_set_extension(ext, value) {
+            panic_on_encode_error(&err);
+        }
     }
 
     /// Write an extension value, replacing any prior occurrences —
-    /// returning an error instead of panicking if a message-typed value's
-    /// encoded size exceeds the 2 GiB protobuf limit
-    /// ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)).
+    /// returning an error instead of panicking if the value cannot be
+    /// encoded.
     ///
     /// On `Err`, the extendee's unknown fields are unchanged — prior
     /// occurrences are retained.
@@ -401,7 +478,10 @@ pub trait ExtensionSet {
     /// # Errors
     ///
     /// Returns [`EncodeError::MessageTooLarge`] if a message-typed value's
-    /// encoded size exceeds the limit. Scalar-typed extensions cannot fail.
+    /// encoded size exceeds the 2 GiB protobuf limit
+    /// ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)), and
+    /// [`EncodeError::InvalidGroup`] if a group-encoded value nests groups too
+    /// deeply or has too many fields. Scalar-typed extensions cannot fail.
     ///
     /// # Panics
     ///
@@ -493,6 +573,7 @@ pub trait ExtensionSet {
 pub mod codecs {
     use core::marker::PhantomData;
 
+    use alloc::borrow::Cow;
     use alloc::string::String;
     use alloc::vec::Vec;
     use bytes::Buf;
@@ -503,6 +584,7 @@ pub mod codecs {
         zigzag_decode_i32, zigzag_decode_i64, zigzag_encode_i32, zigzag_encode_i64,
     };
     use crate::unknown_fields::{UnknownField, UnknownFieldData, UnknownFields};
+    use crate::{DecodeContext, DecodeError, DecodeOptions};
 
     use super::ExtensionCodec;
 
@@ -552,6 +634,17 @@ pub mod codecs {
             Self::decode_one(data)
         }
 
+        /// [`decode_one_ctx`](Self::decode_one_ctx) that also reports why a value
+        /// did not decode. `Ok(None)` means that the reason is not known. The
+        /// message and group codecs override this and always give the reason.
+        #[doc(hidden)]
+        fn try_decode_one_ctx(
+            data: &UnknownFieldData,
+            ctx: DecodeContext<'_>,
+        ) -> Result<Option<Self::Value>, DecodeError> {
+            Ok(Self::decode_one_ctx(data, ctx))
+        }
+
         /// Decode all values from a packed `LengthDelimited` payload.
         ///
         /// Non-packable types (string, bytes, message) **must leave `out`
@@ -575,17 +668,23 @@ pub mod codecs {
         ///
         /// Returns [`EncodeError::MessageTooLarge`](crate::EncodeError::MessageTooLarge)
         /// if a message-typed value's encoded size exceeds the 2 GiB
-        /// protobuf limit ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)).
+        /// protobuf limit ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)),
+        /// and [`EncodeError::InvalidGroup`](crate::EncodeError::InvalidGroup)
+        /// if a group-encoded value nests groups too deeply or has too many
+        /// fields.
         fn try_encode_one(value: &Self::Value) -> Result<UnknownFieldData, crate::EncodeError>;
 
         /// Panicking wrapper over [`try_encode_one`](Self::try_encode_one).
         ///
         /// # Panics
         ///
-        /// Panics if `try_encode_one` fails — i.e. a message-typed value's
-        /// encoded size exceeds the 2 GiB protobuf limit.
+        /// Panics if `try_encode_one` fails.
+        #[track_caller]
         fn encode_one(value: &Self::Value) -> UnknownFieldData {
-            Self::try_encode_one(value).unwrap_or_else(|_| crate::message::encode_size_overflow())
+            match Self::try_encode_one(value) {
+                Ok(data) => data,
+                Err(err) => super::panic_on_encode_error(&err),
+            }
         }
     }
 
@@ -767,6 +866,11 @@ pub mod codecs {
                     }
                 }
                 fn decode_packed(bytes: &[u8], out: &mut Vec<$ty>) {
+                    // Full elements are known from the wire length. Avoid
+                    // repeated Vec growth for long packed extension fields.
+                    if bytes.len() >= 64 {
+                        out.reserve(bytes.len() / 4);
+                    }
                     let mut buf = bytes;
                     while buf.remaining() >= 4 {
                         let $d = buf.get_u32_le();
@@ -826,6 +930,9 @@ pub mod codecs {
                     }
                 }
                 fn decode_packed(bytes: &[u8], out: &mut Vec<$ty>) {
+                    if bytes.len() >= 128 {
+                        out.reserve(bytes.len() / 8);
+                    }
                     let mut buf = bytes;
                     while buf.remaining() >= 8 {
                         let $d = buf.get_u64_le();
@@ -957,19 +1064,18 @@ pub mod codecs {
         type Value = M;
         type Output = Option<M>;
         fn decode(number: u32, fields: &UnknownFields) -> Option<M> {
-            let mut msg: Option<M> = None;
-            let (limit, elem) = extension_decode_cells();
-            let ctx = crate::DecodeContext::new(crate::RECURSION_LIMIT, &limit)
-                .with_element_memory(&elem);
-            for f in fields.iter().filter(|f| f.number == number) {
-                if let UnknownFieldData::LengthDelimited(bytes) = &f.data {
-                    let m = msg.get_or_insert_with(M::default);
-                    if m.merge(&mut &bytes[..], ctx).is_err() {
-                        return None;
-                    }
-                }
-            }
-            msg
+            Self::decode_with_options(number, fields, &stored_options(number, fields, true))
+                .unwrap_or_default()
+        }
+        fn decode_with_options(
+            number: u32,
+            fields: &UnknownFields,
+            options: &DecodeOptions,
+        ) -> Result<Option<M>, DecodeError> {
+            merge_records(number, fields, options, |data| match data {
+                UnknownFieldData::LengthDelimited(bytes) => Some(Cow::Borrowed(&bytes[..])),
+                _ => None,
+            })
         }
         fn try_encode(
             number: u32,
@@ -996,12 +1102,18 @@ pub mod codecs {
                 _ => None,
             }
         }
-        fn decode_one_ctx(data: &UnknownFieldData, ctx: crate::DecodeContext<'_>) -> Option<M> {
+        fn decode_one_ctx(data: &UnknownFieldData, ctx: DecodeContext<'_>) -> Option<M> {
+            Self::try_decode_one_ctx(data, ctx).unwrap_or_default()
+        }
+        fn try_decode_one_ctx(
+            data: &UnknownFieldData,
+            ctx: DecodeContext<'_>,
+        ) -> Result<Option<M>, DecodeError> {
             match data {
                 UnknownFieldData::LengthDelimited(bytes) => {
-                    decode_charged(ctx, |m: &mut M| m.merge(&mut &bytes[..], ctx))
+                    decode_charged(ctx, |m: &mut M| m.merge(&mut &bytes[..], ctx)).map(Some)
                 }
-                _ => None,
+                _ => Err(DecodeError::InvalidWireType(data.wire_type_value() as u32)),
             }
         }
         fn decode_packed(_bytes: &[u8], _out: &mut Vec<M>) {}
@@ -1034,35 +1146,31 @@ pub mod codecs {
         type Value = M;
         type Output = Option<M>;
         fn decode(number: u32, fields: &UnknownFields) -> Option<M> {
-            let mut msg: Option<M> = None;
-            let (limit, elem) = extension_decode_cells();
-            let ctx = crate::DecodeContext::new(crate::RECURSION_LIMIT, &limit)
-                .with_element_memory(&elem);
-            for f in fields.iter().filter(|f| f.number == number) {
-                if let UnknownFieldData::Group(inner) = &f.data {
-                    let m = msg.get_or_insert_with(M::default);
+            Self::decode_with_options(number, fields, &stored_options(number, fields, true))
+                .unwrap_or_default()
+        }
+        fn decode_with_options(
+            number: u32,
+            fields: &UnknownFields,
+            options: &DecodeOptions,
+        ) -> Result<Option<M>, DecodeError> {
+            merge_records(number, fields, options, |data| match data {
+                UnknownFieldData::Group(inner) => {
                     let mut buf = Vec::with_capacity(inner.encoded_len());
                     inner.write_to(&mut buf);
-                    if m.merge(&mut &buf[..], ctx).is_err() {
-                        return None;
-                    }
+                    Some(Cow::Owned(buf))
                 }
-            }
-            msg
+                _ => None,
+            })
         }
         fn try_encode(
             number: u32,
             value: M,
             fields: &mut UnknownFields,
         ) -> Result<(), crate::EncodeError> {
-            let bytes = value.try_encode_to_vec()?;
-            // We just encoded `value` — re-decoding its bytes cannot fail
-            // unless there's a bug in the Message encoder itself.
-            let inner = UnknownFields::decode_from_slice(&bytes)
-                .expect("BUG: re-decoding freshly-encoded message bytes failed");
             fields.push(UnknownField {
                 number,
-                data: UnknownFieldData::Group(inner),
+                data: Self::try_encode_one(&value)?,
             });
             Ok(())
         }
@@ -1082,14 +1190,21 @@ pub mod codecs {
                 _ => None,
             }
         }
-        fn decode_one_ctx(data: &UnknownFieldData, ctx: crate::DecodeContext<'_>) -> Option<M> {
+        fn decode_one_ctx(data: &UnknownFieldData, ctx: DecodeContext<'_>) -> Option<M> {
+            Self::try_decode_one_ctx(data, ctx).unwrap_or_default()
+        }
+        fn try_decode_one_ctx(
+            data: &UnknownFieldData,
+            ctx: DecodeContext<'_>,
+        ) -> Result<Option<M>, DecodeError> {
             match data {
                 UnknownFieldData::Group(inner) => decode_charged(ctx, |m: &mut M| {
                     let mut buf = Vec::with_capacity(inner.encoded_len());
                     inner.write_to(&mut buf);
                     m.merge(&mut &buf[..], ctx)
-                }),
-                _ => None,
+                })
+                .map(Some),
+                _ => Err(DecodeError::InvalidWireType(data.wire_type_value() as u32)),
             }
         }
         // Groups are never packed — leave `out` unmodified (see
@@ -1097,10 +1212,10 @@ pub mod codecs {
         fn decode_packed(_bytes: &[u8], _out: &mut Vec<M>) {}
         fn try_encode_one(value: &M) -> Result<UnknownFieldData, crate::EncodeError> {
             let bytes = value.try_encode_to_vec()?;
-            // We just encoded `value` — re-decoding cannot fail.
-            let inner = UnknownFields::decode_from_slice(&bytes)
-                .expect("BUG: re-decoding freshly-encoded message bytes failed");
-            Ok(UnknownFieldData::Group(inner))
+            let limit = core::cell::Cell::new(crate::DEFAULT_UNKNOWN_FIELD_LIMIT);
+            UnknownFields::decode_in_group(&bytes, &limit)
+                .map(UnknownFieldData::Group)
+                .map_err(crate::EncodeError::InvalidGroup)
         }
     }
 
@@ -1120,6 +1235,15 @@ pub mod codecs {
         type Output = Vec<C::Value>;
         fn decode(number: u32, fields: &UnknownFields) -> Vec<C::Value> {
             decode_repeated::<C>(number, fields)
+        }
+        fn decode_with_options(
+            number: u32,
+            fields: &UnknownFields,
+            options: &DecodeOptions,
+        ) -> Result<Vec<C::Value>, DecodeError> {
+            let mut out = Vec::new();
+            options.with_context(|ctx| extend_repeated::<C>(number, fields, ctx, &mut out))?;
+            Ok(out)
         }
         fn try_encode(
             number: u32,
@@ -1165,7 +1289,10 @@ pub mod codecs {
             if value.is_empty() {
                 return Ok(());
             }
-            let mut buf = Vec::new();
+            // Each packed scalar needs at least one wire byte. Keep a minimum
+            // capacity of eight bytes for tiny vectors, then use that lower
+            // bound for larger vectors.
+            let mut buf = Vec::with_capacity(value.len().max(8));
             for v in &value {
                 C::encode_packed(v, &mut buf);
             }
@@ -1177,24 +1304,76 @@ pub mod codecs {
         }
     }
 
-    /// A decode context whose budgets are shared across every record of one
-    /// extension field.
+    /// Limits for a decode whose caller cannot pass any. A `DecodeOptions` used
+    /// to decode the carrier does not reach here.
+    pub(crate) fn stored_options(
+        number: u32,
+        fields: &UnknownFields,
+        outermost: bool,
+    ) -> DecodeOptions {
+        let records = fields.iter().filter(|f| f.number == number);
+        let len = records.map(UnknownField::encoded_len).sum();
+        DecodeOptions::for_stored_bytes(len, outermost)
+    }
+
+    /// Decodes a singular extension for JSON or text output. Returns an error
+    /// only for the element-memory limit: a value over another limit reads as
+    /// absent, as a malformed one does.
+    #[cfg(any(feature = "json", feature = "text"))]
+    pub(crate) fn decode_for_output<M, C: ExtensionCodec<Output = Option<M>>>(
+        number: u32,
+        fields: &UnknownFields,
+        options: &DecodeOptions,
+    ) -> Result<Option<M>, DecodeError> {
+        match C::decode_with_options(number, fields, options) {
+            Err(e) if e != DecodeError::ElementMemoryLimitExceeded => Ok(None),
+            decoded => decoded,
+        }
+    }
+
+    /// As [`decode_for_output`], for a repeated extension: an element over
+    /// another limit is skipped.
+    #[cfg(any(feature = "json", feature = "text"))]
+    pub(crate) fn decode_repeated_for_output<C: SingularCodec>(
+        number: u32,
+        fields: &UnknownFields,
+        options: &DecodeOptions,
+    ) -> Result<Vec<C::Value>, DecodeError> {
+        let mut out = Vec::new();
+        match options.with_context(|ctx| extend_repeated::<C>(number, fields, ctx, &mut out)) {
+            Err(e @ DecodeError::ElementMemoryLimitExceeded) => Err(e),
+            Err(_) | Ok(()) => Ok(out),
+        }
+    }
+
+    /// Merges the records of a singular message or group extension into one
+    /// message. `payload` returns the encoded message in a record, or `None` for
+    /// a record of another wire type.
     ///
     /// `Message::merge_from_slice` mints fresh budget cells on each call, so
     /// merging N records one at a time gives each its own full allowance and
     /// turns the documented per-decode absolutes into per-record ones. An
     /// extension can carry arbitrarily many records, so that multiplies.
-    /// Building the cells once and reusing the (`Copy`) context keeps the
-    /// bound absolute.
-    ///
-    /// These are always the crate defaults: `ExtensionSet::extension` takes
-    /// no context, so a `DecodeOptions` used to decode the carrier does not
-    /// reach here.
-    fn extension_decode_cells() -> (core::cell::Cell<usize>, core::cell::Cell<usize>) {
-        (
-            core::cell::Cell::new(crate::DEFAULT_UNKNOWN_FIELD_LIMIT),
-            core::cell::Cell::new(crate::DEFAULT_ELEMENT_MEMORY_LIMIT),
-        )
+    /// Reusing one (`Copy`) context keeps the bound absolute.
+    fn merge_records<M: Message + Default>(
+        number: u32,
+        fields: &UnknownFields,
+        options: &DecodeOptions,
+        payload: impl Fn(&UnknownFieldData) -> Option<Cow<'_, [u8]>>,
+    ) -> Result<Option<M>, DecodeError> {
+        options.with_context(|ctx| {
+            let mut msg: Option<M> = None;
+            let records = fields.iter().filter(|f| f.number == number);
+            for bytes in records.filter_map(|f| payload(&f.data)) {
+                let m = msg.get_or_insert_with(M::default);
+                match m.merge(&mut &bytes[..], ctx) {
+                    Ok(()) => {}
+                    Err(e) if e.is_limit() => return Err(e),
+                    Err(_) => return Ok(None),
+                }
+            }
+            Ok(msg)
+        })
     }
 
     /// Decodes one element of a repeated message or group extension: charges
@@ -1206,12 +1385,12 @@ pub mod codecs {
     /// `extension()` call builds in total and not only what is live at once.
     /// When the failure is the element-memory budget itself, the rest of the
     /// budget is spent too. That does not add to the bound; it is how
-    /// `decode_repeated_with_context` learns that it must stop, so the list
+    /// `extend_repeated` learns that it must stop, so the list
     /// ends at the first element that does not fit.
     fn decode_charged<M: Default>(
-        ctx: crate::DecodeContext<'_>,
-        merge: impl FnOnce(&mut M) -> Result<(), crate::DecodeError>,
-    ) -> Option<M> {
+        ctx: DecodeContext<'_>,
+        merge: impl FnOnce(&mut M) -> Result<(), DecodeError>,
+    ) -> Result<M, DecodeError> {
         let decoded = ctx
             .register_element_memory(core::mem::size_of::<M>())
             .and_then(|()| {
@@ -1219,20 +1398,30 @@ pub mod codecs {
                 merge(&mut m)?;
                 Ok(m)
             });
-        if matches!(decoded, Err(crate::DecodeError::ElementMemoryLimitExceeded)) {
+        if matches!(decoded, Err(DecodeError::ElementMemoryLimitExceeded)) {
             ctx.exhaust_element_memory();
         }
-        decoded.ok()
+        decoded
     }
 
-    /// Decodes a repeated extension under the crate-default budgets.
+    /// Decodes a repeated extension for a caller that cannot pass limits.
     fn decode_repeated<C: SingularCodec>(number: u32, fields: &UnknownFields) -> Vec<C::Value> {
         // Every element stays live in the returned `Vec`, so one budget
         // covers all of them.
-        let (limit, elem) = extension_decode_cells();
-        let ctx =
-            crate::DecodeContext::new(crate::RECURSION_LIMIT, &limit).with_element_memory(&elem);
-        decode_repeated_with_context::<C>(number, fields, ctx)
+        stored_options(number, fields, true)
+            .with_context(|ctx| decode_repeated_with_context::<C>(number, fields, ctx))
+    }
+
+    /// [`extend_repeated`] for a caller that cannot report an error: returns the
+    /// elements that fit.
+    pub(super) fn decode_repeated_with_context<C: SingularCodec>(
+        number: u32,
+        fields: &UnknownFields,
+        ctx: DecodeContext<'_>,
+    ) -> Vec<C::Value> {
+        let mut out = Vec::new();
+        let _ = extend_repeated::<C>(number, fields, ctx, &mut out);
+        out
     }
 
     /// Shared repeated-decode logic: accepts both unpacked (one record per
@@ -1240,26 +1429,38 @@ pub mod codecs {
     ///
     /// A record that `decode_one_ctx` rejects is skipped, and the loop goes on
     /// to the next record. The exception is an element-memory budget that is
-    /// spent: the loop stops there and returns the elements decoded so far.
+    /// spent: the loop stops there and returns that error. An error for another
+    /// limit is the first one, returned after the last record. In each case
+    /// `out` holds the elements that decoded.
     /// [`MessageCodec`] and [`GroupCodec`] spend the whole budget when an
     /// element exceeds it, so a smaller element after it cannot be returned
     /// in its place.
-    pub(super) fn decode_repeated_with_context<C: SingularCodec>(
+    fn extend_repeated<C: SingularCodec>(
         number: u32,
         fields: &UnknownFields,
-        ctx: crate::DecodeContext<'_>,
-    ) -> Vec<C::Value> {
-        let mut out = Vec::new();
+        ctx: DecodeContext<'_>,
+        out: &mut Vec<C::Value>,
+    ) -> Result<(), DecodeError> {
+        // A scalar does not charge, so a budget of 0 from the start is not spent.
+        let has_budget = ctx.remaining_element_memory() != Some(0);
+        let mut result = Ok(());
         for f in fields.iter().filter(|f| f.number == number) {
-            if let Some(v) = C::decode_one_ctx(&f.data, ctx) {
-                out.push(v);
-            } else if ctx.remaining_element_memory() == Some(0) {
-                break;
-            } else if let UnknownFieldData::LengthDelimited(bytes) = &f.data {
-                C::decode_packed(bytes, &mut out);
+            match C::try_decode_one_ctx(&f.data, ctx) {
+                Ok(Some(v)) => out.push(v),
+                Err(e @ DecodeError::ElementMemoryLimitExceeded) => return Err(e),
+                Err(e) if e.is_limit() => result = result.and(Err(e)),
+                Err(_) => {}
+                Ok(None) if has_budget && ctx.remaining_element_memory() == Some(0) => {
+                    return Err(DecodeError::ElementMemoryLimitExceeded);
+                }
+                Ok(None) => {
+                    if let UnknownFieldData::LengthDelimited(bytes) = &f.data {
+                        C::decode_packed(bytes, out);
+                    }
+                }
             }
         }
-        out
+        result
     }
 }
 
@@ -1847,6 +2048,28 @@ mod tests {
     }
 
     #[test]
+    fn repeated_fixed64_packed_preserves_mixed_records_and_partial_tails() {
+        const E: Extension<Repeated<Fixed64>> = Extension::new(1, CARRIER);
+        for tail_len in 0..8 {
+            let mut c = Carrier::default();
+            c.unknown.push(UnknownField {
+                number: 1,
+                data: UnknownFieldData::Fixed64(u64::MAX),
+            });
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(&0x0102_0304_0506_0708_u64.to_le_bytes());
+            bytes.extend_from_slice(&0_u64.to_le_bytes());
+            bytes.extend_from_slice(&[0xAB; 7][..tail_len]);
+            c.unknown.push(ld(1, bytes));
+            c.unknown.push(UnknownField {
+                number: 1,
+                data: UnknownFieldData::Fixed64(7),
+            });
+            assert_eq!(c.extension(&E), vec![u64::MAX, 0x0102_0304_0506_0708, 0, 7]);
+        }
+    }
+
+    #[test]
     fn repeated_scalar_wrong_wire_type_skipped() {
         const E: Extension<Repeated<Int32>> = Extension::new(1, CARRIER);
         let mut c = Carrier::default();
@@ -1950,6 +2173,91 @@ mod tests {
         c.set_extension(&E, vec![-1_i64, 0, i64::MAX]);
         assert_eq!(c.unknown.len(), 1);
         assert_eq!(c.extension(&E), vec![-1_i64, 0, i64::MAX]);
+    }
+
+    #[test]
+    fn packed_fixed_width_extenders_append_only_complete_elements() {
+        for count in [0usize, 1, 15, 16, 17, 1024] {
+            let words32: Vec<u32> = (0..count).map(|i| 0xbf80_0000u32 + i as u32).collect();
+            let mut bytes32 = Vec::with_capacity(count * 4 + 3);
+            for &word in &words32 {
+                bytes32.extend_from_slice(&word.to_le_bytes());
+            }
+            bytes32.extend_from_slice(&[0xaa, 0xbb, 0xcc]);
+
+            let mut fixed32 = vec![7u32];
+            Fixed32::decode_packed(&bytes32, &mut fixed32);
+            assert_eq!(fixed32[0], 7);
+            assert_eq!(&fixed32[1..], words32.as_slice());
+
+            let mut sfixed32 = Vec::new();
+            Sfixed32::decode_packed(&bytes32, &mut sfixed32);
+            assert_eq!(sfixed32.len(), count);
+            for (actual, &expected) in sfixed32.iter().zip(&words32) {
+                assert_eq!(*actual as u32, expected);
+            }
+
+            let mut floats = Vec::new();
+            Float::decode_packed(&bytes32, &mut floats);
+            assert_eq!(floats.len(), count);
+            for (actual, &expected) in floats.iter().zip(&words32) {
+                assert_eq!(actual.to_bits(), expected);
+            }
+
+            let words64: Vec<u64> = (0..count)
+                .map(|i| 0xbff0_0000_0000_0000u64 + i as u64)
+                .collect();
+            let mut bytes64 = Vec::with_capacity(count * 8 + 7);
+            for &word in &words64 {
+                bytes64.extend_from_slice(&word.to_le_bytes());
+            }
+            bytes64.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7]);
+
+            let mut fixed64 = vec![9u64];
+            Fixed64::decode_packed(&bytes64, &mut fixed64);
+            assert_eq!(fixed64[0], 9);
+            assert_eq!(&fixed64[1..], words64.as_slice());
+
+            let mut sfixed64 = Vec::new();
+            Sfixed64::decode_packed(&bytes64, &mut sfixed64);
+            assert_eq!(sfixed64.len(), count);
+            for (actual, &expected) in sfixed64.iter().zip(&words64) {
+                assert_eq!(*actual as u64, expected);
+            }
+
+            let mut doubles = Vec::new();
+            Double::decode_packed(&bytes64, &mut doubles);
+            assert_eq!(doubles.len(), count);
+            for (actual, &expected) in doubles.iter().zip(&words64) {
+                assert_eq!(actual.to_bits(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn packed_fixed_width_extension_accepts_mixed_records() {
+        const E: Extension<PackedRepeated<Fixed32>> = Extension::new(1, CARRIER);
+        let mut c = Carrier::default();
+        c.unknown.push(fixed32(1, 9));
+        c.unknown.push(ld(1, vec![10, 0, 0, 0, 11, 0, 0, 0, 0xee]));
+        c.unknown.push(varint(1, 99)); // wrong wire type
+        c.unknown.push(fixed32(1, 12));
+        assert_eq!(c.extension(&E), vec![9, 10, 11, 12]);
+    }
+
+    #[test]
+    fn packed_extension_encodes_large_scalar_vectors() {
+        const FIXED: Extension<PackedRepeated<Fixed32>> = Extension::new(1, CARRIER);
+        const VARINT: Extension<PackedRepeated<Int32>> = Extension::new(2, CARRIER);
+        let mut c = Carrier::default();
+        let fixed: Vec<u32> = (0..1024).collect();
+        let varint: Vec<i32> = (0..1024).collect();
+
+        c.set_extension(&FIXED, fixed.clone());
+        c.set_extension(&VARINT, varint.clone());
+        assert_eq!(c.extension(&FIXED), fixed);
+        assert_eq!(c.extension(&VARINT), varint);
+        assert_eq!(c.unknown.len(), 2);
     }
 
     // ── MessageCodec ────────────────────────────────────────────────────────
@@ -2692,6 +3000,74 @@ mod tests {
         let got = c.extension(&E).expect("decoded");
         assert_eq!(got.a, 3);
         assert_eq!(got.b, -1);
+    }
+
+    /// A message whose unknown fields are `depth` groups inside one another.
+    fn nested_groups(depth: u32) -> TestMsg {
+        let mut unknown = UnknownFields::new();
+        for _ in 0..depth {
+            let mut outer = UnknownFields::new();
+            outer.push(group(99, unknown));
+            unknown = outer;
+        }
+        TestMsg {
+            unknown,
+            ..Default::default()
+        }
+    }
+
+    /// Whether a decoder with the default limits reads back what `carrier` has.
+    fn decodes_again(carrier: &Carrier) -> bool {
+        let mut wire = Vec::new();
+        carrier.unknown.write_to(&mut wire);
+        UnknownFields::decode_from_slice(&wire).as_ref() == Ok(&carrier.unknown)
+    }
+
+    #[test]
+    fn group_set_returns_an_error_for_too_many_fields() {
+        const E: Extension<GroupCodec<TestMsg>> = Extension::new(1, CARRIER);
+        // One slot is for the extension's own group.
+        let most = crate::DEFAULT_UNKNOWN_FIELD_LIMIT - 1;
+        let mut msg = TestMsg::default();
+        msg.unknown.extend((0..most).map(|_| varint(99, 1)));
+        let mut c = Carrier::default();
+        c.try_set_extension(&E, msg.clone()).expect("at the limit");
+        assert!(decodes_again(&c));
+
+        msg.unknown.push(varint(99, 1));
+        assert_eq!(
+            c.try_set_extension(&E, msg),
+            Err(EncodeError::InvalidGroup(
+                crate::DecodeError::UnknownFieldLimitExceeded
+            ))
+        );
+    }
+
+    #[test]
+    fn group_set_returns_an_error_for_groups_nested_too_deeply() {
+        const E: Extension<GroupCodec<TestMsg>> = Extension::new(1, CARRIER);
+        const R: Extension<Repeated<GroupCodec<TestMsg>>> = Extension::new(1, CARRIER);
+        // One level is for the extension's own group.
+        let deepest = nested_groups(crate::RECURSION_LIMIT - 1);
+        let mut c = Carrier::default();
+        c.try_set_extension(&E, deepest).expect("at the limit");
+        assert!(decodes_again(&c));
+        let before = c.unknown.clone();
+
+        let too_deep = nested_groups(crate::RECURSION_LIMIT);
+        let expected = Err(EncodeError::InvalidGroup(
+            crate::DecodeError::RecursionLimitExceeded,
+        ));
+        assert_eq!(c.try_set_extension(&E, too_deep.clone()), expected);
+        assert_eq!(c.try_set_extension(&R, vec![too_deep]), expected);
+        assert_eq!(c.unknown, before, "an error leaves the message unchanged");
+    }
+
+    #[test]
+    #[should_panic(expected = "group extension value cannot be stored: recursion limit exceeded")]
+    fn group_set_extension_panics_with_the_reason() {
+        const E: Extension<GroupCodec<TestMsg>> = Extension::new(1, CARRIER);
+        Carrier::default().set_extension(&E, nested_groups(crate::RECURSION_LIMIT));
     }
 
     #[test]

@@ -1,4 +1,0 @@
-kind: Fixed
-body: |-
-    **With `ignore_unknown_enum_values`, an unknown value of an enum in a `oneof` leaves the `oneof` unset** (#897), as it does an `optional` field. An unknown name of an open enum selected that member with the value 0 (a parse error in `no_std` builds), and an unknown name or number of a closed enum was a parse error.
-time: 2026-12-07T03:25:00Z

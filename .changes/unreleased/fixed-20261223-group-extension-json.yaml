@@ -1,4 +1,0 @@
-kind: Fixed
-body: |-
-    **JSON keeps group-encoded extensions (#909).** Generated code left out extensions that are groups or use `DELIMITED` encoding when it wrote JSON, and ignored them when it read JSON. Like other extensions, they need a type registry. Regenerate your code to get the fix.
-time: 2026-12-23T10:40:00+00:00

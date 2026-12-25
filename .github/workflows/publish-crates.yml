@@ -21,6 +21,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Stops .gitattributes from changing files as they're checked out: this is Git's empty tree.
+  GIT_ATTR_SOURCE: 4b825dc642cb6eb9a060e54bf8d69288fbee4904
+
 jobs:
   # Building a crate runs its dependencies' build scripts and macros, so it
   # happens here, in a job that can't publish.
@@ -29,7 +33,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
 
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable (sha-pinned)
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master (sha-pinned)
+        with:
+          toolchain: stable
 
       - name: Build every crate from its package
         run: cargo publish --workspace --dry-run
@@ -51,7 +57,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
 
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable (sha-pinned)
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master (sha-pinned)
+        with:
+          toolchain: stable
 
       # OIDC token exchange. Skipped in bootstrap (secret present). The action's
       # post-step revokes the token.

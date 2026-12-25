@@ -16,12 +16,22 @@ pub mod debug_redact {
     buffa::include_proto!("debug_redact");
 }
 
-/// `[deprecated = true]` — generated fields and enum values carry
-/// `#[deprecated]`, and the impls that must visit them carry
+/// `[deprecated = true]` — generated fields, oneof variants and enum values
+/// carry `#[deprecated]`, and the items that must visit them carry
 /// `#[allow(deprecated)]`, so this module compiles without warnings.
 #[allow(clippy::derivable_impls, clippy::match_single_binding)]
 pub mod deprecated {
     buffa::include_proto!("deprecated");
+}
+
+/// The same file with `deprecated_markers(false)`: only what `build.rs` marks
+/// by hand is `#[deprecated]`.
+#[allow(clippy::derivable_impls, clippy::match_single_binding)]
+pub mod deprecated_unmarked {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/deprecated_unmarked/deprecated.mod.rs"
+    ));
 }
 
 /// `[default = DEPRECATED_VALUE]` in proto2: no field is deprecated, yet the
@@ -377,6 +387,15 @@ pub mod reprs {
 )]
 pub mod vtable_no_views {
     buffa::include_proto!("vtable_no_views");
+}
+
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types
+)]
+pub mod vtable_unvalidated_string {
+    buffa::include_proto!("vtable_unvalidated_string");
 }
 
 #[allow(
@@ -919,6 +938,17 @@ pub mod extjson {
     buffa::include_proto!("buffa.test.extjson");
 }
 
+/// Lists of messages with a oneof, for tests of the element-memory limit.
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod stored_bytes {
+    buffa::include_proto!("test.storedbytes");
+}
+
 #[allow(
     clippy::derivable_impls,
     clippy::match_single_binding,
@@ -1123,7 +1153,8 @@ pub mod custom_bytes_proto2 {
 }
 
 // Views + preserve_unknown_fields=false: covers the else-branches in view
-// codegen that omit the unknown-fields view field. Compilation IS the test.
+// codegen that omit the unknown-fields view field. Also has
+// reject_wire_type_mismatch, which tests/view.rs checks.
 #[allow(
     clippy::derivable_impls,
     clippy::match_single_binding,
