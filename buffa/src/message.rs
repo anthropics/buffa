@@ -132,7 +132,9 @@ pub struct DecodeContext<'a> {
     depth: u32,
     unknown_fields_remaining: &'a core::cell::Cell<usize>,
     element_memory_remaining: Option<&'a core::cell::Cell<usize>>,
-    charge_boxed_messages: bool,
+    /// The budget for singular messages stored behind a pointer, if they do not
+    /// share the element-memory budget.
+    boxed_message_memory_remaining: Option<&'a core::cell::Cell<usize>>,
 }
 
 impl<'a> DecodeContext<'a> {
@@ -144,7 +146,7 @@ impl<'a> DecodeContext<'a> {
             depth,
             unknown_fields_remaining: unknown_field_limit,
             element_memory_remaining: None,
-            charge_boxed_messages: true,
+            boxed_message_memory_remaining: None,
         }
     }
 
@@ -169,28 +171,14 @@ impl<'a> DecodeContext<'a> {
         self
     }
 
-    /// Stop charging singular messages that are stored behind a pointer. Only
-    /// for converting a message that the caller already holds decoded in
-    /// another form, where each of these messages exists already.
+    /// Charge singular messages that are stored behind a pointer to the budget in
+    /// `limit` instead of the element-memory budget. For converting a message
+    /// that the caller already holds decoded in another form.
     #[doc(hidden)]
     #[must_use]
-    pub fn without_boxed_message_charge(mut self) -> Self {
-        self.charge_boxed_messages = false;
+    pub fn with_boxed_message_memory(mut self, limit: &'a core::cell::Cell<usize>) -> Self {
+        self.boxed_message_memory_remaining = Some(limit);
         self
-    }
-
-    /// Charge for a singular message that is stored behind a pointer, unless
-    /// the context was made
-    /// [`without_boxed_message_charge`](Self::without_boxed_message_charge).
-    /// Generated code calls this.
-    #[doc(hidden)]
-    #[inline]
-    pub fn register_boxed_message(&self, bytes: usize) -> Result<(), DecodeError> {
-        if self.charge_boxed_messages {
-            self.register_element_memory(bytes)
-        } else {
-            Ok(())
-        }
     }
 
     /// The remaining recursion depth.
@@ -262,8 +250,7 @@ impl<'a> DecodeContext<'a> {
     /// Charge `bytes` against the shared element-memory budget.
     ///
     /// Call **before** materializing an element of a repeated
-    /// length-delimited field, or a singular message stored behind a pointer,
-    /// passing its `size_of`. Those are the
+    /// length-delimited field, passing that element's `size_of`. Those are the
     /// fields where the wire is far cheaper than what it decodes into: an empty
     /// message element is two bytes and costs `size_of::<T>()`, so a payload
     /// well inside [`DecodeOptions::with_max_message_size`] can still expand by
@@ -273,6 +260,10 @@ impl<'a> DecodeContext<'a> {
     /// columnar payloads. The reflective `DynamicMessage` decoder does charge
     /// them: its store is a `Vec<Value>`, so a 1-byte varint becomes a whole
     /// `Value` slot and the ratio is an order of magnitude worse.
+    ///
+    /// For a singular message that a hand-written [`Message`] stores behind a
+    /// pointer, such as a `Box`, call
+    /// [`register_boxed_message`](Self::register_boxed_message) instead.
     ///
     /// A view decoder passes the `size_of` of the owned element if that is larger,
     /// because converting the view does not charge.
@@ -285,16 +276,48 @@ impl<'a> DecodeContext<'a> {
     /// Returns [`DecodeError::ElementMemoryLimitExceeded`] (leaving the budget
     /// unchanged) when `bytes` exceeds what remains.
     pub fn register_element_memory(&self, bytes: usize) -> Result<(), DecodeError> {
-        let Some(cell) = self.element_memory_remaining else {
-            return Ok(());
-        };
-        let remaining = cell.get();
-        if bytes > remaining {
-            return Err(DecodeError::ElementMemoryLimitExceeded);
-        }
-        cell.set(remaining - bytes);
-        Ok(())
+        charge_memory(self.element_memory_remaining, bytes)
     }
+
+    /// Charge `bytes` for a singular message that its parent stores behind a
+    /// pointer.
+    ///
+    /// Call **before** allocating the message, passing its `size_of`. Do not
+    /// call it if the field is already set, because decoding then merges into
+    /// the existing message. A message that the parent stores inline is part of
+    /// the parent's size and is not charged.
+    ///
+    /// The charge is to the budget of
+    /// [`register_element_memory`](Self::register_element_memory), except in
+    /// `buffa_descriptor`'s `DynamicMessage::to_message`, which has a larger
+    /// budget for these messages.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecodeError::ElementMemoryLimitExceeded`] (leaving the budget
+    /// unchanged) when `bytes` exceeds what remains.
+    pub fn register_boxed_message(&self, bytes: usize) -> Result<(), DecodeError> {
+        let budget = self
+            .boxed_message_memory_remaining
+            .or(self.element_memory_remaining);
+        charge_memory(budget, bytes)
+    }
+}
+
+/// Take `bytes` from a memory budget, if there is one.
+fn charge_memory(
+    budget: Option<&core::cell::Cell<usize>>,
+    bytes: usize,
+) -> Result<(), DecodeError> {
+    let Some(cell) = budget else {
+        return Ok(());
+    };
+    let remaining = cell.get();
+    if bytes > remaining {
+        return Err(DecodeError::ElementMemoryLimitExceeded);
+    }
+    cell.set(remaining - bytes);
+    Ok(())
 }
 
 /// Maximum encoded size of a protobuf message: 2 GiB − 1 (`0x7FFF_FFFF`).
