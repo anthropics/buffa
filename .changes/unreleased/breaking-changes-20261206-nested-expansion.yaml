@@ -1,0 +1,4 @@
+kind: Breaking changes
+body: |-
+    **JSON and text serialization of a message with deeply nested extensions or `google.protobuf.Any` payloads could overflow the stack** (#900). Only programs that install a type registry and serialize messages decoded from untrusted input are affected. Registered message extensions had no depth limit, and up to 100 nested `Any` payloads were expanded although each could itself nest 100 levels. `MAX_ANY_EXPANSION_DEPTH` is now 10 instead of 100 (it stays 100 without the `std` feature) and counts both. Past it, JSON serialization returns an error, and text format writes an `Any` unexpanded and an extension with an empty body.
+time: 2026-12-06T19:15:00-08:00
