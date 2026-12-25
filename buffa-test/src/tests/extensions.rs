@@ -349,6 +349,30 @@ fn group_extension_wire_format() {
     );
 }
 
+/// JSON shows a group-encoded extension like any other message.
+#[test]
+fn group_extension_json_roundtrip() {
+    super::install_type_registry();
+    let inner = |c| Inner {
+        c: Some(c),
+        ..Default::default()
+    };
+    let mut carrier = GroupCarrier::default();
+    carrier.set_extension(&DELIM_INNER, inner(1));
+    carrier.set_extension(&DELIM_REPEATED, vec![inner(2), inner(3)]);
+
+    let json = serde_json::to_value(&carrier).expect("serialize");
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "[buffa.test.groupext.delim_inner]": {"c": 1},
+            "[buffa.test.groupext.delim_repeated]": [{"c": 2}, {"c": 3}],
+        })
+    );
+    let back: GroupCarrier = serde_json::from_value(json).expect("deserialize");
+    assert_eq!(back, carrier);
+}
+
 /// Full roundtrip through encode → decode: the group-encoded extension value
 /// survives.
 #[test]
