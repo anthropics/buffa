@@ -991,8 +991,11 @@ impl<'a> CodeGenContext<'a> {
         files_to_generate: &[String],
         config: &'a CodeGenConfig,
     ) -> Self {
-        let paths = crate::effective_extern_paths(files, files_to_generate, config);
-        let file_paths = crate::effective_file_extern_paths(files_to_generate, config);
+        // A malformed entry is an error in `generate()`, and matches no type here.
+        let normalized =
+            crate::normalize_extern_paths(config).unwrap_or(std::borrow::Cow::Borrowed(config));
+        let paths = crate::effective_extern_paths(files, files_to_generate, &normalized);
+        let file_paths = crate::effective_file_extern_paths(files_to_generate, &normalized);
         let generated_files: HashSet<String> = files_to_generate.iter().cloned().collect();
         Self::with_extern_resolution(files, config, &paths, &file_paths, Some(&generated_files))
     }
@@ -3478,6 +3481,23 @@ mod tests {
         assert_eq!(
             ctx.rust_type(".pb.lyft.Money.Breakdown"),
             Some("::idl_pb_lyft::pb::lyft::money_::Breakdown")
+        );
+    }
+
+    #[test]
+    fn for_generate_normalizes_extern_paths() {
+        let files = [
+            make_file("common.proto", "my.common", vec![msg("Shared")], vec![]),
+            make_file("app.proto", "my.app", vec![], vec![]),
+        ];
+        let config = CodeGenConfig {
+            extern_paths: vec![("my.common".into(), "::common_protos".into())],
+            ..Default::default()
+        };
+        let ctx = CodeGenContext::for_generate(&files, &["app.proto".to_string()], &config);
+        assert_eq!(
+            ctx.rust_type(".my.common.Shared"),
+            Some("::common_protos::Shared")
         );
     }
 
