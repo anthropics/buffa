@@ -206,7 +206,7 @@ pub enum UnknownFieldData {
 }
 
 impl UnknownFieldData {
-    fn wire_type_value(&self) -> u64 {
+    pub(crate) fn wire_type_value(&self) -> u64 {
         match self {
             Self::Varint(_) => 0,
             Self::Fixed64(_) => 1,
