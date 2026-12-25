@@ -198,6 +198,38 @@ impl Config {
         self
     }
 
+    /// Make generated text format parsers also accept the type names that
+    /// buffa 0.9 and earlier wrote for some editions `DELIMITED` fields
+    /// (default: false).
+    ///
+    /// Text format names a `DELIMITED` field by its type only when the field
+    /// name is the lowercased type name and the type is nested in the field's
+    /// own message. Earlier versions ignored where the type was declared:
+    ///
+    /// ```proto
+    /// message Payload { int32 x = 1; }
+    /// message Outer {
+    ///   Payload payload = 1 [features.message_encoding = DELIMITED];
+    /// }
+    /// ```
+    ///
+    /// They wrote `Payload {x: 1}`. The field is now written as
+    /// `payload {x: 1}`, as C++ and Go write it, and by default `Payload` is
+    /// an unknown field. With this option the parser reads both; the output
+    /// stays `payload {x: 1}`.
+    ///
+    /// If another field of the message has the type name as its own name, the
+    /// name keeps selecting that field. A `reserved` name that is also the
+    /// type name selects the field instead of being skipped.
+    ///
+    /// Without [`generate_text(true)`](Self::generate_text) the setting
+    /// changes nothing and codegen emits a warning.
+    #[must_use]
+    pub fn text_accept_delimited_type_names(mut self, enabled: bool) -> Self {
+        self.codegen_config.text_accept_delimited_type_names = enabled;
+        self
+    }
+
     /// Enable or disable `#[derive(arbitrary::Arbitrary)]` on generated
     /// types (default: false).
     ///
@@ -240,11 +272,12 @@ impl Config {
     /// added if missing and trailing dots are trimmed. Repeated calls
     /// accumulate.
     ///
-    /// View types keep their generated `Debug`, so a view still prints every
-    /// field. To hide a field's value in all generated `Debug` output, use
-    /// the `[debug_redact = true]` field option instead. That option does
-    /// not reach a matched message or oneof: your impl decides what it
-    /// prints.
+    /// Eager, lazy, and owned views of matched messages, and their view oneofs,
+    /// keep `Debug` but print only the type name and `[REDACTED]`. This also
+    /// hides preserved unknown wire fields. The rule affects generated
+    /// formatting only. For selective redaction in generated and reflective
+    /// formatting, use `[debug_redact = true]`. A hand-written `Debug` impl
+    /// for a matched owned message or oneof decides what that value prints.
     ///
     /// Your crate then implements `Debug`:
     ///
@@ -497,6 +530,16 @@ impl Config {
     #[must_use]
     pub fn generate_with_setters(mut self, enabled: bool) -> Self {
         self.codegen_config.generate_with_setters = enabled;
+        self
+    }
+
+    /// Mark fields and enum values that have `[deprecated = true]` with
+    /// `#[deprecated]` (default: on).
+    ///
+    /// See [`CodeGenConfig::deprecated_markers`] for when to turn this off.
+    #[must_use]
+    pub fn deprecated_markers(mut self, enabled: bool) -> Self {
+        self.codegen_config.deprecated_markers = enabled;
         self
     }
 

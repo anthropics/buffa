@@ -164,12 +164,7 @@ pub(crate) fn generate_owned_view_wrapper(
             }
         };
 
-        let doc = crate::comments::doc_attrs_with_tag_resolved(
-            proto_comment,
-            &tag_line,
-            proto_fqn,
-            &ctx.type_map,
-        );
+        let doc = crate::comments::doc_attrs_with_tag_resolved(proto_comment, &tag_line, scope);
         // The accessor is another way to read the view's field, so it carries
         // the field's marker, and a guard for its own read of that field.
         let deprecated_attr = crate::view::view_field_deprecated_attr(ctx, field, &field_fqn)
