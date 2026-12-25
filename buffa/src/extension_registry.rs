@@ -701,15 +701,9 @@ pub mod helpers {
         M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
     {
         let m: M = serde_json::from_value(v).map_err(|e| alloc::format!("field {n}: {e}"))?;
-        let bytes = m
-            .try_encode_to_vec()
-            .map_err(|e| alloc::format!("field {n}: {e}"))?;
-        let fields = UnknownFields::decode_from_slice(&bytes)
-            .map_err(|e| alloc::format!("field {n}: {e}"))?;
-        Ok(alloc::vec![UnknownField {
-            number: n,
-            data: UnknownFieldData::Group(fields),
-        }])
+        let data =
+            GroupCodec::<M>::try_encode_one(&m).map_err(|e| alloc::format!("field {n}: {e}"))?;
+        Ok(alloc::vec![UnknownField { number: n, data }])
     }
 
     // ── Repeated: JSON array, per-element conversion respects proto type ────

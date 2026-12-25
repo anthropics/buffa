@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+  **Releases are built from the files as they were committed** (#942). A `.gitattributes` file could make Git change source files when the release workflows checked them out.
+time: 2026-12-16T19:00:00+00:00
