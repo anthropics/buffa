@@ -387,7 +387,7 @@ fn deserialize_json_value<'de, D: Deserializer<'de>>(
             Ok(m)
         }
     }
-    d.deserialize_any(ValueVisitor {
+    buffa::json_helpers::number::deserialize_any(d, ValueVisitor {
         pool,
         midx,
         budget,
