@@ -78,6 +78,27 @@ impl core::fmt::Debug for DynamicMessage {
 /// `DEBUG_REDACT_PLACEHOLDER` so generated and reflective output agree.
 struct RedactedFields<'a>(&'a DynamicMessage);
 
+impl RedactedFields<'_> {
+    /// True for a `debug_redact` field, the payload of an `Any` and, if the pool
+    /// asks for it, strings and bytes.
+    fn hides(&self, field: &FieldDescriptor) -> bool {
+        if field.options().and_then(|o| o.debug_redact) == Some(true) {
+            return true;
+        }
+        // The payload of an `Any` can hold `debug_redact` fields in encoded form.
+        if self.0.message_descriptor().full_name == ANY_FULL_NAME {
+            return field.number() != 1;
+        }
+        let (FieldKind::Singular(value) | FieldKind::List(value) | FieldKind::Map { value, .. }) =
+            field.kind;
+        self.0.pool.link_options().redacted_strings()
+            && matches!(
+                value,
+                SingularKind::Scalar(ScalarType::String | ScalarType::Bytes)
+            )
+    }
+}
+
 impl core::fmt::Debug for RedactedFields<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let mut map = f.debug_map();
@@ -89,9 +110,7 @@ impl core::fmt::Debug for RedactedFields<'_> {
             let redact = self
                 .0
                 .field_or_extension(*number)
-                .and_then(FieldDescriptor::options)
-                .and_then(|o| o.debug_redact)
-                .unwrap_or(false);
+                .is_some_and(|field| self.hides(field));
             if redact {
                 map.entry(number, &core::format_args!("[REDACTED]"));
             } else {

@@ -98,7 +98,7 @@
 ///   "value": "1.212s"
 /// }
 /// ```
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct AnyView<'a> {
     /// A URL/resource name that uniquely identifies the type of the serialized
     /// protocol buffer message. This string must contain at least
@@ -136,6 +136,14 @@ pub struct AnyView<'a> {
     /// Field 2: `value`
     pub value: &'a [u8],
     pub __buffa_unknown_fields: ::buffa::UnknownFieldsView<'a>,
+}
+impl<'a> ::core::fmt::Debug for AnyView<'a> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("AnyView")
+            .field("type_url", &self.type_url)
+            .field("value", &::core::format_args!("[REDACTED]"))
+            .finish()
+    }
 }
 impl<'a> ::buffa::MessageView<'a> for AnyView<'a> {
     type Owned = super::super::Any;
