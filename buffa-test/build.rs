@@ -1397,6 +1397,7 @@ fn main() {
         .files(&["protos/group_ext.proto"])
         .includes(&["protos/"])
         .generate_views(false)
+        .generate_json(true)
         .generate_text(true)
         .compile()
         .expect("buffa_build failed for group_ext.proto");
