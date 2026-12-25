@@ -2165,6 +2165,60 @@ fn packed_closed_enum_keeps_valid_values_before_truncated_varint() {
     );
 }
 
+#[test]
+fn decode_of_a_large_oneof_is_linear_in_its_members() {
+    use buffa::encoding::{encode_varint, Tag, WireType};
+    use buffa_descriptor::generated::descriptor::field_descriptor_proto::{Label, Type};
+    use buffa_descriptor::generated::descriptor::{
+        DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet,
+        OneofDescriptorProto,
+    };
+    use std::time::{Duration, Instant};
+
+    const MEMBERS: u32 = 18_000;
+    let set = FileDescriptorSet {
+        file: vec![FileDescriptorProto {
+            name: Some("large_oneof.proto".into()),
+            syntax: Some("proto3".into()),
+            message_type: vec![DescriptorProto {
+                name: Some("Large".into()),
+                field: (1..=MEMBERS)
+                    .map(|n| FieldDescriptorProto {
+                        name: Some(format!("f{n}")),
+                        number: Some(n as i32),
+                        label: Some(Label::LABEL_OPTIONAL),
+                        r#type: Some(Type::TYPE_BOOL),
+                        oneof_index: Some(0),
+                        ..Default::default()
+                    })
+                    .collect(),
+                oneof_decl: vec![OneofDescriptorProto {
+                    name: Some("one".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let pool = Arc::new(DescriptorPool::new(set).unwrap());
+    let idx = pool.message_index("Large").unwrap();
+    let mut wire = Vec::new();
+    // Each member in turn, so that each one replaces the last.
+    for n in 1..=MEMBERS {
+        Tag::new(n, WireType::Varint).encode(&mut wire);
+        encode_varint(1, &mut wire);
+    }
+    let start = Instant::now();
+    let message = DynamicMessage::decode(pool, idx, &wire).unwrap();
+    let took = start.elapsed();
+    assert!(message.field_by_number(MEMBERS).is_some());
+    assert!(message.field_by_number(MEMBERS - 1).is_none());
+    // Some milliseconds, or seconds if each record looks up every member.
+    assert!(took < Duration::from_secs(1));
+}
+
 /// Reflective map decode must not be quadratic in the entry count.
 ///
 /// `MapValue` is a sorted `Vec`, so a sorted insert per wire entry shifts the
