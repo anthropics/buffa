@@ -236,6 +236,13 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
                     .push(normalize_proto_path(path, "skip_debug")?);
             }
             "text" => codegen.generate_text = parse_bool("text", value)?,
+            // Also read the names that buffa 0.9 and earlier wrote for some
+            // DELIMITED fields. Without `text=true` it changes nothing and
+            // codegen warns.
+            "text_accept_delimited_type_names" => {
+                codegen.text_accept_delimited_type_names =
+                    parse_bool("text_accept_delimited_type_names", value)?
+            }
             "arbitrary" => codegen.generate_arbitrary = parse_bool("arbitrary", value)?,
             // `gate_impls=true` wraps generated impls in `#[cfg(feature = ...)]`
             // instead of emitting them unconditionally. For library crates whose
@@ -277,6 +284,9 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
             // methods. Like `register_types`, the default is on, so the
             // accepted spelling is the negation.
             "with_setters" => codegen.generate_with_setters = parse_bool("with_setters", value)?,
+            "deprecated_markers" => {
+                codegen.deprecated_markers = parse_bool("deprecated_markers", value)?
+            }
             // `map_entries_omit_defaults=true` writes maps as prost does,
             // leaving default entry fields out.
             "map_entries_omit_defaults" => {
@@ -763,6 +773,14 @@ mod tests {
     }
 
     #[test]
+    fn text_accept_delimited_type_names_is_off_unless_asked() {
+        let config = parse_config("text=true").unwrap();
+        assert!(!config.codegen.text_accept_delimited_type_names);
+        let config = parse_config("text=true,text_accept_delimited_type_names=true").unwrap();
+        assert!(config.codegen.text_accept_delimited_type_names);
+    }
+
+    #[test]
     fn idiomatic_enum_aliases_can_be_disabled_and_reenabled() {
         let config = parse_config("").unwrap();
         assert!(config.codegen.idiomatic_enum_aliases);
@@ -1181,6 +1199,12 @@ mod tests {
     fn with_setters_false() {
         let config = parse_config("with_setters=false").unwrap();
         assert!(!config.codegen.generate_with_setters);
+    }
+
+    #[test]
+    fn deprecated_markers_false() {
+        let config = parse_config("deprecated_markers=false").unwrap();
+        assert!(!config.codegen.deprecated_markers);
     }
 
     #[test]
