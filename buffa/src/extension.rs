@@ -301,7 +301,9 @@ pub trait ExtensionCodec {
     ///
     /// Returns [`EncodeError::MessageTooLarge`] if a message-typed value's
     /// encoded size exceeds the 2 GiB protobuf limit
-    /// ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)).
+    /// ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)), and
+    /// [`EncodeError::InvalidGroup`] if a group-encoded value nests groups too
+    /// deeply or has too many fields.
     fn try_encode(
         number: u32,
         value: Self::Value,
@@ -312,11 +314,23 @@ pub trait ExtensionCodec {
     ///
     /// # Panics
     ///
-    /// Panics if `try_encode` fails — i.e. a message-typed value's encoded
-    /// size exceeds the 2 GiB protobuf limit.
+    /// Panics if `try_encode` fails.
+    #[track_caller]
     fn encode(number: u32, value: Self::Value, fields: &mut UnknownFields) {
-        Self::try_encode(number, value, fields)
-            .unwrap_or_else(|_| crate::message::encode_size_overflow())
+        if let Err(err) = Self::try_encode(number, value, fields) {
+            panic_on_encode_error(&err);
+        }
+    }
+}
+
+/// The panic of every infallible method that wraps a `try_*` one here.
+#[cold]
+#[inline(never)]
+#[track_caller]
+fn panic_on_encode_error(err: &EncodeError) -> ! {
+    match err {
+        EncodeError::MessageTooLarge => crate::message::encode_size_overflow(),
+        err => panic!("{err} (the try_* variant of this method returns this as an error instead)"),
     }
 }
 
@@ -445,21 +459,18 @@ pub trait ExtensionSet {
     ///
     /// Panics if `ext.extendee()` does not match `Self::PROTO_FQN`.
     ///
-    /// Message-typed extension values are encoded to wire bytes on `set`,
-    /// so this also panics if the value's encoded size exceeds the 2 GiB
-    /// protobuf limit ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)) —
-    /// see [`try_set_extension`](Self::try_set_extension) for the
-    /// error-returning variant.
+    /// Also panics if a message-typed value cannot be encoded.
+    /// [`try_set_extension`](Self::try_set_extension) returns an error instead.
     #[track_caller]
     fn set_extension<C: ExtensionCodec>(&mut self, ext: &Extension<C>, value: C::Value) {
-        self.try_set_extension(ext, value)
-            .unwrap_or_else(|_| crate::message::encode_size_overflow())
+        if let Err(err) = self.try_set_extension(ext, value) {
+            panic_on_encode_error(&err);
+        }
     }
 
     /// Write an extension value, replacing any prior occurrences —
-    /// returning an error instead of panicking if a message-typed value's
-    /// encoded size exceeds the 2 GiB protobuf limit
-    /// ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)).
+    /// returning an error instead of panicking if the value cannot be
+    /// encoded.
     ///
     /// On `Err`, the extendee's unknown fields are unchanged — prior
     /// occurrences are retained.
@@ -467,7 +478,10 @@ pub trait ExtensionSet {
     /// # Errors
     ///
     /// Returns [`EncodeError::MessageTooLarge`] if a message-typed value's
-    /// encoded size exceeds the limit. Scalar-typed extensions cannot fail.
+    /// encoded size exceeds the 2 GiB protobuf limit
+    /// ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)), and
+    /// [`EncodeError::InvalidGroup`] if a group-encoded value nests groups too
+    /// deeply or has too many fields. Scalar-typed extensions cannot fail.
     ///
     /// # Panics
     ///
@@ -654,17 +668,23 @@ pub mod codecs {
         ///
         /// Returns [`EncodeError::MessageTooLarge`](crate::EncodeError::MessageTooLarge)
         /// if a message-typed value's encoded size exceeds the 2 GiB
-        /// protobuf limit ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)).
+        /// protobuf limit ([`MAX_MESSAGE_BYTES`](crate::MAX_MESSAGE_BYTES)),
+        /// and [`EncodeError::InvalidGroup`](crate::EncodeError::InvalidGroup)
+        /// if a group-encoded value nests groups too deeply or has too many
+        /// fields.
         fn try_encode_one(value: &Self::Value) -> Result<UnknownFieldData, crate::EncodeError>;
 
         /// Panicking wrapper over [`try_encode_one`](Self::try_encode_one).
         ///
         /// # Panics
         ///
-        /// Panics if `try_encode_one` fails — i.e. a message-typed value's
-        /// encoded size exceeds the 2 GiB protobuf limit.
+        /// Panics if `try_encode_one` fails.
+        #[track_caller]
         fn encode_one(value: &Self::Value) -> UnknownFieldData {
-            Self::try_encode_one(value).unwrap_or_else(|_| crate::message::encode_size_overflow())
+            match Self::try_encode_one(value) {
+                Ok(data) => data,
+                Err(err) => super::panic_on_encode_error(&err),
+            }
         }
     }
 
@@ -1148,14 +1168,9 @@ pub mod codecs {
             value: M,
             fields: &mut UnknownFields,
         ) -> Result<(), crate::EncodeError> {
-            let bytes = value.try_encode_to_vec()?;
-            // We just encoded `value` — re-decoding its bytes cannot fail
-            // unless there's a bug in the Message encoder itself.
-            let inner = UnknownFields::decode_from_slice(&bytes)
-                .expect("BUG: re-decoding freshly-encoded message bytes failed");
             fields.push(UnknownField {
                 number,
-                data: UnknownFieldData::Group(inner),
+                data: Self::try_encode_one(&value)?,
             });
             Ok(())
         }
@@ -1197,10 +1212,10 @@ pub mod codecs {
         fn decode_packed(_bytes: &[u8], _out: &mut Vec<M>) {}
         fn try_encode_one(value: &M) -> Result<UnknownFieldData, crate::EncodeError> {
             let bytes = value.try_encode_to_vec()?;
-            // We just encoded `value` — re-decoding cannot fail.
-            let inner = UnknownFields::decode_from_slice(&bytes)
-                .expect("BUG: re-decoding freshly-encoded message bytes failed");
-            Ok(UnknownFieldData::Group(inner))
+            let limit = core::cell::Cell::new(crate::DEFAULT_UNKNOWN_FIELD_LIMIT);
+            UnknownFields::decode_in_group(&bytes, &limit)
+                .map(UnknownFieldData::Group)
+                .map_err(crate::EncodeError::InvalidGroup)
         }
     }
 
@@ -2985,6 +3000,74 @@ mod tests {
         let got = c.extension(&E).expect("decoded");
         assert_eq!(got.a, 3);
         assert_eq!(got.b, -1);
+    }
+
+    /// A message whose unknown fields are `depth` groups inside one another.
+    fn nested_groups(depth: u32) -> TestMsg {
+        let mut unknown = UnknownFields::new();
+        for _ in 0..depth {
+            let mut outer = UnknownFields::new();
+            outer.push(group(99, unknown));
+            unknown = outer;
+        }
+        TestMsg {
+            unknown,
+            ..Default::default()
+        }
+    }
+
+    /// Whether a decoder with the default limits reads back what `carrier` has.
+    fn decodes_again(carrier: &Carrier) -> bool {
+        let mut wire = Vec::new();
+        carrier.unknown.write_to(&mut wire);
+        UnknownFields::decode_from_slice(&wire).as_ref() == Ok(&carrier.unknown)
+    }
+
+    #[test]
+    fn group_set_returns_an_error_for_too_many_fields() {
+        const E: Extension<GroupCodec<TestMsg>> = Extension::new(1, CARRIER);
+        // One slot is for the extension's own group.
+        let most = crate::DEFAULT_UNKNOWN_FIELD_LIMIT - 1;
+        let mut msg = TestMsg::default();
+        msg.unknown.extend((0..most).map(|_| varint(99, 1)));
+        let mut c = Carrier::default();
+        c.try_set_extension(&E, msg.clone()).expect("at the limit");
+        assert!(decodes_again(&c));
+
+        msg.unknown.push(varint(99, 1));
+        assert_eq!(
+            c.try_set_extension(&E, msg),
+            Err(EncodeError::InvalidGroup(
+                crate::DecodeError::UnknownFieldLimitExceeded
+            ))
+        );
+    }
+
+    #[test]
+    fn group_set_returns_an_error_for_groups_nested_too_deeply() {
+        const E: Extension<GroupCodec<TestMsg>> = Extension::new(1, CARRIER);
+        const R: Extension<Repeated<GroupCodec<TestMsg>>> = Extension::new(1, CARRIER);
+        // One level is for the extension's own group.
+        let deepest = nested_groups(crate::RECURSION_LIMIT - 1);
+        let mut c = Carrier::default();
+        c.try_set_extension(&E, deepest).expect("at the limit");
+        assert!(decodes_again(&c));
+        let before = c.unknown.clone();
+
+        let too_deep = nested_groups(crate::RECURSION_LIMIT);
+        let expected = Err(EncodeError::InvalidGroup(
+            crate::DecodeError::RecursionLimitExceeded,
+        ));
+        assert_eq!(c.try_set_extension(&E, too_deep.clone()), expected);
+        assert_eq!(c.try_set_extension(&R, vec![too_deep]), expected);
+        assert_eq!(c.unknown, before, "an error leaves the message unchanged");
+    }
+
+    #[test]
+    #[should_panic(expected = "group extension value cannot be stored: recursion limit exceeded")]
+    fn group_set_extension_panics_with_the_reason() {
+        const E: Extension<GroupCodec<TestMsg>> = Extension::new(1, CARRIER);
+        Carrier::default().set_extension(&E, nested_groups(crate::RECURSION_LIMIT));
     }
 
     #[test]
