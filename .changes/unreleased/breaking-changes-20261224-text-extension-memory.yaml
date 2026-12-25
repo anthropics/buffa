@@ -1,4 +1,0 @@
-kind: Breaking changes
-body: |-
-    **Text format charges each occurrence of a message or group extension to the element-memory limit** (#948). Text may repeat a singular extension, and each occurrence adds a record. Only those of repeated extensions were charged, so a singular one could use more memory than the limit allows. The fields inside a group extension are charged too, because a group is stored as a list of them. At the default of 32 MiB, text with more than about 800,000 occurrences or such fields is now an error. With a lower limit from `decode_from_str_with_element_memory_limit`, each costs `size_of::<UnknownField>()`, 40 bytes on a 64-bit target.
-time: 2026-12-24T22:30:00+00:00

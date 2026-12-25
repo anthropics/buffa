@@ -1,4 +1,0 @@
-kind: Breaking changes
-body: |-
-    **A `null` element in a `repeated` open-enum field, or a `null` value in an open-enum map, is a JSON parse error** (#902), as it is for a closed enum. It was read as the value 0. A list or map of `google.protobuf.NullValue` still accepts `null`. If you deserialize an `EnumValue` outside a generated message, it rejects `null` too.
-time: 2026-12-07T03:20:00Z

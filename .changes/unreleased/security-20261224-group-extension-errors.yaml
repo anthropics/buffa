@@ -1,4 +1,0 @@
-kind: Security
-body: |-
-    **Setting a group-encoded extension no longer panics in `try_set_extension`** (#946). `GroupCodec::try_encode` and `try_encode_one`, and so `try_set_extension`, panicked when the value had more than 1,000,000 field records or groups nested more than 100 levels deep. They now return the new `EncodeError::InvalidGroup`, and `set_extension` panics with that reason, at the caller's line. A value of exactly 1,000,000 records or 100 levels is an error too, because a decoder with the default limits could not read the message that holds it.
-time: 2026-12-24T22:00:00+00:00
