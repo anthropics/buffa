@@ -59,7 +59,7 @@ pub struct ApiView<'a> {
     pub source_context: ::buffa::MessageFieldView<
         super::super::__buffa::view::SourceContextView<'a>,
     >,
-    /// Included interfaces. See [Mixin].
+    /// Included interfaces. See [Mixin](super::super::Mixin).
     ///
     /// Field 6: `mixins`
     pub mixins: ::buffa::RepeatedView<'a, super::super::__buffa::view::MixinView<'a>>,
@@ -162,7 +162,10 @@ impl<'a> ::buffa::MessageView<'a> for ApiView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::MethodView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.methods,
+                        |__owned: &super::super::Api| &__owned.methods,
+                    ),
                 )?;
                 view.methods
                     .push(
@@ -180,7 +183,10 @@ impl<'a> ::buffa::MessageView<'a> for ApiView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::OptionView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.options,
+                        |__owned: &super::super::Api| &__owned.options,
+                    ),
                 )?;
                 view.options
                     .push(
@@ -198,7 +204,10 @@ impl<'a> ::buffa::MessageView<'a> for ApiView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::MixinView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.mixins,
+                        |__owned: &super::super::Api| &__owned.mixins,
+                    ),
                 )?;
                 view.mixins
                     .push(
@@ -523,7 +532,7 @@ impl ApiOwnedView {
     ) -> &::buffa::MessageFieldView<super::super::__buffa::view::SourceContextView<'_>> {
         &self.0.reborrow().source_context
     }
-    /// Included interfaces. See [Mixin].
+    /// Included interfaces. See [Mixin](super::super::Mixin).
     ///
     /// Field 6: `mixins`
     #[must_use]
@@ -831,7 +840,10 @@ impl<'a> ::buffa::MessageView<'a> for MethodView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<super::super::__buffa::view::OptionView>(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.options,
+                        |__owned: &super::super::Method| &__owned.options,
+                    ),
                 )?;
                 view.options
                     .push(

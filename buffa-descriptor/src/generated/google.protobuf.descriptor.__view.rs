@@ -50,9 +50,10 @@ impl<'a> ::buffa::MessageView<'a> for FileDescriptorSetView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::FileDescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.file,
+                        |__owned: &super::super::FileDescriptorSet| &__owned.file,
+                    ),
                 )?;
                 view.file
                     .push(
@@ -489,7 +490,10 @@ impl<'a> ::buffa::MessageView<'a> for FileDescriptorProtoView<'a> {
                 )?;
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.dependency,
+                        |__owned: &super::super::FileDescriptorProto| &__owned.dependency,
+                    ),
                 )?;
                 view.dependency.push(__elem);
             }
@@ -538,7 +542,12 @@ impl<'a> ::buffa::MessageView<'a> for FileDescriptorProtoView<'a> {
                 )?;
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.option_dependency,
+                        |__owned: &super::super::FileDescriptorProto| {
+                            &__owned.option_dependency
+                        },
+                    ),
                 )?;
                 view.option_dependency.push(__elem);
             }
@@ -550,9 +559,12 @@ impl<'a> ::buffa::MessageView<'a> for FileDescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::DescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.message_type,
+                        |__owned: &super::super::FileDescriptorProto| {
+                            &__owned.message_type
+                        },
+                    ),
                 )?;
                 view.message_type
                     .push(
@@ -570,9 +582,10 @@ impl<'a> ::buffa::MessageView<'a> for FileDescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::EnumDescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.enum_type,
+                        |__owned: &super::super::FileDescriptorProto| &__owned.enum_type,
+                    ),
                 )?;
                 view.enum_type
                     .push(
@@ -590,9 +603,10 @@ impl<'a> ::buffa::MessageView<'a> for FileDescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::ServiceDescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.service,
+                        |__owned: &super::super::FileDescriptorProto| &__owned.service,
+                    ),
                 )?;
                 view.service
                     .push(
@@ -610,9 +624,10 @@ impl<'a> ::buffa::MessageView<'a> for FileDescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::FieldDescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.extension,
+                        |__owned: &super::super::FileDescriptorProto| &__owned.extension,
+                    ),
                 )?;
                 view.extension
                     .push(
@@ -1339,9 +1354,10 @@ impl<'a> ::buffa::MessageView<'a> for DescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::FieldDescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.field,
+                        |__owned: &super::super::DescriptorProto| &__owned.field,
+                    ),
                 )?;
                 view.field
                     .push(
@@ -1359,9 +1375,10 @@ impl<'a> ::buffa::MessageView<'a> for DescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::FieldDescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.extension,
+                        |__owned: &super::super::DescriptorProto| &__owned.extension,
+                    ),
                 )?;
                 view.extension
                     .push(
@@ -1379,9 +1396,10 @@ impl<'a> ::buffa::MessageView<'a> for DescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::DescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.nested_type,
+                        |__owned: &super::super::DescriptorProto| &__owned.nested_type,
+                    ),
                 )?;
                 view.nested_type
                     .push(
@@ -1399,9 +1417,10 @@ impl<'a> ::buffa::MessageView<'a> for DescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::EnumDescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.enum_type,
+                        |__owned: &super::super::DescriptorProto| &__owned.enum_type,
+                    ),
                 )?;
                 view.enum_type
                     .push(
@@ -1419,9 +1438,12 @@ impl<'a> ::buffa::MessageView<'a> for DescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::descriptor_proto::ExtensionRangeView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.extension_range,
+                        |__owned: &super::super::DescriptorProto| {
+                            &__owned.extension_range
+                        },
+                    ),
                 )?;
                 view.extension_range
                     .push(
@@ -1439,9 +1461,10 @@ impl<'a> ::buffa::MessageView<'a> for DescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::OneofDescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.oneof_decl,
+                        |__owned: &super::super::DescriptorProto| &__owned.oneof_decl,
+                    ),
                 )?;
                 view.oneof_decl
                     .push(
@@ -1459,9 +1482,10 @@ impl<'a> ::buffa::MessageView<'a> for DescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::descriptor_proto::ReservedRangeView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.reserved_range,
+                        |__owned: &super::super::DescriptorProto| &__owned.reserved_range,
+                    ),
                 )?;
                 view.reserved_range
                     .push(
@@ -1478,7 +1502,10 @@ impl<'a> ::buffa::MessageView<'a> for DescriptorProtoView<'a> {
                 )?;
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.reserved_name,
+                        |__owned: &super::super::DescriptorProto| &__owned.reserved_name,
+                    ),
                 )?;
                 view.reserved_name.push(__elem);
             }
@@ -2775,9 +2802,12 @@ impl<'a> ::buffa::MessageView<'a> for ExtensionRangeOptionsView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::UninterpretedOptionView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.uninterpreted_option,
+                        |__owned: &super::super::ExtensionRangeOptions| {
+                            &__owned.uninterpreted_option
+                        },
+                    ),
                 )?;
                 view.uninterpreted_option
                     .push(
@@ -2795,9 +2825,12 @@ impl<'a> ::buffa::MessageView<'a> for ExtensionRangeOptionsView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::extension_range_options::DeclarationView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.declaration,
+                        |__owned: &super::super::ExtensionRangeOptions| {
+                            &__owned.declaration
+                        },
+                    ),
                 )?;
                 view.declaration
                     .push(
@@ -4633,9 +4666,10 @@ impl<'a> ::buffa::MessageView<'a> for EnumDescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::EnumValueDescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.value,
+                        |__owned: &super::super::EnumDescriptorProto| &__owned.value,
+                    ),
                 )?;
                 view.value
                     .push(
@@ -4653,9 +4687,12 @@ impl<'a> ::buffa::MessageView<'a> for EnumDescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::enum_descriptor_proto::EnumReservedRangeView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.reserved_range,
+                        |__owned: &super::super::EnumDescriptorProto| {
+                            &__owned.reserved_range
+                        },
+                    ),
                 )?;
                 view.reserved_range
                     .push(
@@ -4672,7 +4709,12 @@ impl<'a> ::buffa::MessageView<'a> for EnumDescriptorProtoView<'a> {
                 )?;
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.reserved_name,
+                        |__owned: &super::super::EnumDescriptorProto| {
+                            &__owned.reserved_name
+                        },
+                    ),
                 )?;
                 view.reserved_name.push(__elem);
             }
@@ -5773,9 +5815,10 @@ impl<'a> ::buffa::MessageView<'a> for ServiceDescriptorProtoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::MethodDescriptorProtoView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.method,
+                        |__owned: &super::super::ServiceDescriptorProto| &__owned.method,
+                    ),
                 )?;
                 view.method
                     .push(
@@ -6886,9 +6929,12 @@ impl<'a> ::buffa::MessageView<'a> for FileOptionsView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::UninterpretedOptionView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.uninterpreted_option,
+                        |__owned: &super::super::FileOptions| {
+                            &__owned.uninterpreted_option
+                        },
+                    ),
                 )?;
                 view.uninterpreted_option
                     .push(
@@ -7742,9 +7788,12 @@ impl<'a> ::buffa::MessageView<'a> for MessageOptionsView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::UninterpretedOptionView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.uninterpreted_option,
+                        |__owned: &super::super::MessageOptions| {
+                            &__owned.uninterpreted_option
+                        },
+                    ),
                 )?;
                 view.uninterpreted_option
                     .push(
@@ -8501,9 +8550,10 @@ impl<'a> ::buffa::MessageView<'a> for FieldOptionsView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::field_options::EditionDefaultView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.edition_defaults,
+                        |__owned: &super::super::FieldOptions| &__owned.edition_defaults,
+                    ),
                 )?;
                 view.edition_defaults
                     .push(
@@ -8521,9 +8571,12 @@ impl<'a> ::buffa::MessageView<'a> for FieldOptionsView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::UninterpretedOptionView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.uninterpreted_option,
+                        |__owned: &super::super::FieldOptions| {
+                            &__owned.uninterpreted_option
+                        },
+                    ),
                 )?;
                 view.uninterpreted_option
                     .push(
@@ -9903,9 +9956,12 @@ impl<'a> ::buffa::MessageView<'a> for OneofOptionsView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::UninterpretedOptionView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.uninterpreted_option,
+                        |__owned: &super::super::OneofOptions| {
+                            &__owned.uninterpreted_option
+                        },
+                    ),
                 )?;
                 view.uninterpreted_option
                     .push(
@@ -10308,9 +10364,12 @@ impl<'a> ::buffa::MessageView<'a> for EnumOptionsView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::UninterpretedOptionView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.uninterpreted_option,
+                        |__owned: &super::super::EnumOptions| {
+                            &__owned.uninterpreted_option
+                        },
+                    ),
                 )?;
                 view.uninterpreted_option
                     .push(
@@ -10790,9 +10849,12 @@ impl<'a> ::buffa::MessageView<'a> for EnumValueOptionsView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::UninterpretedOptionView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.uninterpreted_option,
+                        |__owned: &super::super::EnumValueOptions| {
+                            &__owned.uninterpreted_option
+                        },
+                    ),
                 )?;
                 view.uninterpreted_option
                     .push(
@@ -11250,9 +11312,12 @@ impl<'a> ::buffa::MessageView<'a> for ServiceOptionsView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::UninterpretedOptionView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.uninterpreted_option,
+                        |__owned: &super::super::ServiceOptions| {
+                            &__owned.uninterpreted_option
+                        },
+                    ),
                 )?;
                 view.uninterpreted_option
                     .push(
@@ -11675,9 +11740,12 @@ impl<'a> ::buffa::MessageView<'a> for MethodOptionsView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::UninterpretedOptionView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.uninterpreted_option,
+                        |__owned: &super::super::MethodOptions| {
+                            &__owned.uninterpreted_option
+                        },
+                    ),
                 )?;
                 view.uninterpreted_option
                     .push(
@@ -12111,9 +12179,10 @@ impl<'a> ::buffa::MessageView<'a> for UninterpretedOptionView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::uninterpreted_option::NamePartView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.name,
+                        |__owned: &super::super::UninterpretedOption| &__owned.name,
+                    ),
                 )?;
                 view.name
                     .push(
@@ -13664,9 +13733,10 @@ impl<'a> ::buffa::MessageView<'a> for FeatureSetDefaultsView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::feature_set_defaults::FeatureSetEditionDefaultView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.defaults,
+                        |__owned: &super::super::FeatureSetDefaults| &__owned.defaults,
+                    ),
                 )?;
                 view.defaults
                     .push(
@@ -14491,9 +14561,10 @@ impl<'a> ::buffa::MessageView<'a> for SourceCodeInfoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::source_code_info::LocationView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.location,
+                        |__owned: &super::super::SourceCodeInfo| &__owned.location,
+                    ),
                 )?;
                 view.location
                     .push(
@@ -14967,7 +15038,12 @@ pub mod source_code_info {
                     )?;
                     let __elem = ::buffa::types::borrow_str(&mut cur)?;
                     ctx.register_element_memory(
-                        ::buffa::__private::element_footprint(&__elem),
+                        ::buffa::__private::view_element_footprint(
+                            &view.leading_detached_comments,
+                            |__owned: &super::super::super::source_code_info::Location| {
+                                &__owned.leading_detached_comments
+                            },
+                        ),
                     )?;
                     view.leading_detached_comments.push(__elem);
                 }
@@ -15424,9 +15500,10 @@ impl<'a> ::buffa::MessageView<'a> for GeneratedCodeInfoView<'a> {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 ctx.register_element_memory(
-                    ::core::mem::size_of::<
-                        super::super::__buffa::view::generated_code_info::AnnotationView,
-                    >(),
+                    ::buffa::__private::view_element_footprint(
+                        &view.annotation,
+                        |__owned: &super::super::GeneratedCodeInfo| &__owned.annotation,
+                    ),
                 )?;
                 view.annotation
                     .push(
