@@ -6095,6 +6095,37 @@ mod import_visibility {
     }
 
     #[test]
+    fn public_reexport_of_a_file_from_a_later_set_is_visible() {
+        // b `import public`s a, and is added before it.
+        let b = FileDescriptorProto {
+            name: Some("b.proto".into()),
+            dependency: vec!["a.proto".into()],
+            public_dependency: vec![0],
+            ..Default::default()
+        };
+        let mut pool = DescriptorPool::new(set(vec![b])).unwrap();
+        pool.add_file_descriptor_set(set(vec![
+            leaf("a"),
+            referrer("c", &["b.proto"], &[], ".a.Thing"),
+        ]))
+        .expect("a re-exported file may arrive after the file that re-exports it");
+    }
+
+    #[test]
+    fn a_long_chain_of_public_imports_links_in_linear_time() {
+        let file = |i: usize| FileDescriptorProto {
+            name: Some(i.to_string()),
+            dependency: vec![(i + 1).to_string()],
+            public_dependency: vec![0],
+            ..Default::default()
+        };
+        let start = std::time::Instant::now();
+        DescriptorPool::new(set((0..20_000).map(file).collect())).unwrap();
+        // Under a second, or minutes if each file walks the chain.
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
     fn absent_dependency_is_tolerated_by_default_and_rejected_when_required() {
         // `b` lists an import that is nowhere in the set, but references
         // nothing from it (the option-only-import shape).
