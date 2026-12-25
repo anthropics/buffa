@@ -189,7 +189,13 @@ impl<E: Enumeration> fmt::Display for EnumValue<E> {
 impl<E: Enumeration> serde::Serialize for EnumValue<E> {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self {
-            Self::Known(e) => s.serialize_str(e.proto_name()),
+            Self::Known(e) => {
+                if s.is_human_readable() {
+                    s.serialize_str(e.proto_name())
+                } else {
+                    s.serialize_i32(e.to_i32())
+                }
+            }
             Self::Unknown(v) => s.serialize_i32(*v),
         }
     }

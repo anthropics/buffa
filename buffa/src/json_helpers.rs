@@ -496,6 +496,9 @@ pub mod proto_bool {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+        if !d.is_human_readable() {
+            return <bool as serde::Deserialize>::deserialize(d);
+        }
         struct V;
         impl<'de> serde::de::Visitor<'de> for V {
             type Value = bool;
@@ -549,6 +552,9 @@ pub mod proto_string {
         T: crate::ProtoString,
         D: Deserializer<'de>,
     {
+        if !d.is_human_readable() {
+            return <alloc::string::String as serde::Deserialize>::deserialize(d).map(T::from);
+        }
         struct V<T>(core::marker::PhantomData<T>);
         impl<'de, T> serde::de::Visitor<'de> for V<T>
         where
@@ -590,6 +596,9 @@ pub mod proto_enum {
     pub fn deserialize<'de, E: crate::Enumeration, D: Deserializer<'de>>(
         d: D,
     ) -> Result<crate::EnumValue<E>, D::Error> {
+        if !d.is_human_readable() {
+            return <i32 as serde::Deserialize>::deserialize(d).map(crate::EnumValue::from);
+        }
         struct V<E>(core::marker::PhantomData<E>);
         impl<'de, E: crate::Enumeration> serde::de::Visitor<'de> for V<E> {
             type Value = crate::EnumValue<E>;
@@ -1279,6 +1288,12 @@ macro_rules! int_serde_module {
             }
 
             pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<$int_type, D::Error> {
+                if !d.is_human_readable() {
+                    // Positional/binary formats encode the bare number; the
+                    // flexible visitor below needs deserialize_any, which
+                    // they do not offer.
+                    return <$int_type as serde::Deserialize>::deserialize(d);
+                }
                 struct Vis;
                 impl<'de> serde::de::Visitor<'de> for Vis {
                     type Value = $int_type;
@@ -1369,8 +1384,12 @@ int_serde_module!(
            Proto JSON also accepts unquoted integers and float notation.\n\n\
            Use with `#[serde(with = \"::buffa::json_helpers::int64\")]`.",
     serialize_body = |v, s| {
-        let mut buffer = itoa::Buffer::new();
-        s.serialize_str(buffer.format(*v))
+        if s.is_human_readable() {
+            let mut buffer = itoa::Buffer::new();
+            s.serialize_str(buffer.format(*v))
+        } else {
+            s.serialize_i64(*v)
+        }
     },
     expecting = "an i64 as a quoted decimal string, integer, float, or null",
     visit_i64_body = |v: i64, _exp| Ok(v),
@@ -1398,8 +1417,12 @@ int_serde_module!(
            Proto JSON also accepts unquoted integers and float notation.\n\n\
            Use with `#[serde(with = \"::buffa::json_helpers::uint64\")]`.",
     serialize_body = |v, s| {
-        let mut buffer = itoa::Buffer::new();
-        s.serialize_str(buffer.format(*v))
+        if s.is_human_readable() {
+            let mut buffer = itoa::Buffer::new();
+            s.serialize_str(buffer.format(*v))
+        } else {
+            s.serialize_u64(*v)
+        }
     },
     expecting = "a u64 as a quoted decimal string, integer, float, or null",
     visit_i64_body = |v, _exp| {
@@ -1443,11 +1466,11 @@ pub mod float {
     use serde::{Deserializer, Serializer};
 
     pub fn serialize<S: Serializer>(value: &f32, s: S) -> Result<S::Ok, S::Error> {
-        if value.is_nan() {
+        if s.is_human_readable() && value.is_nan() {
             s.serialize_str("NaN")
-        } else if *value == f32::INFINITY {
+        } else if s.is_human_readable() && *value == f32::INFINITY {
             s.serialize_str("Infinity")
-        } else if *value == f32::NEG_INFINITY {
+        } else if s.is_human_readable() && *value == f32::NEG_INFINITY {
             s.serialize_str("-Infinity")
         } else {
             s.serialize_f32(*value)
@@ -1455,6 +1478,9 @@ pub mod float {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+        if !d.is_human_readable() {
+            return <f32 as serde::Deserialize>::deserialize(d);
+        }
         struct V;
         impl<'de> serde::de::Visitor<'de> for V {
             type Value = f32;
@@ -1534,11 +1560,11 @@ pub mod double {
     use serde::{Deserializer, Serializer};
 
     pub fn serialize<S: Serializer>(value: &f64, s: S) -> Result<S::Ok, S::Error> {
-        if value.is_nan() {
+        if s.is_human_readable() && value.is_nan() {
             s.serialize_str("NaN")
-        } else if *value == f64::INFINITY {
+        } else if s.is_human_readable() && *value == f64::INFINITY {
             s.serialize_str("Infinity")
-        } else if *value == f64::NEG_INFINITY {
+        } else if s.is_human_readable() && *value == f64::NEG_INFINITY {
             s.serialize_str("-Infinity")
         } else {
             s.serialize_f64(*value)
@@ -1546,6 +1572,9 @@ pub mod double {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+        if !d.is_human_readable() {
+            return <f64 as serde::Deserialize>::deserialize(d);
+        }
         struct V;
         impl<'de> serde::de::Visitor<'de> for V {
             type Value = f64;
@@ -1616,7 +1645,11 @@ pub mod bytes {
     /// Takes `&[u8]` so both `Vec<u8>` and `bytes::Bytes` fields are
     /// accepted via deref coercion at the `#[serde(with = ...)]` call site.
     pub fn serialize<S: Serializer>(value: &[u8], s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&STANDARD.encode(value))
+        if s.is_human_readable() {
+            s.serialize_str(&STANDARD.encode(value))
+        } else {
+            s.serialize_bytes(value)
+        }
     }
 
     /// Deserialize from a base64-encoded string (or JSON `null` → empty).
@@ -1631,6 +1664,9 @@ pub mod bytes {
         T: From<alloc::vec::Vec<u8>>,
         D: Deserializer<'de>,
     {
+        if !d.is_human_readable() {
+            return <alloc::vec::Vec<u8> as serde::Deserialize>::deserialize(d).map(T::from);
+        }
         struct V;
         impl<'de> serde::de::Visitor<'de> for V {
             type Value = alloc::vec::Vec<u8>;
@@ -1979,11 +2015,22 @@ macro_rules! opt_serde_module {
             }
 
             pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<$ty>, D::Error> {
-                // Use Option<T> deserialization so null → None (unset),
-                // not Some(default).  For non-null values, delegate to the
-                // inner module's deserializer.
-                <Option<super::$mod_name::Helper> as serde::Deserialize>::deserialize(d)
-                    .map(|opt| opt.map(|h| h.0))
+                // Human-readable formats (JSON) encode absence as null
+                // and values bare, so Option<T> deserialization peeks
+                // null correctly. Positional binary formats (Postcard)
+                // wrote the bare value with no option tag (see
+                // serialize), so read the helper directly instead of
+                // expecting a tag byte.
+                if d.is_human_readable() {
+                    // Use Option<T> deserialization so null → None (unset),
+                    // not Some(default).  For non-null values, delegate to the
+                    // inner module's deserializer.
+                    <Option<super::$mod_name::Helper> as serde::Deserialize>::deserialize(d)
+                        .map(|opt| opt.map(|h| h.0))
+                } else {
+                    <super::$mod_name::Helper as serde::Deserialize>::deserialize(d)
+                        .map(|h| Some(h.0))
+                }
             }
 
             /// Newtype that deserializes via the inner module.
@@ -2039,7 +2086,15 @@ pub mod opt_bytes {
                 super::bytes::deserialize::<alloc::vec::Vec<u8>, _>(d).map(Helper)
             }
         }
-        <Option<Helper> as serde::Deserialize>::deserialize(d).map(|opt| opt.map(|h| h.0.into()))
+        // Same tag asymmetry as the opt_* numeric modules: human-readable
+        // formats peek null via Option, positional binary formats wrote
+        // the bare bytes string with no option tag.
+        if d.is_human_readable() {
+            <Option<Helper> as serde::Deserialize>::deserialize(d)
+                .map(|opt| opt.map(|h| h.0.into()))
+        } else {
+            <Helper as serde::Deserialize>::deserialize(d).map(|h| Some(h.0.into()))
+        }
     }
 }
 
@@ -2067,7 +2122,18 @@ pub mod opt_enum {
         d: D,
     ) -> Result<Option<crate::EnumValue<E>>, D::Error> {
         // First, deserialize the raw value. null → None immediately.
-        let raw: Option<super::BufferedEnum> = serde::Deserialize::deserialize(d)?;
+        // Positional binary formats wrote the bare enum value with no
+        // option tag (see serialize), so only human-readable formats
+        // (where null means absent) go through Option<BufferedEnum>.
+        let raw: Option<super::BufferedEnum> = if d.is_human_readable() {
+            serde::Deserialize::deserialize(d)?
+        } else {
+            // Binary formats carry the bare i32 (see EnumValue's Serialize).
+            let v = <i32 as serde::Deserialize>::deserialize(d)?;
+            Some(super::BufferedEnum(serde_json::Value::Number(
+                serde_json::Number::from(v),
+            )))
+        };
         let raw = match raw {
             Some(super::BufferedEnum(v)) => v,
             None => return Ok(None),
@@ -2198,6 +2264,28 @@ pub fn check_duplicate<E: serde::de::Error>(seen: &mut bool, name: &'static str)
     Ok(())
 }
 
+/// Read the next element of `$seq` into `$place` with `$deserialize`.
+/// Returns `Some(())` when an element was read, `None` at the end of the
+/// sequence (the place is then left unchanged).
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __next_element_into {
+    ($seq:ident, $place:expr, $ty:ty, $deserialize:path) => {{
+        struct __BuffaSeed<'a>(&'a mut $ty);
+        impl<'de> ::serde::de::DeserializeSeed<'de> for __BuffaSeed<'_> {
+            type Value = ();
+            fn deserialize<__D: ::serde::Deserializer<'de>>(
+                self,
+                d: __D,
+            ) -> ::core::result::Result<(), __D::Error> {
+                *self.0 = $deserialize(d)?;
+                Ok(())
+            }
+        }
+        $seq.next_element_seed(__BuffaSeed(&mut $place))
+    }};
+}
+
 /// Read the next value of `$map` into `$place` with the function `$deserialize`.
 #[doc(hidden)]
 #[macro_export]
@@ -2238,6 +2326,19 @@ where
     T: serde::Deserialize<'de>,
 {
     map.next_value_seed(InPlaceSeed(place))
+}
+
+/// Read the next element of `seq` into `place`, in place. Returns
+/// `Some(())` when an element was read, `None` at the end of the
+/// sequence (the place is then left unchanged).
+#[doc(hidden)]
+#[inline(never)]
+pub fn next_element_into<'de, A, T>(seq: &mut A, place: &mut T) -> Result<Option<()>, A::Error>
+where
+    A: serde::de::SeqAccess<'de>,
+    T: serde::Deserialize<'de>,
+{
+    seq.next_element_seed(InPlaceSeed(place))
 }
 
 /// `DeserializeSeed` for a message behind the pointer `P`.

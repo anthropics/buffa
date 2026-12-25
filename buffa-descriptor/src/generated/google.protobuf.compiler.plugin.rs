@@ -281,7 +281,7 @@ impl<'de> ::serde::Deserialize<'de> for Version {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __BuffaVisitor<'a>(&'a mut Version);
+        struct __BuffaVisitor<'a>(&'a mut Version, bool);
         impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
@@ -346,9 +346,49 @@ impl<'de> ::serde::Deserialize<'de> for Version {
                 }
                 Ok(())
             }
+            fn visit_seq<__A: ::serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                if self.1 {
+                    return ::core::result::Result::Err(
+                        <__A::Error as ::serde::de::Error>::invalid_type(
+                            ::serde::de::Unexpected::Seq,
+                            &self,
+                        ),
+                    );
+                }
+                let __r = self.0;
+                match ::buffa::__next_element_into!(
+                    seq, __r.major, ::core::option::Option < i32 >,
+                    ::buffa::json_helpers::opt_int32::deserialize
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                match ::buffa::__next_element_into!(
+                    seq, __r.minor, ::core::option::Option < i32 >,
+                    ::buffa::json_helpers::opt_int32::deserialize
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                match ::buffa::__next_element_into!(
+                    seq, __r.patch, ::core::option::Option < i32 >,
+                    ::buffa::json_helpers::opt_int32::deserialize
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                match ::buffa::json_helpers::next_element_into(
+                    &mut seq,
+                    &mut __r.suffix,
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                ::core::result::Result::Ok(())
+            }
         }
+        let __human_readable = d.is_human_readable();
         ::buffa::Message::clear(place);
-        let __visitor = __BuffaVisitor(place);
+        let __visitor = __BuffaVisitor(place, __human_readable);
         d.deserialize_struct(
             "Version",
             &["major", "minor", "patch", "suffix"],
@@ -774,7 +814,7 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorRequest {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __BuffaVisitor<'a>(&'a mut CodeGeneratorRequest);
+        struct __BuffaVisitor<'a>(&'a mut CodeGeneratorRequest, bool);
         impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
@@ -852,9 +892,56 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorRequest {
                 }
                 Ok(())
             }
+            fn visit_seq<__A: ::serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                if self.1 {
+                    return ::core::result::Result::Err(
+                        <__A::Error as ::serde::de::Error>::invalid_type(
+                            ::serde::de::Unexpected::Seq,
+                            &self,
+                        ),
+                    );
+                }
+                let __r = self.0;
+                match ::buffa::__next_element_into!(
+                    seq, __r.file_to_generate, ::buffa::alloc::vec::Vec <
+                    ::buffa::alloc::string::String >,
+                    ::buffa::json_helpers::null_as_default
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                match ::buffa::json_helpers::next_element_into(
+                    &mut seq,
+                    &mut __r.parameter,
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                match ::buffa::__next_element_into!(
+                    seq, __r.proto_file, ::buffa::alloc::vec::Vec <
+                    super::FileDescriptorProto >, ::buffa::json_helpers::repeated_message
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                match ::buffa::__next_element_into!(
+                    seq, __r.source_file_descriptors, ::buffa::alloc::vec::Vec <
+                    super::FileDescriptorProto >, ::buffa::json_helpers::repeated_message
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                match ::buffa::json_helpers::next_element_into(
+                    &mut seq,
+                    &mut __r.compiler_version,
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                ::core::result::Result::Ok(())
+            }
         }
+        let __human_readable = d.is_human_readable();
         ::buffa::Message::clear(place);
-        let __visitor = __BuffaVisitor(place);
+        let __visitor = __BuffaVisitor(place, __human_readable);
         d.deserialize_struct(
             "CodeGeneratorRequest",
             &[
@@ -1261,7 +1348,7 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorResponse {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __BuffaVisitor<'a>(&'a mut CodeGeneratorResponse);
+        struct __BuffaVisitor<'a>(&'a mut CodeGeneratorResponse, bool);
         impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
@@ -1337,9 +1424,56 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorResponse {
                 }
                 Ok(())
             }
+            fn visit_seq<__A: ::serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                if self.1 {
+                    return ::core::result::Result::Err(
+                        <__A::Error as ::serde::de::Error>::invalid_type(
+                            ::serde::de::Unexpected::Seq,
+                            &self,
+                        ),
+                    );
+                }
+                let __r = self.0;
+                match ::buffa::json_helpers::next_element_into(
+                    &mut seq,
+                    &mut __r.error,
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                match ::buffa::__next_element_into!(
+                    seq, __r.supported_features, ::core::option::Option < u64 >,
+                    ::buffa::json_helpers::opt_uint64::deserialize
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                match ::buffa::__next_element_into!(
+                    seq, __r.minimum_edition, ::core::option::Option < i32 >,
+                    ::buffa::json_helpers::opt_int32::deserialize
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                match ::buffa::__next_element_into!(
+                    seq, __r.maximum_edition, ::core::option::Option < i32 >,
+                    ::buffa::json_helpers::opt_int32::deserialize
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                match ::buffa::__next_element_into!(
+                    seq, __r.file, ::buffa::alloc::vec::Vec <
+                    code_generator_response::File >,
+                    ::buffa::json_helpers::repeated_message
+                )? {
+                    ::core::option::Option::Some(()) | ::core::option::Option::None => {}
+                }
+                ::core::result::Result::Ok(())
+            }
         }
+        let __human_readable = d.is_human_readable();
         ::buffa::Message::clear(place);
-        let __visitor = __BuffaVisitor(place);
+        let __visitor = __BuffaVisitor(place, __human_readable);
         d.deserialize_struct(
             "CodeGeneratorResponse",
             &[
@@ -1928,7 +2062,7 @@ pub mod code_generator_response {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __BuffaVisitor<'a>(&'a mut File);
+            struct __BuffaVisitor<'a>(&'a mut File, bool);
             impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
@@ -1994,9 +2128,53 @@ pub mod code_generator_response {
                     }
                     Ok(())
                 }
+                fn visit_seq<__A: ::serde::de::SeqAccess<'de>>(
+                    self,
+                    mut seq: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    if self.1 {
+                        return ::core::result::Result::Err(
+                            <__A::Error as ::serde::de::Error>::invalid_type(
+                                ::serde::de::Unexpected::Seq,
+                                &self,
+                            ),
+                        );
+                    }
+                    let __r = self.0;
+                    match ::buffa::json_helpers::next_element_into(
+                        &mut seq,
+                        &mut __r.name,
+                    )? {
+                        ::core::option::Option::Some(())
+                        | ::core::option::Option::None => {}
+                    }
+                    match ::buffa::json_helpers::next_element_into(
+                        &mut seq,
+                        &mut __r.insertion_point,
+                    )? {
+                        ::core::option::Option::Some(())
+                        | ::core::option::Option::None => {}
+                    }
+                    match ::buffa::json_helpers::next_element_into(
+                        &mut seq,
+                        &mut __r.content,
+                    )? {
+                        ::core::option::Option::Some(())
+                        | ::core::option::Option::None => {}
+                    }
+                    match ::buffa::json_helpers::next_element_into(
+                        &mut seq,
+                        &mut __r.generated_code_info,
+                    )? {
+                        ::core::option::Option::Some(())
+                        | ::core::option::Option::None => {}
+                    }
+                    ::core::result::Result::Ok(())
+                }
             }
+            let __human_readable = d.is_human_readable();
             ::buffa::Message::clear(place);
-            let __visitor = __BuffaVisitor(place);
+            let __visitor = __BuffaVisitor(place, __human_readable);
             d.deserialize_struct(
                 "File",
                 &[
