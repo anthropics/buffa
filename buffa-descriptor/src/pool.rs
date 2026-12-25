@@ -2243,6 +2243,7 @@ impl DescriptorPool {
             field_by_name: Vec::new(),
             oneofs: Vec::new(),
             extension_ranges: Vec::new(),
+            extension_ranges_by_start: Vec::new(),
             options: clone_options(&msg.options),
         });
         self.message_file.push(file_idx);
@@ -2646,6 +2647,10 @@ impl DescriptorPool {
             field_by_name,
             oneofs,
             extension_ranges,
+            extension_ranges_by_start: by_start
+                .into_iter()
+                .map(|(start, end, _)| (start, end))
+                .collect(),
             options,
         };
         let mut after = next_index + 1;

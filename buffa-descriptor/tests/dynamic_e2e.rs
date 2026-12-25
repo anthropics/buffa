@@ -2237,13 +2237,78 @@ fn reflective_map_decode_is_not_quadratic_in_entry_order() {
     );
 }
 
+/// A pool with `google.protobuf.Value`.
+fn value_pool() -> Arc<DescriptorPool> {
+    let fds = include_bytes!("protos/json_struct_test.fds");
+    Arc::new(DescriptorPool::decode(fds).expect("pool"))
+}
+
+fn length_delimited_field(number: u32, payload: &[u8]) -> Vec<u8> {
+    use buffa::encoding::{Tag, WireType};
+
+    let mut wire = Vec::new();
+    Tag::new(number, WireType::LengthDelimited).encode(&mut wire);
+    buffa::types::encode_bytes(payload, &mut wire);
+    wire
+}
+
+/// A singular message can arrive in many pieces. Its maps are sorted once, when
+/// the message that holds it is complete: the root, a list element or a map value.
+#[test]
+fn maps_of_a_message_in_pieces_are_sorted_once() {
+    use length_delimited_field as field;
+    use std::time::{Duration, Instant};
+
+    // A `Value` whose `struct_value` arrives in one piece per map entry.
+    fn value(keys: impl Iterator<Item = usize>) -> Vec<u8> {
+        keys.flat_map(|k| field(5, &field(1, &field(1, format!("{k:08}").as_bytes()))))
+            .collect()
+    }
+
+    let pool = value_pool();
+    let idx = pool.message_index("google.protobuf.Value").unwrap();
+    let decode = |wire: &[u8]| DynamicMessage::decode(Arc::clone(&pool), idx, wire).unwrap();
+
+    let in_list = |v: Vec<u8>| field(6, &field(1, &v));
+    let in_map = |v: Vec<u8>| field(5, &field(1, &field(2, &v)));
+    for hold in [&|v| v, &in_list, &in_map] as [&dyn Fn(Vec<u8>) -> Vec<u8>; 3] {
+        assert_eq!(
+            decode(&hold(value((0..9).rev()))).encode_to_vec(),
+            decode(&hold(value(0..9))).encode_to_vec(),
+        );
+    }
+
+    // Milliseconds, or minutes with a sort for each piece.
+    let wire = value((0..40_000).rev());
+    let start = Instant::now();
+    decode(&wire);
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn encode_is_linear_in_nesting_depth() {
+    use std::time::{Duration, Instant};
+
+    // A list of 500,000 empty `Value`s in 45 further lists of one `Value` each.
+    let mut wire = [0x0a, 0x00].repeat(500_000);
+    for _ in 0..45 {
+        wire = length_delimited_field(1, &length_delimited_field(6, &wire));
+    }
+    let pool = value_pool();
+    let idx = pool.message_index("google.protobuf.ListValue").unwrap();
+    let list = DynamicMessage::decode(pool, idx, &wire).unwrap();
+    let start = Instant::now();
+    assert_eq!(list.encode_to_vec(), wire);
+    // Under a second, or many if each level measures what is below it.
+    assert!(start.elapsed() < Duration::from_secs(3));
+}
+
 /// A map inside a *group*-encoded message is normalized too.
 ///
 /// Map entries are appended unsorted during a decode and sorted once at the
-/// end, so every loop over `merge_one_field` has to do that. `merge_group`
-/// runs its own loop; if it skipped the pass, a map decoded inside a group
-/// would escape unsorted and its binary-search lookups would silently miss
-/// keys that are present.
+/// end. If that pass skipped a group, a map decoded inside one would escape
+/// unsorted and its binary-search lookups would silently miss keys that are
+/// present.
 ///
 /// The descriptor is built by hand rather than compiled, because no checked-in
 /// test proto pairs a group with a map.

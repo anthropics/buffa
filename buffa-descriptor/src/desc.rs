@@ -328,6 +328,9 @@ pub struct MessageDescriptor {
     pub(crate) field_by_name: Vec<(String, u16)>,
     pub(crate) oneofs: Vec<OneofDescriptor>,
     pub(crate) extension_ranges: Vec<(u32, u32)>,
+    /// `extension_ranges`, sorted for binary-search lookup. They don't overlap.
+    /// Internal index; not API.
+    pub(crate) extension_ranges_by_start: Vec<(u32, u32)>,
     /// Raw `MessageOptions`, boxed (`None` when the message declares none).
     pub(crate) options: Option<Box<MessageOptions>>,
 }
@@ -444,12 +447,12 @@ impl MessageDescriptor {
         &rest[..rest.partition_point(|(n, _)| n == name)]
     }
 
-    /// Whether `number` falls within any declared extension range.
+    /// Whether `number` falls within any declared extension range. `O(log n)`.
     #[must_use]
     pub fn in_extension_range(&self, number: u32) -> bool {
-        self.extension_ranges
-            .iter()
-            .any(|&(start, end)| start <= number && number < end)
+        let ranges = &self.extension_ranges_by_start;
+        let after = ranges.partition_point(|&(start, _)| start <= number);
+        after > 0 && number < ranges[after - 1].1
     }
 }
 
@@ -965,6 +968,7 @@ mod tests {
             field_by_name: alloc::vec![("a".into(), 0), ("b".into(), 1)],
             oneofs: Vec::new(),
             extension_ranges: alloc::vec![(100, 200), (1000, 2000)],
+            extension_ranges_by_start: alloc::vec![(100, 200), (1000, 2000)],
             options: None,
         }
     }
@@ -996,6 +1000,7 @@ mod tests {
             field_by_name: Vec::new(),
             oneofs: Vec::new(),
             extension_ranges: Vec::new(),
+            extension_ranges_by_start: Vec::new(),
             options: None,
         };
         assert!(m.field(1).is_none());
