@@ -386,7 +386,7 @@ pub trait ReflectMessageMut: ReflectMessage {
 /// `ReflectCow` is 24 bytes. `Owned(Box<DynamicMessage>)` is a thin 8-byte
 /// pointer, so it doesn't increase the footprint, and neither does
 /// `Empty(EmptyMessage)`, a pool reference plus a `u32` index. If `DynamicMessage`
-/// (~56 bytes: an `Arc`, a `MessageIndex`, a `BTreeMap`, and an
+/// (~56 bytes: an `Arc`, a `MessageIndex`, a field map, and an
 /// `UnknownFields`) were inlined instead of boxed, `ReflectCow` would jump
 /// to ~64 bytes — and since `ValueRef::Message(ReflectCow)` sets the floor
 /// for `ValueRef`'s size, that would triple `ValueRef` from 32 to ~72 bytes,
