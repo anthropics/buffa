@@ -42,7 +42,7 @@ fn empty_list_postcard() {
 }
 #[test]
 fn optional_native_postcard() {
-    roundtrip(Optional {
+    roundtrip(PostcardOptional {
         flag: Some(true),
         text: Some("payload".into()),
         ..Default::default()
@@ -153,7 +153,9 @@ fn previously_supported_binary_collection_inputs() {
     })
     .unwrap();
     assert_eq!(
-        postcard::from_bytes::<RepeatedBool>(&bytes).unwrap().values,
+        postcard::from_bytes::<PostcardRepeatedBool>(&bytes)
+            .unwrap()
+            .values,
         bools
     );
     let bytes = postcard::to_allocvec(&Source {
@@ -161,7 +163,7 @@ fn previously_supported_binary_collection_inputs() {
     })
     .unwrap();
     assert_eq!(
-        postcard::from_bytes::<RepeatedString>(&bytes)
+        postcard::from_bytes::<PostcardRepeatedString>(&bytes)
             .unwrap()
             .values,
         strings
@@ -170,13 +172,19 @@ fn previously_supported_binary_collection_inputs() {
         values: Some(bool_map),
     })
     .unwrap();
-    assert!(postcard::from_bytes::<BoolMap>(&bytes).unwrap().values["key"]);
+    assert!(
+        postcard::from_bytes::<PostcardBoolMap>(&bytes)
+            .unwrap()
+            .values["key"]
+    );
     let bytes = postcard::to_allocvec(&Source {
         values: Some(string_map),
     })
     .unwrap();
     assert_eq!(
-        postcard::from_bytes::<StringMap>(&bytes).unwrap().values["key"],
+        postcard::from_bytes::<PostcardStringMap>(&bytes)
+            .unwrap()
+            .values["key"],
         "payload"
     );
 }
@@ -184,23 +192,29 @@ fn previously_supported_binary_collection_inputs() {
 #[test]
 fn yaml_tags_preserve_typed_payloads_and_wrong_kind_privacy() {
     use serde::de::DeserializeOwned;
-    fn check<T: DeserializeOwned + Default + PartialEq + core::fmt::Debug>(tagged: &str) {
+    fn check<T: DeserializeOwned + Default + PartialEq + core::fmt::Debug>(tagged: &str, typed_map: bool) {
         for empty in ["", "# comment\n"] {
             assert_eq!(serde_norway::from_str::<T>(empty).unwrap(), T::default());
         }
         assert_eq!(serde_norway::from_str::<T>(tagged).unwrap(), T::default());
-        // Explicit empty documents and JSON/YAML null share visit_unit.
-        // Accepting those documents would also accept invalid JSON null.
-        assert!(serde_norway::from_str::<T>("---\n").is_err());
+        // The YAML carrier presents an empty document as an empty map to
+        // deserialize_map and as a unit to deserialize_any. Explicit null
+        // must still fail at both boundaries.
+        let empty = serde_norway::from_str::<T>("---\n");
+        if typed_map {
+            assert_eq!(empty.unwrap(), T::default());
+        } else {
+            assert!(empty.is_err());
+        }
         assert!(serde_norway::from_str::<T>("null").is_err());
         assert!(serde_json::from_str::<T>("null").is_err());
         let error = serde_norway::from_str::<T>("!Tag 4111111111111111").unwrap_err();
         assert!(!error.to_string().contains("4111111111111111"));
     }
-    check::<CustomOneof>("!Tag {}");
-    check::<Empty>("!Tag {}");
-    check::<Struct>("!Tag {}");
-    check::<ListValue>("!Tag []");
+    check::<CustomOneof>("!Tag {}", true);
+    check::<Empty>("!Tag {}", false);
+    check::<Struct>("!Tag {}", false);
+    check::<ListValue>("!Tag []", false);
     assert_eq!(
         serde_norway::from_str::<Duration>("!Tag '1s'")
             .unwrap()
@@ -332,4 +346,33 @@ fn custom_collection_serde_envelopes_and_validation_are_preserved() {
     assert_eq!(serde_json::to_value(&value).unwrap(), json);
     assert!(serde_json::from_str::<CustomCollectionsWithOneof>(r#"{"bools":[]}"#).is_err());
     assert!(serde_json::from_str::<CustomCollectionsWithOneof>(r#"{"stringMap":{}}"#).is_err());
+}
+
+#[test]
+fn any_preserves_a_registered_number_key_in_either_order() {
+    use buffa::any_registry::clear_any_registry;
+    use buffa::type_registry::{
+        any_from_json, any_to_json, set_type_registry, JsonAnyEntry, TypeRegistry,
+    };
+    use buffa_types::google::protobuf::Any;
+
+    let mut registry = TypeRegistry::new();
+    registry.register_json_any(JsonAnyEntry {
+        type_url: Renamed::TYPE_URL,
+        to_json: any_to_json::<Renamed>,
+        from_json: any_from_json::<Renamed>,
+        is_wkt: false,
+    });
+    set_type_registry(registry);
+    let message = Renamed {
+        choice: Some(renamed::Choice::Field("payload".into())),
+        ..Default::default()
+    };
+    let packed = Any::pack_message(&message);
+    let json = serde_json::to_string(&packed).unwrap();
+    assert_eq!(serde_json::from_str::<Any>(&json).unwrap(), packed);
+    let reversed = r#"{"$serde_json::private::Number":"payload","@type":"type.googleapis.com/compat.Renamed"}"#;
+    assert_eq!(serde_json::from_str::<Any>(reversed).unwrap(), packed);
+    assert!(serde_json::from_str::<Any>("18446744073709551616").is_err());
+    clear_any_registry();
 }

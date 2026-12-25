@@ -292,17 +292,25 @@ fn any_errors() {
         Err(AnyError::MissingTypeUrl)
     ));
 
-    // An Any with an unregistered type_url.
+    // An Any with an unregistered type_url, or with a dot before its type name.
     let any_md = p.message(any_idx);
-    let mut any = DynamicMessage::new(Arc::clone(&p), any_idx);
-    any.set(
-        any_md.field(1).unwrap(),
-        Value::String("type.googleapis.com/no.Such".into()),
-    );
-    assert!(matches!(
-        any.unpack_any(),
-        Err(AnyError::UnknownType { .. })
-    ));
+    for type_url in [
+        "type.googleapis.com/no.Such",
+        "type.googleapis.com/.reflect.opt.Annotated",
+    ] {
+        let mut any = DynamicMessage::new(Arc::clone(&p), any_idx);
+        any.set(any_md.field(1).unwrap(), Value::String(type_url.into()));
+        assert!(matches!(
+            any.unpack_any(),
+            Err(AnyError::UnknownType { .. })
+        ));
+        #[cfg(feature = "json")]
+        {
+            assert!(any.to_json().is_err());
+            let json = format!(r#"{{"@type":"{type_url}"}}"#);
+            assert!(DynamicMessage::from_json(Arc::clone(&p), any_idx, &json).is_err());
+        }
+    }
 
     // An Any with a valid type_url but malformed value bytes.
     let mut bad = DynamicMessage::new(Arc::clone(&p), any_idx);

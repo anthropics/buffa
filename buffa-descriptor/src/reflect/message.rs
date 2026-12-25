@@ -177,7 +177,7 @@ pub trait ReflectMessage {
     /// Visit every set field.
     ///
     /// "Set" follows the same semantics as [`Self::has`]. **Unknown fields
-    /// are excluded** — they have no `FieldDescriptor`. Visit them
+    /// are excluded**, also a known field that didn't decode. Visit them
     /// separately via [`unknown_fields()`](Self::unknown_fields).
     ///
     /// [`DynamicMessage::iter_set_fields`] yields the same fields as an
@@ -186,6 +186,10 @@ pub trait ReflectMessage {
 
     /// The fields preserved from decode that the message's descriptor does
     /// not recognize.
+    ///
+    /// In a `DynamicMessage` made from a generated message, they also include
+    /// known fields that didn't decode: see
+    /// [`DynamicMessage::has_undecoded_fields`].
     ///
     /// An unknown field carries only its field number and wire-level value
     /// (varint / fixed32 / fixed64 / length-delimited / group) — there is no
@@ -247,10 +251,16 @@ pub trait ReflectMessage {
     /// fixed defaults could reject a valid conversion, while unbounded limits
     /// would leave the second representation without a ceiling.
     ///
+    /// A received message can have a field that the descriptor-driven decoder
+    /// can't read. The snapshot keeps it as an unknown field, and
+    /// [`DynamicMessage::has_undecoded_fields`] is then `true`.
+    /// [`DynamicMessage::from_message`] describes how such a snapshot differs
+    /// from the message.
+    ///
     /// # Panics
     ///
-    /// Panics if the round-trip fails, which indicates the encoder and the
-    /// descriptor-driven decoder disagree — a library bug, not consumer input.
+    /// Panics if the encoded size exceeds the 2 GiB protobuf limit
+    /// ([`buffa::MAX_MESSAGE_BYTES`]).
     fn to_dynamic(&self) -> DynamicMessage;
 }
 
@@ -465,7 +475,9 @@ pub trait Reflectable {
     /// - **Bridge mode** — `reflect()` is one full encode + decode round-trip
     ///   plus a heap allocation per call, returning an owned `DynamicMessage`
     ///   snapshot. The first call also pays a one-time pool build cost (linking
-    ///   the embedded `FileDescriptorSet`).
+    ///   the embedded `FileDescriptorSet`). A field that doesn't decode is an
+    ///   unknown field in the snapshot: see
+    ///   [`DynamicMessage::has_undecoded_fields`].
     /// - **Vtable mode** — `reflect()` borrows `self` directly
     ///   (`ReflectCow::Borrowed`), with no round-trip and no allocation; the
     ///   reflective accessors read the message's fields in place.
@@ -481,7 +493,9 @@ pub trait Reflectable {
     /// The bridge-mode body panics if the embedded `FileDescriptorSet` is
     /// malformed or `Self::FULL_NAME` is not registered in the package pool —
     /// both indicate a codegen bug, not consumer misuse. (Vtable mode resolves
-    /// the descriptor lazily on first access with the same invariant.)
+    /// the descriptor lazily on first access with the same invariant.) The
+    /// bridge-mode body also panics if the encoded size of `self` exceeds the
+    /// 2 GiB protobuf limit.
     ///
     /// # Setup
     ///

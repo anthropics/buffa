@@ -127,7 +127,7 @@ fn test_json_message_has_derive_and_field_attrs() {
     let content = &joined(&files);
     // Struct gets serde derive and default
     assert!(
-        content.contains("derive(::serde::Serialize, ::serde::Deserialize)"),
+        content.contains("derive(::serde::Serialize)"),
         "missing serde derive on struct: {content}"
     );
     assert!(
@@ -313,16 +313,16 @@ fn test_json_oneof_deserialize_null_and_duplicate_handling() {
         "oneof deserialize must use NullableDeserializeSeed: {content}"
     );
 
-    // Duplicate detection: check for is_some() guard on the oneof variable
+    // Duplicate detection: check for is_some() guard on the oneof field
     assert!(
-        content.contains("__oneof_kind.is_some()"),
+        content.contains("__r.kind.is_some()"),
         "oneof deserialize must check for duplicate fields: {content}"
     );
 
-    // Helper-using type (int32) should define _DeserSeed struct
+    // Helper-using type (int32) should define __BuffaSeed struct
     assert!(
-        content.contains("struct _DeserSeed"),
-        "helper-using variant must define _DeserSeed: {content}"
+        content.contains("struct __BuffaSeed"),
+        "helper-using variant must define __BuffaSeed: {content}"
     );
 
     // Custom Deserialize is on the message, not the oneof enum
@@ -342,20 +342,20 @@ fn test_json_oneof_deserialize_null_and_duplicate_handling() {
         "string variant must use proto_string: {content}"
     );
 
-    // Default-serde type (message) should use DefaultDeserializeSeed
+    // Message variants must retain the stack-bounded boxed seed.
     assert!(
-        content.contains("DefaultDeserializeSeed"),
-        "default-serde variant must use DefaultDeserializeSeed: {content}"
+        content.contains("BoxedMessageSeed"),
+        "message variant must use BoxedMessageSeed: {content}"
     );
 
-    // The visitor sees every JSON kind and rejects the foreign ones itself.
+    // Oneofs use a typed map boundary and redact failures before map entry.
     assert!(
-        content.contains("d.deserialize_any(_V)"),
-        "custom Deserialize must drive _V with deserialize_any: {content}"
+        content.contains("deserialize_map(__visitor)"),
+        "custom Deserialize must read a oneof as a map: {content}"
     );
     assert!(
         content.contains("::buffa::json_helpers::reject_other_json_kinds!"),
-        "_V must reject other JSON kinds without echoing them: {content}"
+        "the visitor must reject other JSON kinds without echoing them: {content}"
     );
 }
 

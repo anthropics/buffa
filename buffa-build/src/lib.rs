@@ -140,8 +140,7 @@ impl Config {
     /// via fallible, by-value accessors (`.get()` / iteration) — untouched
     /// sub-trees cost nothing. Validation of deferred bytes happens on
     /// *access* (and in the fallible `to_owned_message`), not at decode.
-    /// Groups, oneof message variants, and map message values stay eager;
-    /// lazy views have no `ReflectMessage`/`OwnedView`/text surface. Eager
+    /// Groups and map message values stay eager; lazy views have no `ReflectMessage`/`OwnedView`/text surface. Eager
     /// codegen output is byte-identical with or without the flag. Requires
     /// [`generate_views`](Self::generate_views). See
     /// [`CodeGenConfig::lazy_views`] for full semantics.
@@ -154,7 +153,7 @@ impl Config {
     /// Enable or disable serde JSON generation (default: false).
     ///
     /// When enabled:
-    /// - Generated message structs get `Serialize`/`Deserialize` derives.
+    /// - Generated message structs get `Serialize`/`Deserialize` impls.
     /// - Generated enum types get `Serialize`/`Deserialize` derives.
     /// - Generated view types (when `generate_views` is also enabled) get a
     ///   manual `impl Serialize` for zero-copy JSON serialization, so
@@ -533,8 +532,8 @@ impl Config {
         self
     }
 
-    /// Mark fields and enum values that have `[deprecated = true]` with
-    /// `#[deprecated]` (default: on).
+    /// Mark fields, oneof variants and enum values that have
+    /// `[deprecated = true]` with `#[deprecated]` (default: on).
     ///
     /// See [`CodeGenConfig::deprecated_markers`] for when to turn this off.
     #[must_use]
@@ -816,6 +815,16 @@ impl Config {
     #[must_use]
     pub fn preserve_unknown_fields(mut self, enabled: bool) -> Self {
         self.codegen_config.preserve_unknown_fields = enabled;
+        self
+    }
+
+    /// Return an error for a field that arrives with an unexpected wire type,
+    /// rather than treat it as an unknown field (default: off).
+    ///
+    /// See [`CodeGenConfig::reject_wire_type_mismatch`] for what it covers.
+    #[must_use]
+    pub fn reject_wire_type_mismatch(mut self, enabled: bool) -> Self {
+        self.codegen_config.reject_wire_type_mismatch = enabled;
         self
     }
 
@@ -1984,6 +1993,12 @@ impl Config {
     /// or more `#[...]` attributes, an empty one included, makes
     /// [`compile`](Self::compile) fail.
     ///
+    /// With [`generate_json(true)`](Self::generate_json), a message with a serde
+    /// attribute on it or on one of its fields derives `Deserialize`, so that
+    /// the attribute applies, unless it has a oneof or preserves extensions.
+    /// Other messages get a `Deserialize` impl that takes less stack, so that
+    /// deeply nested JSON from an untrusted source can't overflow it.
+    ///
     /// A `#[deprecated]` supplied here wins over the one codegen derives from
     /// the field's `[deprecated = true]` option — rustc permits only one
     /// `deprecated` attribute per item — so this is also how to attach a note
@@ -1999,10 +2014,10 @@ impl Config {
     /// option-derived marker on the owned field, and the setter and view
     /// markers stay unconditional.
     ///
-    /// A oneof variant gets only the attribute given here. Its view variant is
-    /// unmarked and the generated impls that match on it are not guarded, so
-    /// put `#[allow(deprecated)]` on the `mod` that includes the generated
-    /// file.
+    /// A oneof variant follows the same rule: the attribute given here, with
+    /// its note, stays on the owned oneof enum's variant, the variant on the
+    /// view enums carries a bare `#[deprecated]`, and the generated items that
+    /// name the variant are guarded.
     ///
     /// # Example
     ///
@@ -2034,8 +2049,10 @@ impl Config {
     ///
     /// Same path-matching semantics as [`type_attribute`](Self::type_attribute) —
     /// leading `.` auto-prepended, trailing `.` trimmed, proto-segment-aware
-    /// prefix matching, accumulation in insertion order. Useful for
-    /// struct-only attributes like `#[serde(default)]`.
+    /// prefix matching, accumulation in insertion order.
+    ///
+    /// A serde attribute makes the message derive `Deserialize`, which takes
+    /// more stack: see [`field_attribute`](Self::field_attribute).
     ///
     /// `attribute` follows the rule given for
     /// [`type_attribute`](Self::type_attribute): any string that is not one
@@ -2046,7 +2063,7 @@ impl Config {
     ///
     /// ```rust,ignore
     /// buffa_build::Config::new()
-    ///     .message_attribute(".", "#[serde(default)]")
+    ///     .message_attribute(".", "#[must_use]")
     ///     .files(&["proto/my_service.proto"])
     ///     .includes(&["proto/"])
     ///     .compile()

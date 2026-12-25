@@ -411,7 +411,14 @@ pub(crate) fn reflect_view_impls(
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                // A received string that isn't UTF-8 can get here.
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        #pool,
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
             }
         }
 

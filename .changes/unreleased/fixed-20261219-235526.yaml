@@ -1,3 +1,0 @@
-kind: Fixed
-body: '**`buffa-build` now rejects `include_file` paths that match generated Rust files.** Previously the include file could overwrite a generated file and cause `include!` to recurse during compilation.'
-time: 2026-12-19T23:55:26.180518764+08:00

@@ -223,7 +223,7 @@ pub fn object_unique<'de, D: Deserializer<'de>>(
 ) -> Result<Map<String, Value>, D::Error> {
     let visitor = UniqueObjectVisitor;
     if deserializer.is_human_readable() {
-        super::number::deserialize_any(deserializer, visitor)
+        deserializer.deserialize_any(visitor)
     } else {
         deserializer.deserialize_map(visitor)
     }
@@ -247,28 +247,34 @@ pub fn charged_object_unique<'de, D: Deserializer<'de>>(
         limit_msg,
     });
     if deserializer.is_human_readable() {
-        super::number::deserialize_any(deserializer, visitor)
+        deserializer.deserialize_any(visitor)
     } else {
         deserializer.deserialize_map(visitor)
     }
 }
 
+// A synthetic number is a single-entry object. In a real Any, the same
+// spelling may name a payload field, even when it precedes @type.
+fn finish_any_object<E: Error>(out: Map<String, Value>) -> Result<Map<String, Value>, E> {
+    if out.len() == 1 && out.contains_key(super::SERDE_JSON_NUMBER_KEY) {
+        return Err(E::invalid_type(
+            serde::de::Unexpected::Other("number"),
+            &"a map",
+        ));
+    }
+    Ok(out)
+}
+
 fn read_unique_object<'de, A: MapAccess<'de>>(mut map: A) -> Result<Map<String, Value>, A::Error> {
     let mut out = Map::new();
     while let Some(key) = map.next_key_seed(super::StringKeySeed)? {
-        if key == super::SERDE_JSON_NUMBER_KEY {
-            return Err(Error::invalid_type(
-                serde::de::Unexpected::Other("number"),
-                &"a map",
-            ));
-        }
         if key == "@type" && out.contains_key("@type") {
             return Err(Error::custom("duplicate key in JSON object"));
         }
         let BufferedValue(value) = map.next_value()?;
         out.insert(key, value);
     }
-    Ok(out)
+    finish_any_object(out)
 }
 
 struct UniqueObjectVisitor;
@@ -301,12 +307,6 @@ fn read_charging_unique_object<'de, A: MapAccess<'de>>(
 ) -> Result<Map<String, Value>, A::Error> {
     let mut out = Map::new();
     while let Some(key) = map.next_key_seed(super::StringKeySeed)? {
-        if key == super::SERDE_JSON_NUMBER_KEY {
-            return Err(Error::invalid_type(
-                serde::de::Unexpected::Other("number"),
-                &"a map",
-            ));
-        }
         if key == "@type" && out.contains_key("@type") {
             return Err(Error::custom("duplicate key in JSON object"));
         }
@@ -314,7 +314,7 @@ fn read_charging_unique_object<'de, A: MapAccess<'de>>(
         budget.charge(budget.per_member)?;
         out.insert(key, value);
     }
-    Ok(out)
+    finish_any_object(out)
 }
 
 struct ChargingUniqueObjectVisitor<'a>(Budget<'a>);
@@ -348,6 +348,64 @@ fn read_object<'de, A: MapAccess<'de>>(mut map: A) -> Result<Map<String, Value>,
         out.insert(key, value);
     }
     Ok(out)
+}
+
+/// A [`serde_json::Value`] read where an enum value is expected.
+///
+/// An array or object is an error before its contents are read, because
+/// buffering them can take many times their size in memory.
+pub(super) struct BufferedEnum(pub(super) Value);
+
+impl<'de> Deserialize<'de> for BufferedEnum {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(EnumVisitor).map(Self)
+    }
+}
+
+struct EnumVisitor;
+
+impl<'de> Visitor<'de> for EnumVisitor {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a protobuf enum name string or integer value")
+    }
+
+    // Each scalar method forwards to `ValueVisitor`. There is no `visit_seq`
+    // or `visit_map`, so an array or object is an invalid type.
+    fn visit_bool<E: Error>(self, v: bool) -> Result<Value, E> {
+        ValueVisitor.visit_bool(v)
+    }
+    fn visit_i64<E: Error>(self, v: i64) -> Result<Value, E> {
+        ValueVisitor.visit_i64(v)
+    }
+    fn visit_i128<E: Error>(self, v: i128) -> Result<Value, E> {
+        ValueVisitor.visit_i128(v)
+    }
+    fn visit_u64<E: Error>(self, v: u64) -> Result<Value, E> {
+        ValueVisitor.visit_u64(v)
+    }
+    fn visit_u128<E: Error>(self, v: u128) -> Result<Value, E> {
+        ValueVisitor.visit_u128(v)
+    }
+    fn visit_f64<E: Error>(self, v: f64) -> Result<Value, E> {
+        ValueVisitor.visit_f64(v)
+    }
+    fn visit_str<E: Error>(self, v: &str) -> Result<Value, E> {
+        ValueVisitor.visit_str(v)
+    }
+    fn visit_string<E: Error>(self, v: String) -> Result<Value, E> {
+        ValueVisitor.visit_string(v)
+    }
+    fn visit_none<E: Error>(self) -> Result<Value, E> {
+        ValueVisitor.visit_none()
+    }
+    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        d.deserialize_any(self)
+    }
+    fn visit_unit<E: Error>(self) -> Result<Value, E> {
+        ValueVisitor.visit_unit()
+    }
 }
 
 struct ObjectVisitor;

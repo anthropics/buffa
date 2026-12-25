@@ -21,7 +21,7 @@ tasks:
       Build the protobuf tools image for all platforms and push to the registry.
       Requires a multi-platform buildx builder — create one with:
         docker buildx create --name multiarch --driver docker-container --use
-      Slow (~10–20 min); only needed when the protobuf version changes.
+      Slow (about 1.5 hours, as arm64 is emulated); only needed when the protobuf version changes.
     cmds:
       - docker buildx build
           --platform {{.PLATFORMS}}
@@ -839,6 +839,8 @@ tasks:
       - rustup target add thumbv7em-none-eabihf
       - cargo check -p buffa --no-default-features
       - cargo test -p buffa --no-default-features --features json --test nostd_json_options
+      - cargo test -p buffa --no-default-features --features text --test nostd_text_expansion
+      - cargo test -p buffa-types --no-default-features --features json --test nostd_json_expansion
       - cargo check -p buffa --no-default-features --target thumbv7em-none-eabihf
       - cargo check -p buffa-types --no-default-features
       - cargo check -p buffa-types --no-default-features --features chrono

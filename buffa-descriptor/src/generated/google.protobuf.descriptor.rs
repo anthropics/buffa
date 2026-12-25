@@ -474,13 +474,25 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
     fn deserialize<__D: ::serde::Deserializer<'de>>(
         d: __D,
     ) -> ::core::result::Result<Self, __D::Error> {
-        struct _V;
-        impl<'de> ::serde::de::Visitor<'de> for _V {
-            type Value = FileDescriptorSet;
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(
+            &'a mut FileDescriptorSet,
+            &'a ::core::cell::Cell<bool>,
+        );
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
             fn expecting(
                 &self,
                 f: &mut ::core::fmt::Formatter<'_>,
             ) -> ::core::fmt::Result {
+                self.1.set(true);
                 f.write_str("struct FileDescriptorSet")
             }
             ::buffa::json_helpers::reject_other_json_kinds!(
@@ -488,10 +500,8 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
             );
             fn visit_none<__E: ::serde::de::Error>(
                 self,
-            ) -> ::core::result::Result<FileDescriptorSet, __E> {
-                ::core::result::Result::Ok(
-                    <FileDescriptorSet as ::core::default::Default>::default(),
-                )
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
             }
             fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
                 self,
@@ -499,44 +509,33 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
             ) -> ::core::result::Result<Self::Value, __A::Error> {
                 ::buffa::json_helpers::deserialize_tagged(self, tagged)
             }
-            #[allow(clippy::field_reassign_with_default)]
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
-            ) -> ::core::result::Result<FileDescriptorSet, __A::Error> {
-                let mut __f_file: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<FileDescriptorProto>,
-                > = None;
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
-                while let Some(key) = map
-                    .next_key_seed(::buffa::json_helpers::StringKeySeed)?
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 1usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
                         ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
                             return ::core::result::Result::Err(
                                 <__A::Error as ::serde::de::Error>::invalid_type(
                                     ::serde::de::Unexpected::Other("number"),
-                                    &self,
+                                    &"struct FileDescriptorSet",
                                 ),
                             );
                         }
                         "file" => {
-                            __f_file = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<FileDescriptorProto>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<FileDescriptorProto>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "file",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.file, ::buffa::alloc::vec::Vec <
+                                FileDescriptorProto >,
+                                ::buffa::json_helpers::repeated_message
+                            );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
@@ -550,7 +549,7 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
-                                        __ext_records.push(__rec);
+                                        __r.__buffa_unknown_fields.push(__rec);
                                     }
                                 }
                                 ::core::option::Option::Some(
@@ -568,17 +567,24 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
                         }
                     }
                 }
-                let mut __r = <FileDescriptorSet as ::core::default::Default>::default();
-                if let ::core::option::Option::Some(v) = __f_file {
-                    __r.file = v;
-                }
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-                Ok(__r)
+                Ok(())
             }
         }
-        if d.is_human_readable() { d.deserialize_any(_V) } else { d.deserialize_map(_V) }
+        ::buffa::Message::clear(place);
+        let __expected = ::core::cell::Cell::new(false);
+        let __visitor = __BuffaVisitor(place, &__expected);
+        let __human = d.is_human_readable();
+        d.deserialize_map(__visitor)
+            .map_err(|error| {
+                if __human && __expected.get() {
+                    <__D::Error as ::serde::de::Error>::invalid_type(
+                        ::serde::de::Unexpected::Other("non-object"),
+                        &"struct FileDescriptorSet",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 #[cfg(feature = "json")]
@@ -658,7 +664,7 @@ pub const __FILE_DESCRIPTOR_SET_TEXT_ANY: ::buffa::type_registry::TextAnyEntry =
 };
 /// Describes a complete .proto file.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct FileDescriptorProto {
@@ -1468,6 +1474,249 @@ impl ::buffa::text::TextFormat for FileDescriptorProto {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for FileDescriptorProto {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut FileDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct FileDescriptorProto")
+            }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 14usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct FileDescriptorProto",
+                                ),
+                            );
+                        }
+                        "name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "name",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.name, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "package" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "package",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.package, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "dependency" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "dependency",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.dependency, ::buffa::alloc::vec::Vec <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::native_seq::deserialize
+                            );
+                        }
+                        "publicDependency" | "public_dependency" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "publicDependency",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.public_dependency, ::buffa::alloc::vec::Vec < i32
+                                >, ::buffa::json_helpers::proto_seq::deserialize
+                            );
+                        }
+                        "weakDependency" | "weak_dependency" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "weakDependency",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.weak_dependency, ::buffa::alloc::vec::Vec < i32 >,
+                                ::buffa::json_helpers::proto_seq::deserialize
+                            );
+                        }
+                        "optionDependency" | "option_dependency" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[5],
+                                "optionDependency",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.option_dependency, ::buffa::alloc::vec::Vec <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::native_seq::deserialize
+                            );
+                        }
+                        "messageType" | "message_type" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[6],
+                                "messageType",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.message_type, ::buffa::alloc::vec::Vec <
+                                DescriptorProto >, ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "enumType" | "enum_type" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[7],
+                                "enumType",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.enum_type, ::buffa::alloc::vec::Vec <
+                                EnumDescriptorProto >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "service" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[8],
+                                "service",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.service, ::buffa::alloc::vec::Vec <
+                                ServiceDescriptorProto >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "extension" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[9],
+                                "extension",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.extension, ::buffa::alloc::vec::Vec <
+                                FieldDescriptorProto >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "options" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[10],
+                                "options",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.options,
+                            )?;
+                        }
+                        "sourceCodeInfo" | "source_code_info" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[11],
+                                "sourceCodeInfo",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.source_code_info,
+                            )?;
+                        }
+                        "syntax" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[12],
+                                "syntax",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.syntax, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "edition" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[13],
+                                "edition",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.edition, ::core::option::Option < Edition >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct(
+                "FileDescriptorProto",
+                &[
+                    "name",
+                    "package",
+                    "dependency",
+                    "publicDependency",
+                    "public_dependency",
+                    "weakDependency",
+                    "weak_dependency",
+                    "optionDependency",
+                    "option_dependency",
+                    "messageType",
+                    "message_type",
+                    "enumType",
+                    "enum_type",
+                    "service",
+                    "extension",
+                    "options",
+                    "sourceCodeInfo",
+                    "source_code_info",
+                    "syntax",
+                    "edition",
+                ],
+                __visitor,
+            )
+        }
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for FileDescriptorProto {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -1498,7 +1747,7 @@ pub const __FILE_DESCRIPTOR_PROTO_TEXT_ANY: ::buffa::type_registry::TextAnyEntry
 };
 /// Describes a message type.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct DescriptorProto {
@@ -2147,6 +2396,217 @@ impl ::buffa::text::TextFormat for DescriptorProto {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for DescriptorProto {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut DescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct DescriptorProto")
+            }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 11usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct DescriptorProto",
+                                ),
+                            );
+                        }
+                        "name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "name",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.name, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "field" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "field",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.field, ::buffa::alloc::vec::Vec <
+                                FieldDescriptorProto >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "extension" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "extension",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.extension, ::buffa::alloc::vec::Vec <
+                                FieldDescriptorProto >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "nestedType" | "nested_type" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "nestedType",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.nested_type, ::buffa::alloc::vec::Vec <
+                                DescriptorProto >, ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "enumType" | "enum_type" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "enumType",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.enum_type, ::buffa::alloc::vec::Vec <
+                                EnumDescriptorProto >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "extensionRange" | "extension_range" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[5],
+                                "extensionRange",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.extension_range, ::buffa::alloc::vec::Vec <
+                                descriptor_proto::ExtensionRange >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "oneofDecl" | "oneof_decl" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[6],
+                                "oneofDecl",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.oneof_decl, ::buffa::alloc::vec::Vec <
+                                OneofDescriptorProto >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "options" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[7],
+                                "options",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.options,
+                            )?;
+                        }
+                        "reservedRange" | "reserved_range" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[8],
+                                "reservedRange",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.reserved_range, ::buffa::alloc::vec::Vec <
+                                descriptor_proto::ReservedRange >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "reservedName" | "reserved_name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[9],
+                                "reservedName",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.reserved_name, ::buffa::alloc::vec::Vec <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::native_seq::deserialize
+                            );
+                        }
+                        "visibility" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[10],
+                                "visibility",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.visibility, ::core::option::Option <
+                                SymbolVisibility >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct(
+                "DescriptorProto",
+                &[
+                    "name",
+                    "field",
+                    "extension",
+                    "nestedType",
+                    "nested_type",
+                    "enumType",
+                    "enum_type",
+                    "extensionRange",
+                    "extension_range",
+                    "oneofDecl",
+                    "oneof_decl",
+                    "options",
+                    "reservedRange",
+                    "reserved_range",
+                    "reservedName",
+                    "reserved_name",
+                    "visibility",
+                ],
+                __visitor,
+            )
+        }
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for DescriptorProto {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -2180,7 +2640,7 @@ pub mod descriptor_proto {
     #[allow(unused_imports)]
     use super::*;
     #[derive(Clone, PartialEq, Default)]
-    #[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+    #[cfg_attr(feature = "json", derive(::serde::Serialize))]
     #[cfg_attr(feature = "json", serde(default))]
     #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
     pub struct ExtensionRange {
@@ -2415,6 +2875,111 @@ pub mod descriptor_proto {
         }
     }
     #[cfg(feature = "json")]
+    impl<'de> ::serde::Deserialize<'de> for ExtensionRange {
+        fn deserialize<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+        ) -> ::core::result::Result<Self, __D::Error> {
+            let mut __r = <Self as ::core::default::Default>::default();
+            <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+            Ok(__r)
+        }
+        fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+            place: &mut Self,
+        ) -> ::core::result::Result<(), __D::Error> {
+            struct __BuffaVisitor<'a>(&'a mut ExtensionRange);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                type Value = ();
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str("struct ExtensionRange")
+                }
+                ::buffa::json_helpers::reject_other_json_kinds!(
+                    bool, i64, u64, i128, u128, f64, str, bytes
+                );
+                fn visit_none<__E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<(), __E> {
+                    ::core::result::Result::Ok(())
+                }
+                fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                    self,
+                    tagged: __A,
+                ) -> ::core::result::Result<Self::Value, __A::Error> {
+                    ::buffa::json_helpers::deserialize_tagged(self, tagged)
+                }
+                fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    let __r = self.0;
+                    let mut __seen = [false; 3usize];
+                    while let Some(key) = map
+                        .next_key::<::buffa::json_helpers::FieldName>()?
+                    {
+                        match key.as_str() {
+                            ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                                return ::core::result::Result::Err(
+                                    <__A::Error as ::serde::de::Error>::invalid_type(
+                                        ::serde::de::Unexpected::Other("number"),
+                                        &"struct ExtensionRange",
+                                    ),
+                                );
+                            }
+                            "start" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[0],
+                                    "start",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.start, ::core::option::Option < i32 >,
+                                    ::buffa::json_helpers::opt_int32::deserialize
+                                );
+                            }
+                            "end" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[1],
+                                    "end",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.end, ::core::option::Option < i32 >,
+                                    ::buffa::json_helpers::opt_int32::deserialize
+                                );
+                            }
+                            "options" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[2],
+                                    "options",
+                                )?;
+                                ::buffa::json_helpers::next_value_into(
+                                    &mut map,
+                                    &mut __r.options,
+                                )?;
+                            }
+                            _ => {
+                                map.next_value::<::serde::de::IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            ::buffa::Message::clear(place);
+            let __visitor = __BuffaVisitor(place);
+            if d.is_human_readable() {
+                d.deserialize_any(__visitor)
+            } else {
+                d.deserialize_struct(
+                    "ExtensionRange",
+                    &["start", "end", "options"],
+                    __visitor,
+                )
+            }
+        }
+    }
+    #[cfg(feature = "json")]
     impl ::buffa::json_helpers::ProtoElemJson for ExtensionRange {
         fn serialize_proto_json<__S: ::serde::Serializer>(
             v: &Self,
@@ -2447,7 +3012,7 @@ pub mod descriptor_proto {
     /// fields or extension ranges in the same message. Reserved ranges may
     /// not overlap.
     #[derive(Clone, PartialEq, Default)]
-    #[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+    #[cfg_attr(feature = "json", derive(::serde::Serialize))]
     #[cfg_attr(feature = "json", serde(default))]
     #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
     pub struct ReservedRange {
@@ -2637,6 +3202,97 @@ pub mod descriptor_proto {
                 }
             }
             ::core::result::Result::Ok(())
+        }
+    }
+    #[cfg(feature = "json")]
+    impl<'de> ::serde::Deserialize<'de> for ReservedRange {
+        fn deserialize<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+        ) -> ::core::result::Result<Self, __D::Error> {
+            let mut __r = <Self as ::core::default::Default>::default();
+            <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+            Ok(__r)
+        }
+        fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+            place: &mut Self,
+        ) -> ::core::result::Result<(), __D::Error> {
+            struct __BuffaVisitor<'a>(&'a mut ReservedRange);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                type Value = ();
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str("struct ReservedRange")
+                }
+                ::buffa::json_helpers::reject_other_json_kinds!(
+                    bool, i64, u64, i128, u128, f64, str, bytes
+                );
+                fn visit_none<__E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<(), __E> {
+                    ::core::result::Result::Ok(())
+                }
+                fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                    self,
+                    tagged: __A,
+                ) -> ::core::result::Result<Self::Value, __A::Error> {
+                    ::buffa::json_helpers::deserialize_tagged(self, tagged)
+                }
+                fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    let __r = self.0;
+                    let mut __seen = [false; 2usize];
+                    while let Some(key) = map
+                        .next_key::<::buffa::json_helpers::FieldName>()?
+                    {
+                        match key.as_str() {
+                            ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                                return ::core::result::Result::Err(
+                                    <__A::Error as ::serde::de::Error>::invalid_type(
+                                        ::serde::de::Unexpected::Other("number"),
+                                        &"struct ReservedRange",
+                                    ),
+                                );
+                            }
+                            "start" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[0],
+                                    "start",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.start, ::core::option::Option < i32 >,
+                                    ::buffa::json_helpers::opt_int32::deserialize
+                                );
+                            }
+                            "end" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[1],
+                                    "end",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.end, ::core::option::Option < i32 >,
+                                    ::buffa::json_helpers::opt_int32::deserialize
+                                );
+                            }
+                            _ => {
+                                map.next_value::<::serde::de::IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            ::buffa::Message::clear(place);
+            let __visitor = __BuffaVisitor(place);
+            if d.is_human_readable() {
+                d.deserialize_any(__visitor)
+            } else {
+                d.deserialize_struct("ReservedRange", &["start", "end"], __visitor)
+            }
         }
     }
     #[cfg(feature = "json")]
@@ -3023,13 +3679,25 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
     fn deserialize<__D: ::serde::Deserializer<'de>>(
         d: __D,
     ) -> ::core::result::Result<Self, __D::Error> {
-        struct _V;
-        impl<'de> ::serde::de::Visitor<'de> for _V {
-            type Value = ExtensionRangeOptions;
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(
+            &'a mut ExtensionRangeOptions,
+            &'a ::core::cell::Cell<bool>,
+        );
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
             fn expecting(
                 &self,
                 f: &mut ::core::fmt::Formatter<'_>,
             ) -> ::core::fmt::Result {
+                self.1.set(true);
                 f.write_str("struct ExtensionRangeOptions")
             }
             ::buffa::json_helpers::reject_other_json_kinds!(
@@ -3037,10 +3705,8 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
             );
             fn visit_none<__E: ::serde::de::Error>(
                 self,
-            ) -> ::core::result::Result<ExtensionRangeOptions, __E> {
-                ::core::result::Result::Ok(
-                    <ExtensionRangeOptions as ::core::default::Default>::default(),
-                )
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
             }
             fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
                 self,
@@ -3048,108 +3714,65 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
             ) -> ::core::result::Result<Self::Value, __A::Error> {
                 ::buffa::json_helpers::deserialize_tagged(self, tagged)
             }
-            #[allow(clippy::field_reassign_with_default)]
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
-            ) -> ::core::result::Result<ExtensionRangeOptions, __A::Error> {
-                let mut __f_uninterpreted_option: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                > = None;
-                let mut __f_declaration: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<extension_range_options::Declaration>,
-                > = None;
-                let mut __f_features: ::core::option::Option<
-                    ::buffa::MessageField<FeatureSet, ::buffa::Inline<FeatureSet>>,
-                > = None;
-                let mut __f_verification: ::core::option::Option<
-                    ::core::option::Option<extension_range_options::VerificationState>,
-                > = None;
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
-                while let Some(key) = map
-                    .next_key_seed(::buffa::json_helpers::StringKeySeed)?
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 4usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
                         ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
                             return ::core::result::Result::Err(
                                 <__A::Error as ::serde::de::Error>::invalid_type(
                                     ::serde::de::Unexpected::Other("number"),
-                                    &self,
+                                    &"struct ExtensionRangeOptions",
                                 ),
                             );
                         }
                         "uninterpretedOption" | "uninterpreted_option" => {
-                            __f_uninterpreted_option = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<UninterpretedOption>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "declaration" => {
-                            __f_declaration = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<
-                                        extension_range_options::Declaration,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<
-                                            extension_range_options::Declaration,
-                                        >,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "features" => {
-                            __f_features = Some(
-                                map
-                                    .next_value::<
-                                        ::buffa::MessageField<
-                                            FeatureSet,
-                                            ::buffa::Inline<FeatureSet>,
-                                        >,
-                                    >()?,
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "uninterpretedOption",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.uninterpreted_option, ::buffa::alloc::vec::Vec <
+                                UninterpretedOption >,
+                                ::buffa::json_helpers::repeated_message
                             );
                         }
+                        "declaration" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "declaration",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.declaration, ::buffa::alloc::vec::Vec <
+                                extension_range_options::Declaration >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "features" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "features",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.features,
+                            )?;
+                        }
                         "verification" => {
-                            __f_verification = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        extension_range_options::VerificationState,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<
-                                            extension_range_options::VerificationState,
-                                        >,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "verification",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.verification, ::core::option::Option <
+                                extension_range_options::VerificationState >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
@@ -3163,7 +3786,7 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
-                                        __ext_records.push(__rec);
+                                        __r.__buffa_unknown_fields.push(__rec);
                                     }
                                 }
                                 ::core::option::Option::Some(
@@ -3181,26 +3804,24 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
                         }
                     }
                 }
-                let mut __r = <ExtensionRangeOptions as ::core::default::Default>::default();
-                if let ::core::option::Option::Some(v) = __f_uninterpreted_option {
-                    __r.uninterpreted_option = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_declaration {
-                    __r.declaration = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_features {
-                    __r.features = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_verification {
-                    __r.verification = v;
-                }
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-                Ok(__r)
+                Ok(())
             }
         }
-        if d.is_human_readable() { d.deserialize_any(_V) } else { d.deserialize_map(_V) }
+        ::buffa::Message::clear(place);
+        let __expected = ::core::cell::Cell::new(false);
+        let __visitor = __BuffaVisitor(place, &__expected);
+        let __human = d.is_human_readable();
+        d.deserialize_map(__visitor)
+            .map_err(|error| {
+                if __human && __expected.get() {
+                    <__D::Error as ::serde::de::Error>::invalid_type(
+                        ::serde::de::Unexpected::Other("non-object"),
+                        &"struct ExtensionRangeOptions",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 #[cfg(feature = "json")]
@@ -3365,7 +3986,7 @@ pub mod extension_range_options {
         }
     }
     #[derive(Clone, PartialEq, Default)]
-    #[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+    #[cfg_attr(feature = "json", derive(::serde::Serialize))]
     #[cfg_attr(feature = "json", serde(default))]
     #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
     pub struct Declaration {
@@ -3702,6 +4323,133 @@ pub mod extension_range_options {
         }
     }
     #[cfg(feature = "json")]
+    impl<'de> ::serde::Deserialize<'de> for Declaration {
+        fn deserialize<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+        ) -> ::core::result::Result<Self, __D::Error> {
+            let mut __r = <Self as ::core::default::Default>::default();
+            <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+            Ok(__r)
+        }
+        fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+            place: &mut Self,
+        ) -> ::core::result::Result<(), __D::Error> {
+            struct __BuffaVisitor<'a>(&'a mut Declaration);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                type Value = ();
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str("struct Declaration")
+                }
+                ::buffa::json_helpers::reject_other_json_kinds!(
+                    bool, i64, u64, i128, u128, f64, str, bytes
+                );
+                fn visit_none<__E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<(), __E> {
+                    ::core::result::Result::Ok(())
+                }
+                fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                    self,
+                    tagged: __A,
+                ) -> ::core::result::Result<Self::Value, __A::Error> {
+                    ::buffa::json_helpers::deserialize_tagged(self, tagged)
+                }
+                fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    let __r = self.0;
+                    let mut __seen = [false; 5usize];
+                    while let Some(key) = map
+                        .next_key::<::buffa::json_helpers::FieldName>()?
+                    {
+                        match key.as_str() {
+                            ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                                return ::core::result::Result::Err(
+                                    <__A::Error as ::serde::de::Error>::invalid_type(
+                                        ::serde::de::Unexpected::Other("number"),
+                                        &"struct Declaration",
+                                    ),
+                                );
+                            }
+                            "number" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[0],
+                                    "number",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.number, ::core::option::Option < i32 >,
+                                    ::buffa::json_helpers::opt_int32::deserialize
+                                );
+                            }
+                            "fullName" | "full_name" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[1],
+                                    "fullName",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.full_name, ::core::option::Option <
+                                    ::buffa::alloc::string::String >,
+                                    ::buffa::json_helpers::opt_string::deserialize
+                                );
+                            }
+                            "type" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[2],
+                                    "type",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.r#type, ::core::option::Option <
+                                    ::buffa::alloc::string::String >,
+                                    ::buffa::json_helpers::opt_string::deserialize
+                                );
+                            }
+                            "reserved" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[3],
+                                    "reserved",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.reserved, ::core::option::Option < bool >,
+                                    ::buffa::json_helpers::opt_bool::deserialize
+                                );
+                            }
+                            "repeated" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[4],
+                                    "repeated",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.repeated, ::core::option::Option < bool >,
+                                    ::buffa::json_helpers::opt_bool::deserialize
+                                );
+                            }
+                            _ => {
+                                map.next_value::<::serde::de::IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            ::buffa::Message::clear(place);
+            let __visitor = __BuffaVisitor(place);
+            if d.is_human_readable() {
+                d.deserialize_any(__visitor)
+            } else {
+                d.deserialize_struct(
+                    "Declaration",
+                    &["number", "fullName", "full_name", "type", "reserved", "repeated"],
+                    __visitor,
+                )
+            }
+        }
+    }
+    #[cfg(feature = "json")]
     impl ::buffa::json_helpers::ProtoElemJson for Declaration {
         fn serialize_proto_json<__S: ::serde::Serializer>(
             v: &Self,
@@ -3739,7 +4487,7 @@ pub mod extension_range_options {
 }
 /// Describes a field within a message.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct FieldDescriptorProto {
@@ -4385,6 +5133,214 @@ impl ::buffa::text::TextFormat for FieldDescriptorProto {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for FieldDescriptorProto {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut FieldDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct FieldDescriptorProto")
+            }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 11usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct FieldDescriptorProto",
+                                ),
+                            );
+                        }
+                        "name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "name",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.name, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "number" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "number",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.number, ::core::option::Option < i32 >,
+                                ::buffa::json_helpers::opt_int32::deserialize
+                            );
+                        }
+                        "label" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "label",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.label, ::core::option::Option <
+                                field_descriptor_proto::Label >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
+                        }
+                        "type" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "type",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.r#type, ::core::option::Option <
+                                field_descriptor_proto::Type >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
+                        }
+                        "typeName" | "type_name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "typeName",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.type_name, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "extendee" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[5],
+                                "extendee",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.extendee, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "defaultValue" | "default_value" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[6],
+                                "defaultValue",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.default_value, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "oneofIndex" | "oneof_index" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[7],
+                                "oneofIndex",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.oneof_index, ::core::option::Option < i32 >,
+                                ::buffa::json_helpers::opt_int32::deserialize
+                            );
+                        }
+                        "jsonName" | "json_name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[8],
+                                "jsonName",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.json_name, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "options" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[9],
+                                "options",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.options,
+                            )?;
+                        }
+                        "proto3Optional" | "proto3_optional" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[10],
+                                "proto3Optional",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.proto3_optional, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct(
+                "FieldDescriptorProto",
+                &[
+                    "name",
+                    "number",
+                    "label",
+                    "type",
+                    "typeName",
+                    "type_name",
+                    "extendee",
+                    "defaultValue",
+                    "default_value",
+                    "oneofIndex",
+                    "oneof_index",
+                    "jsonName",
+                    "json_name",
+                    "options",
+                    "proto3Optional",
+                    "proto3_optional",
+                ],
+                __visitor,
+            )
+        }
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for FieldDescriptorProto {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -4737,7 +5693,7 @@ pub mod field_descriptor_proto {
 }
 /// Describes a oneof.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct OneofDescriptorProto {
@@ -4938,6 +5894,97 @@ impl ::buffa::text::TextFormat for OneofDescriptorProto {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for OneofDescriptorProto {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut OneofDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct OneofDescriptorProto")
+            }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 2usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct OneofDescriptorProto",
+                                ),
+                            );
+                        }
+                        "name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "name",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.name, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "options" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "options",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.options,
+                            )?;
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct("OneofDescriptorProto", &["name", "options"], __visitor)
+        }
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for OneofDescriptorProto {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -4968,7 +6015,7 @@ pub const __ONEOF_DESCRIPTOR_PROTO_TEXT_ANY: ::buffa::type_registry::TextAnyEntr
 };
 /// Describes an enum type.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct EnumDescriptorProto {
@@ -5369,6 +6416,154 @@ impl ::buffa::text::TextFormat for EnumDescriptorProto {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for EnumDescriptorProto {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut EnumDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct EnumDescriptorProto")
+            }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 6usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct EnumDescriptorProto",
+                                ),
+                            );
+                        }
+                        "name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "name",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.name, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "value" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "value",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.value, ::buffa::alloc::vec::Vec <
+                                EnumValueDescriptorProto >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "options" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "options",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.options,
+                            )?;
+                        }
+                        "reservedRange" | "reserved_range" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "reservedRange",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.reserved_range, ::buffa::alloc::vec::Vec <
+                                enum_descriptor_proto::EnumReservedRange >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "reservedName" | "reserved_name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "reservedName",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.reserved_name, ::buffa::alloc::vec::Vec <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::native_seq::deserialize
+                            );
+                        }
+                        "visibility" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[5],
+                                "visibility",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.visibility, ::core::option::Option <
+                                SymbolVisibility >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct(
+                "EnumDescriptorProto",
+                &[
+                    "name",
+                    "value",
+                    "options",
+                    "reservedRange",
+                    "reserved_range",
+                    "reservedName",
+                    "reserved_name",
+                    "visibility",
+                ],
+                __visitor,
+            )
+        }
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for EnumDescriptorProto {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -5408,7 +6603,7 @@ pub mod enum_descriptor_proto {
     /// is inclusive such that it can appropriately represent the entire int32
     /// domain.
     #[derive(Clone, PartialEq, Default)]
-    #[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+    #[cfg_attr(feature = "json", derive(::serde::Serialize))]
     #[cfg_attr(feature = "json", serde(default))]
     #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
     pub struct EnumReservedRange {
@@ -5601,6 +6796,97 @@ pub mod enum_descriptor_proto {
         }
     }
     #[cfg(feature = "json")]
+    impl<'de> ::serde::Deserialize<'de> for EnumReservedRange {
+        fn deserialize<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+        ) -> ::core::result::Result<Self, __D::Error> {
+            let mut __r = <Self as ::core::default::Default>::default();
+            <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+            Ok(__r)
+        }
+        fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+            place: &mut Self,
+        ) -> ::core::result::Result<(), __D::Error> {
+            struct __BuffaVisitor<'a>(&'a mut EnumReservedRange);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                type Value = ();
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str("struct EnumReservedRange")
+                }
+                ::buffa::json_helpers::reject_other_json_kinds!(
+                    bool, i64, u64, i128, u128, f64, str, bytes
+                );
+                fn visit_none<__E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<(), __E> {
+                    ::core::result::Result::Ok(())
+                }
+                fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                    self,
+                    tagged: __A,
+                ) -> ::core::result::Result<Self::Value, __A::Error> {
+                    ::buffa::json_helpers::deserialize_tagged(self, tagged)
+                }
+                fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    let __r = self.0;
+                    let mut __seen = [false; 2usize];
+                    while let Some(key) = map
+                        .next_key::<::buffa::json_helpers::FieldName>()?
+                    {
+                        match key.as_str() {
+                            ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                                return ::core::result::Result::Err(
+                                    <__A::Error as ::serde::de::Error>::invalid_type(
+                                        ::serde::de::Unexpected::Other("number"),
+                                        &"struct EnumReservedRange",
+                                    ),
+                                );
+                            }
+                            "start" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[0],
+                                    "start",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.start, ::core::option::Option < i32 >,
+                                    ::buffa::json_helpers::opt_int32::deserialize
+                                );
+                            }
+                            "end" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[1],
+                                    "end",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.end, ::core::option::Option < i32 >,
+                                    ::buffa::json_helpers::opt_int32::deserialize
+                                );
+                            }
+                            _ => {
+                                map.next_value::<::serde::de::IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            ::buffa::Message::clear(place);
+            let __visitor = __BuffaVisitor(place);
+            if d.is_human_readable() {
+                d.deserialize_any(__visitor)
+            } else {
+                d.deserialize_struct("EnumReservedRange", &["start", "end"], __visitor)
+            }
+        }
+    }
+    #[cfg(feature = "json")]
     impl ::buffa::json_helpers::ProtoElemJson for EnumReservedRange {
         fn serialize_proto_json<__S: ::serde::Serializer>(
             v: &Self,
@@ -5638,7 +6924,7 @@ pub mod enum_descriptor_proto {
 }
 /// Describes a value within an enum.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct EnumValueDescriptorProto {
@@ -5877,6 +7163,111 @@ impl ::buffa::text::TextFormat for EnumValueDescriptorProto {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for EnumValueDescriptorProto {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut EnumValueDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct EnumValueDescriptorProto")
+            }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 3usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct EnumValueDescriptorProto",
+                                ),
+                            );
+                        }
+                        "name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "name",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.name, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "number" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "number",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.number, ::core::option::Option < i32 >,
+                                ::buffa::json_helpers::opt_int32::deserialize
+                            );
+                        }
+                        "options" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "options",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.options,
+                            )?;
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct(
+                "EnumValueDescriptorProto",
+                &["name", "number", "options"],
+                __visitor,
+            )
+        }
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for EnumValueDescriptorProto {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -5907,7 +7298,7 @@ pub const __ENUM_VALUE_DESCRIPTOR_PROTO_TEXT_ANY: ::buffa::type_registry::TextAn
 };
 /// Describes a service.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct ServiceDescriptorProto {
@@ -6159,6 +7550,112 @@ impl ::buffa::text::TextFormat for ServiceDescriptorProto {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for ServiceDescriptorProto {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut ServiceDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct ServiceDescriptorProto")
+            }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 3usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct ServiceDescriptorProto",
+                                ),
+                            );
+                        }
+                        "name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "name",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.name, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "method" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "method",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.method, ::buffa::alloc::vec::Vec <
+                                MethodDescriptorProto >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "options" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "options",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.options,
+                            )?;
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct(
+                "ServiceDescriptorProto",
+                &["name", "method", "options"],
+                __visitor,
+            )
+        }
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for ServiceDescriptorProto {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -6189,7 +7686,7 @@ pub const __SERVICE_DESCRIPTOR_PROTO_TEXT_ANY: ::buffa::type_registry::TextAnyEn
 };
 /// Describes a method of a service.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct MethodDescriptorProto {
@@ -6566,6 +8063,154 @@ impl ::buffa::text::TextFormat for MethodDescriptorProto {
             }
         }
         ::core::result::Result::Ok(())
+    }
+}
+#[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for MethodDescriptorProto {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut MethodDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct MethodDescriptorProto")
+            }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 6usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct MethodDescriptorProto",
+                                ),
+                            );
+                        }
+                        "name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "name",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.name, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "inputType" | "input_type" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "inputType",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.input_type, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "outputType" | "output_type" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "outputType",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.output_type, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "options" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "options",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.options,
+                            )?;
+                        }
+                        "clientStreaming" | "client_streaming" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "clientStreaming",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.client_streaming, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
+                        }
+                        "serverStreaming" | "server_streaming" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[5],
+                                "serverStreaming",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.server_streaming, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct(
+                "MethodDescriptorProto",
+                &[
+                    "name",
+                    "inputType",
+                    "input_type",
+                    "outputType",
+                    "output_type",
+                    "options",
+                    "clientStreaming",
+                    "client_streaming",
+                    "serverStreaming",
+                    "server_streaming",
+                ],
+                __visitor,
+            )
+        }
     }
 }
 #[cfg(feature = "json")]
@@ -7780,13 +9425,22 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
     fn deserialize<__D: ::serde::Deserializer<'de>>(
         d: __D,
     ) -> ::core::result::Result<Self, __D::Error> {
-        struct _V;
-        impl<'de> ::serde::de::Visitor<'de> for _V {
-            type Value = FileOptions;
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut FileOptions, &'a ::core::cell::Cell<bool>);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
             fn expecting(
                 &self,
                 f: &mut ::core::fmt::Formatter<'_>,
             ) -> ::core::fmt::Result {
+                self.1.set(true);
                 f.write_str("struct FileOptions")
             }
             ::buffa::json_helpers::reject_other_json_kinds!(
@@ -7794,10 +9448,8 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
             );
             fn visit_none<__E: ::serde::de::Error>(
                 self,
-            ) -> ::core::result::Result<FileOptions, __E> {
-                ::core::result::Result::Ok(
-                    <FileOptions as ::core::default::Default>::default(),
-                )
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
             }
             fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
                 self,
@@ -7805,480 +9457,246 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
             ) -> ::core::result::Result<Self::Value, __A::Error> {
                 ::buffa::json_helpers::deserialize_tagged(self, tagged)
             }
-            #[allow(clippy::field_reassign_with_default)]
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
-            ) -> ::core::result::Result<FileOptions, __A::Error> {
-                let mut __f_java_package: ::core::option::Option<
-                    ::core::option::Option<::buffa::alloc::string::String>,
-                > = None;
-                let mut __f_java_outer_classname: ::core::option::Option<
-                    ::core::option::Option<::buffa::alloc::string::String>,
-                > = None;
-                let mut __f_java_multiple_files: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_java_generate_equals_and_hash: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_java_string_check_utf8: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_optimize_for: ::core::option::Option<
-                    ::core::option::Option<file_options::OptimizeMode>,
-                > = None;
-                let mut __f_go_package: ::core::option::Option<
-                    ::core::option::Option<::buffa::alloc::string::String>,
-                > = None;
-                let mut __f_cc_generic_services: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_java_generic_services: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_py_generic_services: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_deprecated: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_cc_enable_arenas: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_objc_class_prefix: ::core::option::Option<
-                    ::core::option::Option<::buffa::alloc::string::String>,
-                > = None;
-                let mut __f_csharp_namespace: ::core::option::Option<
-                    ::core::option::Option<::buffa::alloc::string::String>,
-                > = None;
-                let mut __f_swift_prefix: ::core::option::Option<
-                    ::core::option::Option<::buffa::alloc::string::String>,
-                > = None;
-                let mut __f_php_class_prefix: ::core::option::Option<
-                    ::core::option::Option<::buffa::alloc::string::String>,
-                > = None;
-                let mut __f_php_namespace: ::core::option::Option<
-                    ::core::option::Option<::buffa::alloc::string::String>,
-                > = None;
-                let mut __f_php_metadata_namespace: ::core::option::Option<
-                    ::core::option::Option<::buffa::alloc::string::String>,
-                > = None;
-                let mut __f_ruby_package: ::core::option::Option<
-                    ::core::option::Option<::buffa::alloc::string::String>,
-                > = None;
-                let mut __f_features: ::core::option::Option<
-                    ::buffa::MessageField<FeatureSet, ::buffa::Inline<FeatureSet>>,
-                > = None;
-                let mut __f_uninterpreted_option: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                > = None;
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
-                while let Some(key) = map
-                    .next_key_seed(::buffa::json_helpers::StringKeySeed)?
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 21usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
                         ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
                             return ::core::result::Result::Err(
                                 <__A::Error as ::serde::de::Error>::invalid_type(
                                     ::serde::de::Unexpected::Other("number"),
-                                    &self,
+                                    &"struct FileOptions",
                                 ),
                             );
                         }
                         "javaPackage" | "java_package" => {
-                            __f_java_package = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        ::buffa::alloc::string::String,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<::buffa::alloc::string::String>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_string::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "javaPackage",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.java_package, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
                         }
                         "javaOuterClassname" | "java_outer_classname" => {
-                            __f_java_outer_classname = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        ::buffa::alloc::string::String,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<::buffa::alloc::string::String>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_string::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "javaOuterClassname",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.java_outer_classname, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
                         }
                         "javaMultipleFiles" | "java_multiple_files" => {
-                            __f_java_multiple_files = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "javaMultipleFiles",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.java_multiple_files, ::core::option::Option < bool
+                                >, ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "javaGenerateEqualsAndHash"
                         | "java_generate_equals_and_hash" => {
-                            __f_java_generate_equals_and_hash = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "javaStringCheckUtf8" | "java_string_check_utf8" => {
-                            __f_java_string_check_utf8 = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "optimizeFor" | "optimize_for" => {
-                            __f_optimize_for = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        file_options::OptimizeMode,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<file_options::OptimizeMode>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "goPackage" | "go_package" => {
-                            __f_go_package = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        ::buffa::alloc::string::String,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<::buffa::alloc::string::String>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_string::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "ccGenericServices" | "cc_generic_services" => {
-                            __f_cc_generic_services = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "javaGenericServices" | "java_generic_services" => {
-                            __f_java_generic_services = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "pyGenericServices" | "py_generic_services" => {
-                            __f_py_generic_services = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "deprecated" => {
-                            __f_deprecated = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "ccEnableArenas" | "cc_enable_arenas" => {
-                            __f_cc_enable_arenas = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "objcClassPrefix" | "objc_class_prefix" => {
-                            __f_objc_class_prefix = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        ::buffa::alloc::string::String,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<::buffa::alloc::string::String>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_string::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "csharpNamespace" | "csharp_namespace" => {
-                            __f_csharp_namespace = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        ::buffa::alloc::string::String,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<::buffa::alloc::string::String>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_string::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "swiftPrefix" | "swift_prefix" => {
-                            __f_swift_prefix = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        ::buffa::alloc::string::String,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<::buffa::alloc::string::String>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_string::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "phpClassPrefix" | "php_class_prefix" => {
-                            __f_php_class_prefix = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        ::buffa::alloc::string::String,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<::buffa::alloc::string::String>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_string::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "phpNamespace" | "php_namespace" => {
-                            __f_php_namespace = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        ::buffa::alloc::string::String,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<::buffa::alloc::string::String>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_string::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "phpMetadataNamespace" | "php_metadata_namespace" => {
-                            __f_php_metadata_namespace = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        ::buffa::alloc::string::String,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<::buffa::alloc::string::String>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_string::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "rubyPackage" | "ruby_package" => {
-                            __f_ruby_package = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        ::buffa::alloc::string::String,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<::buffa::alloc::string::String>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_string::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "features" => {
-                            __f_features = Some(
-                                map
-                                    .next_value::<
-                                        ::buffa::MessageField<
-                                            FeatureSet,
-                                            ::buffa::Inline<FeatureSet>,
-                                        >,
-                                    >()?,
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "javaGenerateEqualsAndHash",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.java_generate_equals_and_hash,
+                                ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
                             );
                         }
+                        "javaStringCheckUtf8" | "java_string_check_utf8" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "javaStringCheckUtf8",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.java_string_check_utf8, ::core::option::Option <
+                                bool >, ::buffa::json_helpers::opt_bool::deserialize
+                            );
+                        }
+                        "optimizeFor" | "optimize_for" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[5],
+                                "optimizeFor",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.optimize_for, ::core::option::Option <
+                                file_options::OptimizeMode >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
+                        }
+                        "goPackage" | "go_package" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[6],
+                                "goPackage",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.go_package, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "ccGenericServices" | "cc_generic_services" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[7],
+                                "ccGenericServices",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.cc_generic_services, ::core::option::Option < bool
+                                >, ::buffa::json_helpers::opt_bool::deserialize
+                            );
+                        }
+                        "javaGenericServices" | "java_generic_services" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[8],
+                                "javaGenericServices",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.java_generic_services, ::core::option::Option <
+                                bool >, ::buffa::json_helpers::opt_bool::deserialize
+                            );
+                        }
+                        "pyGenericServices" | "py_generic_services" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[9],
+                                "pyGenericServices",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.py_generic_services, ::core::option::Option < bool
+                                >, ::buffa::json_helpers::opt_bool::deserialize
+                            );
+                        }
+                        "deprecated" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[10],
+                                "deprecated",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.deprecated, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
+                        }
+                        "ccEnableArenas" | "cc_enable_arenas" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[11],
+                                "ccEnableArenas",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.cc_enable_arenas, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
+                        }
+                        "objcClassPrefix" | "objc_class_prefix" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[12],
+                                "objcClassPrefix",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.objc_class_prefix, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "csharpNamespace" | "csharp_namespace" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[13],
+                                "csharpNamespace",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.csharp_namespace, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "swiftPrefix" | "swift_prefix" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[14],
+                                "swiftPrefix",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.swift_prefix, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "phpClassPrefix" | "php_class_prefix" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[15],
+                                "phpClassPrefix",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.php_class_prefix, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "phpNamespace" | "php_namespace" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[16],
+                                "phpNamespace",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.php_namespace, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "phpMetadataNamespace" | "php_metadata_namespace" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[17],
+                                "phpMetadataNamespace",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.php_metadata_namespace, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "rubyPackage" | "ruby_package" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[18],
+                                "rubyPackage",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.ruby_package, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "features" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[19],
+                                "features",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.features,
+                            )?;
+                        }
                         "uninterpretedOption" | "uninterpreted_option" => {
-                            __f_uninterpreted_option = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<UninterpretedOption>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[20],
+                                "uninterpretedOption",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.uninterpreted_option, ::buffa::alloc::vec::Vec <
+                                UninterpretedOption >,
+                                ::buffa::json_helpers::repeated_message
+                            );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
@@ -8292,7 +9710,7 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
-                                        __ext_records.push(__rec);
+                                        __r.__buffa_unknown_fields.push(__rec);
                                     }
                                 }
                                 ::core::option::Option::Some(
@@ -8310,77 +9728,24 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
                         }
                     }
                 }
-                let mut __r = <FileOptions as ::core::default::Default>::default();
-                if let ::core::option::Option::Some(v) = __f_java_package {
-                    __r.java_package = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_java_outer_classname {
-                    __r.java_outer_classname = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_java_multiple_files {
-                    __r.java_multiple_files = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_java_generate_equals_and_hash {
-                    __r.java_generate_equals_and_hash = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_java_string_check_utf8 {
-                    __r.java_string_check_utf8 = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_optimize_for {
-                    __r.optimize_for = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_go_package {
-                    __r.go_package = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_cc_generic_services {
-                    __r.cc_generic_services = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_java_generic_services {
-                    __r.java_generic_services = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_py_generic_services {
-                    __r.py_generic_services = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_deprecated {
-                    __r.deprecated = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_cc_enable_arenas {
-                    __r.cc_enable_arenas = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_objc_class_prefix {
-                    __r.objc_class_prefix = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_csharp_namespace {
-                    __r.csharp_namespace = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_swift_prefix {
-                    __r.swift_prefix = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_php_class_prefix {
-                    __r.php_class_prefix = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_php_namespace {
-                    __r.php_namespace = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_php_metadata_namespace {
-                    __r.php_metadata_namespace = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_ruby_package {
-                    __r.ruby_package = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_features {
-                    __r.features = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_uninterpreted_option {
-                    __r.uninterpreted_option = v;
-                }
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-                Ok(__r)
+                Ok(())
             }
         }
-        if d.is_human_readable() { d.deserialize_any(_V) } else { d.deserialize_map(_V) }
+        ::buffa::Message::clear(place);
+        let __expected = ::core::cell::Cell::new(false);
+        let __visitor = __BuffaVisitor(place, &__expected);
+        let __human = d.is_human_readable();
+        d.deserialize_map(__visitor)
+            .map_err(|error| {
+                if __human && __expected.get() {
+                    <__D::Error as ::serde::de::Error>::invalid_type(
+                        ::serde::de::Unexpected::Other("non-object"),
+                        &"struct FileOptions",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 #[cfg(feature = "json")]
@@ -9067,13 +10432,22 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
     fn deserialize<__D: ::serde::Deserializer<'de>>(
         d: __D,
     ) -> ::core::result::Result<Self, __D::Error> {
-        struct _V;
-        impl<'de> ::serde::de::Visitor<'de> for _V {
-            type Value = MessageOptions;
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut MessageOptions, &'a ::core::cell::Cell<bool>);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
             fn expecting(
                 &self,
                 f: &mut ::core::fmt::Formatter<'_>,
             ) -> ::core::fmt::Result {
+                self.1.set(true);
                 f.write_str("struct MessageOptions")
             }
             ::buffa::json_helpers::reject_other_json_kinds!(
@@ -9081,10 +10455,8 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
             );
             fn visit_none<__E: ::serde::de::Error>(
                 self,
-            ) -> ::core::result::Result<MessageOptions, __E> {
-                ::core::result::Result::Ok(
-                    <MessageOptions as ::core::default::Default>::default(),
-                )
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
             }
             fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
                 self,
@@ -9092,165 +10464,97 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
             ) -> ::core::result::Result<Self::Value, __A::Error> {
                 ::buffa::json_helpers::deserialize_tagged(self, tagged)
             }
-            #[allow(clippy::field_reassign_with_default)]
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
-            ) -> ::core::result::Result<MessageOptions, __A::Error> {
-                let mut __f_message_set_wire_format: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_no_standard_descriptor_accessor: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_deprecated: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_map_entry: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_deprecated_legacy_json_field_conflicts: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_features: ::core::option::Option<
-                    ::buffa::MessageField<FeatureSet, ::buffa::Inline<FeatureSet>>,
-                > = None;
-                let mut __f_uninterpreted_option: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                > = None;
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
-                while let Some(key) = map
-                    .next_key_seed(::buffa::json_helpers::StringKeySeed)?
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 7usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
                         ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
                             return ::core::result::Result::Err(
                                 <__A::Error as ::serde::de::Error>::invalid_type(
                                     ::serde::de::Unexpected::Other("number"),
-                                    &self,
+                                    &"struct MessageOptions",
                                 ),
                             );
                         }
                         "messageSetWireFormat" | "message_set_wire_format" => {
-                            __f_message_set_wire_format = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "messageSetWireFormat",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.message_set_wire_format, ::core::option::Option <
+                                bool >, ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "noStandardDescriptorAccessor"
                         | "no_standard_descriptor_accessor" => {
-                            __f_no_standard_descriptor_accessor = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "noStandardDescriptorAccessor",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.no_standard_descriptor_accessor,
+                                ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "deprecated" => {
-                            __f_deprecated = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "deprecated",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.deprecated, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "mapEntry" | "map_entry" => {
-                            __f_map_entry = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "mapEntry",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.map_entry, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "deprecatedLegacyJsonFieldConflicts"
                         | "deprecated_legacy_json_field_conflicts" => {
-                            __f_deprecated_legacy_json_field_conflicts = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "features" => {
-                            __f_features = Some(
-                                map
-                                    .next_value::<
-                                        ::buffa::MessageField<
-                                            FeatureSet,
-                                            ::buffa::Inline<FeatureSet>,
-                                        >,
-                                    >()?,
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "deprecatedLegacyJsonFieldConflicts",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.deprecated_legacy_json_field_conflicts,
+                                ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
                             );
                         }
+                        "features" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[5],
+                                "features",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.features,
+                            )?;
+                        }
                         "uninterpretedOption" | "uninterpreted_option" => {
-                            __f_uninterpreted_option = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<UninterpretedOption>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[6],
+                                "uninterpretedOption",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.uninterpreted_option, ::buffa::alloc::vec::Vec <
+                                UninterpretedOption >,
+                                ::buffa::json_helpers::repeated_message
+                            );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
@@ -9264,7 +10568,7 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
-                                        __ext_records.push(__rec);
+                                        __r.__buffa_unknown_fields.push(__rec);
                                     }
                                 }
                                 ::core::option::Option::Some(
@@ -9282,35 +10586,24 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
                         }
                     }
                 }
-                let mut __r = <MessageOptions as ::core::default::Default>::default();
-                if let ::core::option::Option::Some(v) = __f_message_set_wire_format {
-                    __r.message_set_wire_format = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_no_standard_descriptor_accessor {
-                    __r.no_standard_descriptor_accessor = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_deprecated {
-                    __r.deprecated = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_map_entry {
-                    __r.map_entry = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_deprecated_legacy_json_field_conflicts {
-                    __r.deprecated_legacy_json_field_conflicts = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_features {
-                    __r.features = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_uninterpreted_option {
-                    __r.uninterpreted_option = v;
-                }
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-                Ok(__r)
+                Ok(())
             }
         }
-        if d.is_human_readable() { d.deserialize_any(_V) } else { d.deserialize_map(_V) }
+        ::buffa::Message::clear(place);
+        let __expected = ::core::cell::Cell::new(false);
+        let __visitor = __BuffaVisitor(place, &__expected);
+        let __human = d.is_human_readable();
+        d.deserialize_map(__visitor)
+            .map_err(|error| {
+                if __human && __expected.get() {
+                    <__D::Error as ::serde::de::Error>::invalid_type(
+                        ::serde::de::Unexpected::Other("non-object"),
+                        &"struct MessageOptions",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 #[cfg(feature = "json")]
@@ -10242,13 +11535,22 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
     fn deserialize<__D: ::serde::Deserializer<'de>>(
         d: __D,
     ) -> ::core::result::Result<Self, __D::Error> {
-        struct _V;
-        impl<'de> ::serde::de::Visitor<'de> for _V {
-            type Value = FieldOptions;
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut FieldOptions, &'a ::core::cell::Cell<bool>);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
             fn expecting(
                 &self,
                 f: &mut ::core::fmt::Formatter<'_>,
             ) -> ::core::fmt::Result {
+                self.1.set(true);
                 f.write_str("struct FieldOptions")
             }
             ::buffa::json_helpers::reject_other_json_kinds!(
@@ -10256,10 +11558,8 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
             );
             fn visit_none<__E: ::serde::de::Error>(
                 self,
-            ) -> ::core::result::Result<FieldOptions, __E> {
-                ::core::result::Result::Ok(
-                    <FieldOptions as ::core::default::Default>::default(),
-                )
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
             }
             fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
                 self,
@@ -10267,308 +11567,168 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
             ) -> ::core::result::Result<Self::Value, __A::Error> {
                 ::buffa::json_helpers::deserialize_tagged(self, tagged)
             }
-            #[allow(clippy::field_reassign_with_default)]
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
-            ) -> ::core::result::Result<FieldOptions, __A::Error> {
-                let mut __f_ctype: ::core::option::Option<
-                    ::core::option::Option<field_options::CType>,
-                > = None;
-                let mut __f_packed: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_jstype: ::core::option::Option<
-                    ::core::option::Option<field_options::JSType>,
-                > = None;
-                let mut __f_lazy: ::core::option::Option<::core::option::Option<bool>> = None;
-                let mut __f_unverified_lazy: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_deprecated: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_weak: ::core::option::Option<::core::option::Option<bool>> = None;
-                let mut __f_debug_redact: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_retention: ::core::option::Option<
-                    ::core::option::Option<field_options::OptionRetention>,
-                > = None;
-                let mut __f_targets: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<field_options::OptionTargetType>,
-                > = None;
-                let mut __f_edition_defaults: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<field_options::EditionDefault>,
-                > = None;
-                let mut __f_features: ::core::option::Option<
-                    ::buffa::MessageField<FeatureSet, ::buffa::Inline<FeatureSet>>,
-                > = None;
-                let mut __f_feature_support: ::core::option::Option<
-                    ::buffa::MessageField<
-                        field_options::FeatureSupport,
-                        ::buffa::Inline<field_options::FeatureSupport>,
-                    >,
-                > = None;
-                let mut __f_uninterpreted_option: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                > = None;
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
-                while let Some(key) = map
-                    .next_key_seed(::buffa::json_helpers::StringKeySeed)?
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 14usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
                         ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
                             return ::core::result::Result::Err(
                                 <__A::Error as ::serde::de::Error>::invalid_type(
                                     ::serde::de::Unexpected::Other("number"),
-                                    &self,
+                                    &"struct FieldOptions",
                                 ),
                             );
                         }
                         "ctype" => {
-                            __f_ctype = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<field_options::CType>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<field_options::CType>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "ctype",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.ctype, ::core::option::Option <
+                                field_options::CType >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
                         }
                         "packed" => {
-                            __f_packed = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "packed",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.packed, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "jstype" => {
-                            __f_jstype = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<field_options::JSType>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<field_options::JSType>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "jstype",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.jstype, ::core::option::Option <
+                                field_options::JSType >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
                         }
                         "lazy" => {
-                            __f_lazy = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "lazy",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.lazy, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "unverifiedLazy" | "unverified_lazy" => {
-                            __f_unverified_lazy = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "unverifiedLazy",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.unverified_lazy, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "deprecated" => {
-                            __f_deprecated = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[5],
+                                "deprecated",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.deprecated, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "weak" => {
-                            __f_weak = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[6],
+                                "weak",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.weak, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "debugRedact" | "debug_redact" => {
-                            __f_debug_redact = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[7],
+                                "debugRedact",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.debug_redact, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "retention" => {
-                            __f_retention = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        field_options::OptionRetention,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<field_options::OptionRetention>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[8],
+                                "retention",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.retention, ::core::option::Option <
+                                field_options::OptionRetention >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
                         }
                         "targets" => {
-                            __f_targets = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<
-                                        field_options::OptionTargetType,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<field_options::OptionTargetType>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::repeated_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[9],
+                                "targets",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.targets, ::buffa::alloc::vec::Vec <
+                                field_options::OptionTargetType >,
+                                ::buffa::json_helpers::repeated_closed_enum::deserialize
+                            );
                         }
                         "editionDefaults" | "edition_defaults" => {
-                            __f_edition_defaults = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<
-                                        field_options::EditionDefault,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<field_options::EditionDefault>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[10],
+                                "editionDefaults",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.edition_defaults, ::buffa::alloc::vec::Vec <
+                                field_options::EditionDefault >,
+                                ::buffa::json_helpers::repeated_message
+                            );
                         }
                         "features" => {
-                            __f_features = Some(
-                                map
-                                    .next_value::<
-                                        ::buffa::MessageField<
-                                            FeatureSet,
-                                            ::buffa::Inline<FeatureSet>,
-                                        >,
-                                    >()?,
-                            );
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[11],
+                                "features",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.features,
+                            )?;
                         }
                         "featureSupport" | "feature_support" => {
-                            __f_feature_support = Some(
-                                map
-                                    .next_value::<
-                                        ::buffa::MessageField<
-                                            field_options::FeatureSupport,
-                                            ::buffa::Inline<field_options::FeatureSupport>,
-                                        >,
-                                    >()?,
-                            );
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[12],
+                                "featureSupport",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.feature_support,
+                            )?;
                         }
                         "uninterpretedOption" | "uninterpreted_option" => {
-                            __f_uninterpreted_option = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<UninterpretedOption>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[13],
+                                "uninterpretedOption",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.uninterpreted_option, ::buffa::alloc::vec::Vec <
+                                UninterpretedOption >,
+                                ::buffa::json_helpers::repeated_message
+                            );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
@@ -10582,7 +11742,7 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
-                                        __ext_records.push(__rec);
+                                        __r.__buffa_unknown_fields.push(__rec);
                                     }
                                 }
                                 ::core::option::Option::Some(
@@ -10600,56 +11760,24 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
                         }
                     }
                 }
-                let mut __r = <FieldOptions as ::core::default::Default>::default();
-                if let ::core::option::Option::Some(v) = __f_ctype {
-                    __r.ctype = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_packed {
-                    __r.packed = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_jstype {
-                    __r.jstype = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_lazy {
-                    __r.lazy = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_unverified_lazy {
-                    __r.unverified_lazy = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_deprecated {
-                    __r.deprecated = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_weak {
-                    __r.weak = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_debug_redact {
-                    __r.debug_redact = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_retention {
-                    __r.retention = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_targets {
-                    __r.targets = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_edition_defaults {
-                    __r.edition_defaults = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_features {
-                    __r.features = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_feature_support {
-                    __r.feature_support = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_uninterpreted_option {
-                    __r.uninterpreted_option = v;
-                }
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-                Ok(__r)
+                Ok(())
             }
         }
-        if d.is_human_readable() { d.deserialize_any(_V) } else { d.deserialize_map(_V) }
+        ::buffa::Message::clear(place);
+        let __expected = ::core::cell::Cell::new(false);
+        let __visitor = __BuffaVisitor(place, &__expected);
+        let __human = d.is_human_readable();
+        d.deserialize_map(__visitor)
+            .map_err(|error| {
+                if __human && __expected.get() {
+                    <__D::Error as ::serde::de::Error>::invalid_type(
+                        ::serde::de::Unexpected::Other("non-object"),
+                        &"struct FieldOptions",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 #[cfg(feature = "json")]
@@ -11180,7 +12308,7 @@ pub mod field_options {
         }
     }
     #[derive(Clone, PartialEq, Default)]
-    #[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+    #[cfg_attr(feature = "json", derive(::serde::Serialize))]
     #[cfg_attr(feature = "json", serde(default))]
     #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
     pub struct EditionDefault {
@@ -11398,6 +12526,98 @@ pub mod field_options {
         }
     }
     #[cfg(feature = "json")]
+    impl<'de> ::serde::Deserialize<'de> for EditionDefault {
+        fn deserialize<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+        ) -> ::core::result::Result<Self, __D::Error> {
+            let mut __r = <Self as ::core::default::Default>::default();
+            <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+            Ok(__r)
+        }
+        fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+            place: &mut Self,
+        ) -> ::core::result::Result<(), __D::Error> {
+            struct __BuffaVisitor<'a>(&'a mut EditionDefault);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                type Value = ();
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str("struct EditionDefault")
+                }
+                ::buffa::json_helpers::reject_other_json_kinds!(
+                    bool, i64, u64, i128, u128, f64, str, bytes
+                );
+                fn visit_none<__E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<(), __E> {
+                    ::core::result::Result::Ok(())
+                }
+                fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                    self,
+                    tagged: __A,
+                ) -> ::core::result::Result<Self::Value, __A::Error> {
+                    ::buffa::json_helpers::deserialize_tagged(self, tagged)
+                }
+                fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    let __r = self.0;
+                    let mut __seen = [false; 2usize];
+                    while let Some(key) = map
+                        .next_key::<::buffa::json_helpers::FieldName>()?
+                    {
+                        match key.as_str() {
+                            ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                                return ::core::result::Result::Err(
+                                    <__A::Error as ::serde::de::Error>::invalid_type(
+                                        ::serde::de::Unexpected::Other("number"),
+                                        &"struct EditionDefault",
+                                    ),
+                                );
+                            }
+                            "edition" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[0],
+                                    "edition",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.edition, ::core::option::Option < super::Edition >,
+                                    ::buffa::json_helpers::opt_closed_enum::deserialize
+                                );
+                            }
+                            "value" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[1],
+                                    "value",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.value, ::core::option::Option <
+                                    ::buffa::alloc::string::String >,
+                                    ::buffa::json_helpers::opt_string::deserialize
+                                );
+                            }
+                            _ => {
+                                map.next_value::<::serde::de::IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            ::buffa::Message::clear(place);
+            let __visitor = __BuffaVisitor(place);
+            if d.is_human_readable() {
+                d.deserialize_any(__visitor)
+            } else {
+                d.deserialize_struct("EditionDefault", &["edition", "value"], __visitor)
+            }
+        }
+    }
+    #[cfg(feature = "json")]
     impl ::buffa::json_helpers::ProtoElemJson for EditionDefault {
         fn serialize_proto_json<__S: ::serde::Serializer>(
             v: &Self,
@@ -11428,7 +12648,7 @@ pub mod field_options {
     };
     /// Information about the support window of a feature.
     #[derive(Clone, PartialEq, Default)]
-    #[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+    #[cfg_attr(feature = "json", derive(::serde::Serialize))]
     #[cfg_attr(feature = "json", serde(default))]
     #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
     pub struct FeatureSupport {
@@ -11766,6 +12986,134 @@ pub mod field_options {
         }
     }
     #[cfg(feature = "json")]
+    impl<'de> ::serde::Deserialize<'de> for FeatureSupport {
+        fn deserialize<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+        ) -> ::core::result::Result<Self, __D::Error> {
+            let mut __r = <Self as ::core::default::Default>::default();
+            <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+            Ok(__r)
+        }
+        fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+            place: &mut Self,
+        ) -> ::core::result::Result<(), __D::Error> {
+            struct __BuffaVisitor<'a>(&'a mut FeatureSupport);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                type Value = ();
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str("struct FeatureSupport")
+                }
+                ::buffa::json_helpers::reject_other_json_kinds!(
+                    bool, i64, u64, i128, u128, f64, str, bytes
+                );
+                fn visit_none<__E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<(), __E> {
+                    ::core::result::Result::Ok(())
+                }
+                fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                    self,
+                    tagged: __A,
+                ) -> ::core::result::Result<Self::Value, __A::Error> {
+                    ::buffa::json_helpers::deserialize_tagged(self, tagged)
+                }
+                fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    let __r = self.0;
+                    let mut __seen = [false; 4usize];
+                    while let Some(key) = map
+                        .next_key::<::buffa::json_helpers::FieldName>()?
+                    {
+                        match key.as_str() {
+                            ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                                return ::core::result::Result::Err(
+                                    <__A::Error as ::serde::de::Error>::invalid_type(
+                                        ::serde::de::Unexpected::Other("number"),
+                                        &"struct FeatureSupport",
+                                    ),
+                                );
+                            }
+                            "editionIntroduced" | "edition_introduced" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[0],
+                                    "editionIntroduced",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.edition_introduced, ::core::option::Option <
+                                    super::Edition >,
+                                    ::buffa::json_helpers::opt_closed_enum::deserialize
+                                );
+                            }
+                            "editionDeprecated" | "edition_deprecated" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[1],
+                                    "editionDeprecated",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.edition_deprecated, ::core::option::Option <
+                                    super::Edition >,
+                                    ::buffa::json_helpers::opt_closed_enum::deserialize
+                                );
+                            }
+                            "deprecationWarning" | "deprecation_warning" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[2],
+                                    "deprecationWarning",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.deprecation_warning, ::core::option::Option <
+                                    ::buffa::alloc::string::String >,
+                                    ::buffa::json_helpers::opt_string::deserialize
+                                );
+                            }
+                            "editionRemoved" | "edition_removed" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[3],
+                                    "editionRemoved",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.edition_removed, ::core::option::Option <
+                                    super::Edition >,
+                                    ::buffa::json_helpers::opt_closed_enum::deserialize
+                                );
+                            }
+                            _ => {
+                                map.next_value::<::serde::de::IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            ::buffa::Message::clear(place);
+            let __visitor = __BuffaVisitor(place);
+            if d.is_human_readable() {
+                d.deserialize_any(__visitor)
+            } else {
+                d.deserialize_struct(
+                    "FeatureSupport",
+                    &[
+                        "editionIntroduced",
+                        "edition_introduced",
+                        "editionDeprecated",
+                        "edition_deprecated",
+                        "deprecationWarning",
+                        "deprecation_warning",
+                        "editionRemoved",
+                        "edition_removed",
+                    ],
+                    __visitor,
+                )
+            }
+        }
+    }
+    #[cfg(feature = "json")]
     impl ::buffa::json_helpers::ProtoElemJson for FeatureSupport {
         fn serialize_proto_json<__S: ::serde::Serializer>(
             v: &Self,
@@ -12037,13 +13385,22 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
     fn deserialize<__D: ::serde::Deserializer<'de>>(
         d: __D,
     ) -> ::core::result::Result<Self, __D::Error> {
-        struct _V;
-        impl<'de> ::serde::de::Visitor<'de> for _V {
-            type Value = OneofOptions;
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut OneofOptions, &'a ::core::cell::Cell<bool>);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
             fn expecting(
                 &self,
                 f: &mut ::core::fmt::Formatter<'_>,
             ) -> ::core::fmt::Result {
+                self.1.set(true);
                 f.write_str("struct OneofOptions")
             }
             ::buffa::json_helpers::reject_other_json_kinds!(
@@ -12051,10 +13408,8 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
             );
             fn visit_none<__E: ::serde::de::Error>(
                 self,
-            ) -> ::core::result::Result<OneofOptions, __E> {
-                ::core::result::Result::Ok(
-                    <OneofOptions as ::core::default::Default>::default(),
-                )
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
             }
             fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
                 self,
@@ -12062,58 +13417,43 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
             ) -> ::core::result::Result<Self::Value, __A::Error> {
                 ::buffa::json_helpers::deserialize_tagged(self, tagged)
             }
-            #[allow(clippy::field_reassign_with_default)]
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
-            ) -> ::core::result::Result<OneofOptions, __A::Error> {
-                let mut __f_features: ::core::option::Option<
-                    ::buffa::MessageField<FeatureSet, ::buffa::Inline<FeatureSet>>,
-                > = None;
-                let mut __f_uninterpreted_option: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                > = None;
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
-                while let Some(key) = map
-                    .next_key_seed(::buffa::json_helpers::StringKeySeed)?
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 2usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
                         ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
                             return ::core::result::Result::Err(
                                 <__A::Error as ::serde::de::Error>::invalid_type(
                                     ::serde::de::Unexpected::Other("number"),
-                                    &self,
+                                    &"struct OneofOptions",
                                 ),
                             );
                         }
                         "features" => {
-                            __f_features = Some(
-                                map
-                                    .next_value::<
-                                        ::buffa::MessageField<
-                                            FeatureSet,
-                                            ::buffa::Inline<FeatureSet>,
-                                        >,
-                                    >()?,
-                            );
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "features",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.features,
+                            )?;
                         }
                         "uninterpretedOption" | "uninterpreted_option" => {
-                            __f_uninterpreted_option = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<UninterpretedOption>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "uninterpretedOption",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.uninterpreted_option, ::buffa::alloc::vec::Vec <
+                                UninterpretedOption >,
+                                ::buffa::json_helpers::repeated_message
+                            );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
@@ -12127,7 +13467,7 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
-                                        __ext_records.push(__rec);
+                                        __r.__buffa_unknown_fields.push(__rec);
                                     }
                                 }
                                 ::core::option::Option::Some(
@@ -12145,20 +13485,24 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
                         }
                     }
                 }
-                let mut __r = <OneofOptions as ::core::default::Default>::default();
-                if let ::core::option::Option::Some(v) = __f_features {
-                    __r.features = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_uninterpreted_option {
-                    __r.uninterpreted_option = v;
-                }
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-                Ok(__r)
+                Ok(())
             }
         }
-        if d.is_human_readable() { d.deserialize_any(_V) } else { d.deserialize_map(_V) }
+        ::buffa::Message::clear(place);
+        let __expected = ::core::cell::Cell::new(false);
+        let __visitor = __BuffaVisitor(place, &__expected);
+        let __human = d.is_human_readable();
+        d.deserialize_map(__visitor)
+            .map_err(|error| {
+                if __human && __expected.get() {
+                    <__D::Error as ::serde::de::Error>::invalid_type(
+                        ::serde::de::Unexpected::Other("non-object"),
+                        &"struct OneofOptions",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 #[cfg(feature = "json")]
@@ -12609,13 +13953,22 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
     fn deserialize<__D: ::serde::Deserializer<'de>>(
         d: __D,
     ) -> ::core::result::Result<Self, __D::Error> {
-        struct _V;
-        impl<'de> ::serde::de::Visitor<'de> for _V {
-            type Value = EnumOptions;
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut EnumOptions, &'a ::core::cell::Cell<bool>);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
             fn expecting(
                 &self,
                 f: &mut ::core::fmt::Formatter<'_>,
             ) -> ::core::fmt::Result {
+                self.1.set(true);
                 f.write_str("struct EnumOptions")
             }
             ::buffa::json_helpers::reject_other_json_kinds!(
@@ -12623,10 +13976,8 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
             );
             fn visit_none<__E: ::serde::de::Error>(
                 self,
-            ) -> ::core::result::Result<EnumOptions, __E> {
-                ::core::result::Result::Ok(
-                    <EnumOptions as ::core::default::Default>::default(),
-                )
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
             }
             fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
                 self,
@@ -12634,122 +13985,75 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
             ) -> ::core::result::Result<Self::Value, __A::Error> {
                 ::buffa::json_helpers::deserialize_tagged(self, tagged)
             }
-            #[allow(clippy::field_reassign_with_default)]
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
-            ) -> ::core::result::Result<EnumOptions, __A::Error> {
-                let mut __f_allow_alias: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_deprecated: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_deprecated_legacy_json_field_conflicts: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_features: ::core::option::Option<
-                    ::buffa::MessageField<FeatureSet, ::buffa::Inline<FeatureSet>>,
-                > = None;
-                let mut __f_uninterpreted_option: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                > = None;
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
-                while let Some(key) = map
-                    .next_key_seed(::buffa::json_helpers::StringKeySeed)?
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 5usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
                         ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
                             return ::core::result::Result::Err(
                                 <__A::Error as ::serde::de::Error>::invalid_type(
                                     ::serde::de::Unexpected::Other("number"),
-                                    &self,
+                                    &"struct EnumOptions",
                                 ),
                             );
                         }
                         "allowAlias" | "allow_alias" => {
-                            __f_allow_alias = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "allowAlias",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.allow_alias, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "deprecated" => {
-                            __f_deprecated = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "deprecated",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.deprecated, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "deprecatedLegacyJsonFieldConflicts"
                         | "deprecated_legacy_json_field_conflicts" => {
-                            __f_deprecated_legacy_json_field_conflicts = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "features" => {
-                            __f_features = Some(
-                                map
-                                    .next_value::<
-                                        ::buffa::MessageField<
-                                            FeatureSet,
-                                            ::buffa::Inline<FeatureSet>,
-                                        >,
-                                    >()?,
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "deprecatedLegacyJsonFieldConflicts",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.deprecated_legacy_json_field_conflicts,
+                                ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
                             );
                         }
+                        "features" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "features",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.features,
+                            )?;
+                        }
                         "uninterpretedOption" | "uninterpreted_option" => {
-                            __f_uninterpreted_option = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<UninterpretedOption>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "uninterpretedOption",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.uninterpreted_option, ::buffa::alloc::vec::Vec <
+                                UninterpretedOption >,
+                                ::buffa::json_helpers::repeated_message
+                            );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
@@ -12763,7 +14067,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
-                                        __ext_records.push(__rec);
+                                        __r.__buffa_unknown_fields.push(__rec);
                                     }
                                 }
                                 ::core::option::Option::Some(
@@ -12781,29 +14085,24 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
                         }
                     }
                 }
-                let mut __r = <EnumOptions as ::core::default::Default>::default();
-                if let ::core::option::Option::Some(v) = __f_allow_alias {
-                    __r.allow_alias = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_deprecated {
-                    __r.deprecated = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_deprecated_legacy_json_field_conflicts {
-                    __r.deprecated_legacy_json_field_conflicts = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_features {
-                    __r.features = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_uninterpreted_option {
-                    __r.uninterpreted_option = v;
-                }
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-                Ok(__r)
+                Ok(())
             }
         }
-        if d.is_human_readable() { d.deserialize_any(_V) } else { d.deserialize_map(_V) }
+        ::buffa::Message::clear(place);
+        let __expected = ::core::cell::Cell::new(false);
+        let __visitor = __BuffaVisitor(place, &__expected);
+        let __human = d.is_human_readable();
+        d.deserialize_map(__visitor)
+            .map_err(|error| {
+                if __human && __expected.get() {
+                    <__D::Error as ::serde::de::Error>::invalid_type(
+                        ::serde::de::Unexpected::Other("non-object"),
+                        &"struct EnumOptions",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 #[cfg(feature = "json")]
@@ -13244,13 +14543,25 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
     fn deserialize<__D: ::serde::Deserializer<'de>>(
         d: __D,
     ) -> ::core::result::Result<Self, __D::Error> {
-        struct _V;
-        impl<'de> ::serde::de::Visitor<'de> for _V {
-            type Value = EnumValueOptions;
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(
+            &'a mut EnumValueOptions,
+            &'a ::core::cell::Cell<bool>,
+        );
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
             fn expecting(
                 &self,
                 f: &mut ::core::fmt::Formatter<'_>,
             ) -> ::core::fmt::Result {
+                self.1.set(true);
                 f.write_str("struct EnumValueOptions")
             }
             ::buffa::json_helpers::reject_other_json_kinds!(
@@ -13258,10 +14569,8 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
             );
             fn visit_none<__E: ::serde::de::Error>(
                 self,
-            ) -> ::core::result::Result<EnumValueOptions, __E> {
-                ::core::result::Result::Ok(
-                    <EnumValueOptions as ::core::default::Default>::default(),
-                )
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
             }
             fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
                 self,
@@ -13269,117 +14578,73 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
             ) -> ::core::result::Result<Self::Value, __A::Error> {
                 ::buffa::json_helpers::deserialize_tagged(self, tagged)
             }
-            #[allow(clippy::field_reassign_with_default)]
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
-            ) -> ::core::result::Result<EnumValueOptions, __A::Error> {
-                let mut __f_deprecated: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_features: ::core::option::Option<
-                    ::buffa::MessageField<FeatureSet, ::buffa::Inline<FeatureSet>>,
-                > = None;
-                let mut __f_debug_redact: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_feature_support: ::core::option::Option<
-                    ::buffa::MessageField<
-                        field_options::FeatureSupport,
-                        ::buffa::Inline<field_options::FeatureSupport>,
-                    >,
-                > = None;
-                let mut __f_uninterpreted_option: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                > = None;
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
-                while let Some(key) = map
-                    .next_key_seed(::buffa::json_helpers::StringKeySeed)?
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 5usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
                         ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
                             return ::core::result::Result::Err(
                                 <__A::Error as ::serde::de::Error>::invalid_type(
                                     ::serde::de::Unexpected::Other("number"),
-                                    &self,
+                                    &"struct EnumValueOptions",
                                 ),
                             );
                         }
                         "deprecated" => {
-                            __f_deprecated = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "deprecated",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.deprecated, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "features" => {
-                            __f_features = Some(
-                                map
-                                    .next_value::<
-                                        ::buffa::MessageField<
-                                            FeatureSet,
-                                            ::buffa::Inline<FeatureSet>,
-                                        >,
-                                    >()?,
-                            );
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "features",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.features,
+                            )?;
                         }
                         "debugRedact" | "debug_redact" => {
-                            __f_debug_redact = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "featureSupport" | "feature_support" => {
-                            __f_feature_support = Some(
-                                map
-                                    .next_value::<
-                                        ::buffa::MessageField<
-                                            field_options::FeatureSupport,
-                                            ::buffa::Inline<field_options::FeatureSupport>,
-                                        >,
-                                    >()?,
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "debugRedact",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.debug_redact, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
                             );
                         }
+                        "featureSupport" | "feature_support" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "featureSupport",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.feature_support,
+                            )?;
+                        }
                         "uninterpretedOption" | "uninterpreted_option" => {
-                            __f_uninterpreted_option = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<UninterpretedOption>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "uninterpretedOption",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.uninterpreted_option, ::buffa::alloc::vec::Vec <
+                                UninterpretedOption >,
+                                ::buffa::json_helpers::repeated_message
+                            );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
@@ -13393,7 +14658,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
-                                        __ext_records.push(__rec);
+                                        __r.__buffa_unknown_fields.push(__rec);
                                     }
                                 }
                                 ::core::option::Option::Some(
@@ -13411,29 +14676,24 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
                         }
                     }
                 }
-                let mut __r = <EnumValueOptions as ::core::default::Default>::default();
-                if let ::core::option::Option::Some(v) = __f_deprecated {
-                    __r.deprecated = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_features {
-                    __r.features = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_debug_redact {
-                    __r.debug_redact = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_feature_support {
-                    __r.feature_support = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_uninterpreted_option {
-                    __r.uninterpreted_option = v;
-                }
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-                Ok(__r)
+                Ok(())
             }
         }
-        if d.is_human_readable() { d.deserialize_any(_V) } else { d.deserialize_map(_V) }
+        ::buffa::Message::clear(place);
+        let __expected = ::core::cell::Cell::new(false);
+        let __visitor = __BuffaVisitor(place, &__expected);
+        let __human = d.is_human_readable();
+        d.deserialize_map(__visitor)
+            .map_err(|error| {
+                if __human && __expected.get() {
+                    <__D::Error as ::serde::de::Error>::invalid_type(
+                        ::serde::de::Unexpected::Other("non-object"),
+                        &"struct EnumValueOptions",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 #[cfg(feature = "json")]
@@ -13790,13 +15050,22 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
     fn deserialize<__D: ::serde::Deserializer<'de>>(
         d: __D,
     ) -> ::core::result::Result<Self, __D::Error> {
-        struct _V;
-        impl<'de> ::serde::de::Visitor<'de> for _V {
-            type Value = ServiceOptions;
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut ServiceOptions, &'a ::core::cell::Cell<bool>);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
             fn expecting(
                 &self,
                 f: &mut ::core::fmt::Formatter<'_>,
             ) -> ::core::fmt::Result {
+                self.1.set(true);
                 f.write_str("struct ServiceOptions")
             }
             ::buffa::json_helpers::reject_other_json_kinds!(
@@ -13804,10 +15073,8 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
             );
             fn visit_none<__E: ::serde::de::Error>(
                 self,
-            ) -> ::core::result::Result<ServiceOptions, __E> {
-                ::core::result::Result::Ok(
-                    <ServiceOptions as ::core::default::Default>::default(),
-                )
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
             }
             fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
                 self,
@@ -13815,79 +15082,53 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
             ) -> ::core::result::Result<Self::Value, __A::Error> {
                 ::buffa::json_helpers::deserialize_tagged(self, tagged)
             }
-            #[allow(clippy::field_reassign_with_default)]
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
-            ) -> ::core::result::Result<ServiceOptions, __A::Error> {
-                let mut __f_features: ::core::option::Option<
-                    ::buffa::MessageField<FeatureSet, ::buffa::Inline<FeatureSet>>,
-                > = None;
-                let mut __f_deprecated: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_uninterpreted_option: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                > = None;
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
-                while let Some(key) = map
-                    .next_key_seed(::buffa::json_helpers::StringKeySeed)?
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 3usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
                         ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
                             return ::core::result::Result::Err(
                                 <__A::Error as ::serde::de::Error>::invalid_type(
                                     ::serde::de::Unexpected::Other("number"),
-                                    &self,
+                                    &"struct ServiceOptions",
                                 ),
                             );
                         }
                         "features" => {
-                            __f_features = Some(
-                                map
-                                    .next_value::<
-                                        ::buffa::MessageField<
-                                            FeatureSet,
-                                            ::buffa::Inline<FeatureSet>,
-                                        >,
-                                    >()?,
-                            );
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "features",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.features,
+                            )?;
                         }
                         "deprecated" => {
-                            __f_deprecated = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "deprecated",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.deprecated, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
+                            );
                         }
                         "uninterpretedOption" | "uninterpreted_option" => {
-                            __f_uninterpreted_option = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<UninterpretedOption>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "uninterpretedOption",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.uninterpreted_option, ::buffa::alloc::vec::Vec <
+                                UninterpretedOption >,
+                                ::buffa::json_helpers::repeated_message
+                            );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
@@ -13901,7 +15142,7 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
-                                        __ext_records.push(__rec);
+                                        __r.__buffa_unknown_fields.push(__rec);
                                     }
                                 }
                                 ::core::option::Option::Some(
@@ -13919,23 +15160,24 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
                         }
                     }
                 }
-                let mut __r = <ServiceOptions as ::core::default::Default>::default();
-                if let ::core::option::Option::Some(v) = __f_features {
-                    __r.features = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_deprecated {
-                    __r.deprecated = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_uninterpreted_option {
-                    __r.uninterpreted_option = v;
-                }
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-                Ok(__r)
+                Ok(())
             }
         }
-        if d.is_human_readable() { d.deserialize_any(_V) } else { d.deserialize_map(_V) }
+        ::buffa::Message::clear(place);
+        let __expected = ::core::cell::Cell::new(false);
+        let __visitor = __BuffaVisitor(place, &__expected);
+        let __human = d.is_human_readable();
+        d.deserialize_map(__visitor)
+            .map_err(|error| {
+                if __human && __expected.get() {
+                    <__D::Error as ::serde::de::Error>::invalid_type(
+                        ::serde::de::Unexpected::Other("non-object"),
+                        &"struct ServiceOptions",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 #[cfg(feature = "json")]
@@ -14348,13 +15590,22 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
     fn deserialize<__D: ::serde::Deserializer<'de>>(
         d: __D,
     ) -> ::core::result::Result<Self, __D::Error> {
-        struct _V;
-        impl<'de> ::serde::de::Visitor<'de> for _V {
-            type Value = MethodOptions;
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut MethodOptions, &'a ::core::cell::Cell<bool>);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
             fn expecting(
                 &self,
                 f: &mut ::core::fmt::Formatter<'_>,
             ) -> ::core::fmt::Result {
+                self.1.set(true);
                 f.write_str("struct MethodOptions")
             }
             ::buffa::json_helpers::reject_other_json_kinds!(
@@ -14362,10 +15613,8 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
             );
             fn visit_none<__E: ::serde::de::Error>(
                 self,
-            ) -> ::core::result::Result<MethodOptions, __E> {
-                ::core::result::Result::Ok(
-                    <MethodOptions as ::core::default::Default>::default(),
-                )
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
             }
             fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
                 self,
@@ -14373,102 +15622,64 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
             ) -> ::core::result::Result<Self::Value, __A::Error> {
                 ::buffa::json_helpers::deserialize_tagged(self, tagged)
             }
-            #[allow(clippy::field_reassign_with_default)]
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
-            ) -> ::core::result::Result<MethodOptions, __A::Error> {
-                let mut __f_deprecated: ::core::option::Option<
-                    ::core::option::Option<bool>,
-                > = None;
-                let mut __f_idempotency_level: ::core::option::Option<
-                    ::core::option::Option<method_options::IdempotencyLevel>,
-                > = None;
-                let mut __f_features: ::core::option::Option<
-                    ::buffa::MessageField<FeatureSet, ::buffa::Inline<FeatureSet>>,
-                > = None;
-                let mut __f_uninterpreted_option: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                > = None;
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
-                while let Some(key) = map
-                    .next_key_seed(::buffa::json_helpers::StringKeySeed)?
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 4usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
                         ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
                             return ::core::result::Result::Err(
                                 <__A::Error as ::serde::de::Error>::invalid_type(
                                     ::serde::de::Unexpected::Other("number"),
-                                    &self,
+                                    &"struct MethodOptions",
                                 ),
                             );
                         }
                         "deprecated" => {
-                            __f_deprecated = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<bool>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<bool>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_bool::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "idempotencyLevel" | "idempotency_level" => {
-                            __f_idempotency_level = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        method_options::IdempotencyLevel,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<method_options::IdempotencyLevel>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
-                        }
-                        "features" => {
-                            __f_features = Some(
-                                map
-                                    .next_value::<
-                                        ::buffa::MessageField<
-                                            FeatureSet,
-                                            ::buffa::Inline<FeatureSet>,
-                                        >,
-                                    >()?,
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "deprecated",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.deprecated, ::core::option::Option < bool >,
+                                ::buffa::json_helpers::opt_bool::deserialize
                             );
                         }
+                        "idempotencyLevel" | "idempotency_level" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "idempotencyLevel",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.idempotency_level, ::core::option::Option <
+                                method_options::IdempotencyLevel >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
+                        }
+                        "features" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "features",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.features,
+                            )?;
+                        }
                         "uninterpretedOption" | "uninterpreted_option" => {
-                            __f_uninterpreted_option = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<UninterpretedOption>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<UninterpretedOption>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "uninterpretedOption",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.uninterpreted_option, ::buffa::alloc::vec::Vec <
+                                UninterpretedOption >,
+                                ::buffa::json_helpers::repeated_message
+                            );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
@@ -14482,7 +15693,7 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
-                                        __ext_records.push(__rec);
+                                        __r.__buffa_unknown_fields.push(__rec);
                                     }
                                 }
                                 ::core::option::Option::Some(
@@ -14500,26 +15711,24 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
                         }
                     }
                 }
-                let mut __r = <MethodOptions as ::core::default::Default>::default();
-                if let ::core::option::Option::Some(v) = __f_deprecated {
-                    __r.deprecated = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_idempotency_level {
-                    __r.idempotency_level = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_features {
-                    __r.features = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_uninterpreted_option {
-                    __r.uninterpreted_option = v;
-                }
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-                Ok(__r)
+                Ok(())
             }
         }
-        if d.is_human_readable() { d.deserialize_any(_V) } else { d.deserialize_map(_V) }
+        ::buffa::Message::clear(place);
+        let __expected = ::core::cell::Cell::new(false);
+        let __visitor = __BuffaVisitor(place, &__expected);
+        let __human = d.is_human_readable();
+        d.deserialize_map(__visitor)
+            .map_err(|error| {
+                if __human && __expected.get() {
+                    <__D::Error as ::serde::de::Error>::invalid_type(
+                        ::serde::de::Unexpected::Other("non-object"),
+                        &"struct MethodOptions",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 #[cfg(feature = "json")]
@@ -14703,7 +15912,7 @@ pub mod method_options {
 /// or produced by Descriptor::CopyTo()) will never have UninterpretedOptions
 /// in them.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct UninterpretedOption {
@@ -15127,6 +16336,168 @@ impl ::buffa::text::TextFormat for UninterpretedOption {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for UninterpretedOption {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut UninterpretedOption);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct UninterpretedOption")
+            }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 7usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct UninterpretedOption",
+                                ),
+                            );
+                        }
+                        "name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "name",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.name, ::buffa::alloc::vec::Vec <
+                                uninterpreted_option::NamePart >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "identifierValue" | "identifier_value" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "identifierValue",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.identifier_value, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        "positiveIntValue" | "positive_int_value" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "positiveIntValue",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.positive_int_value, ::core::option::Option < u64 >,
+                                ::buffa::json_helpers::opt_uint64::deserialize
+                            );
+                        }
+                        "negativeIntValue" | "negative_int_value" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "negativeIntValue",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.negative_int_value, ::core::option::Option < i64 >,
+                                ::buffa::json_helpers::opt_int64::deserialize
+                            );
+                        }
+                        "doubleValue" | "double_value" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "doubleValue",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.double_value, ::core::option::Option < f64 >,
+                                ::buffa::json_helpers::opt_double::deserialize
+                            );
+                        }
+                        "stringValue" | "string_value" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[5],
+                                "stringValue",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.string_value, ::core::option::Option <
+                                ::buffa::alloc::vec::Vec < u8 > >,
+                                ::buffa::json_helpers::opt_bytes::deserialize
+                            );
+                        }
+                        "aggregateValue" | "aggregate_value" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[6],
+                                "aggregateValue",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.aggregate_value, ::core::option::Option <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::opt_string::deserialize
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct(
+                "UninterpretedOption",
+                &[
+                    "name",
+                    "identifierValue",
+                    "identifier_value",
+                    "positiveIntValue",
+                    "positive_int_value",
+                    "negativeIntValue",
+                    "negative_int_value",
+                    "doubleValue",
+                    "double_value",
+                    "stringValue",
+                    "string_value",
+                    "aggregateValue",
+                    "aggregate_value",
+                ],
+                __visitor,
+            )
+        }
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for UninterpretedOption {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -15165,7 +16536,7 @@ pub mod uninterpreted_option {
     /// E.g.,{ \["foo", false\], \["bar.baz", true\], \["moo", false\] } represents
     /// "foo.(bar.baz).moo".
     #[derive(Clone, PartialEq, Default)]
-    #[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+    #[cfg_attr(feature = "json", derive(::serde::Serialize))]
     #[cfg_attr(feature = "json", serde(default))]
     #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
     pub struct NamePart {
@@ -15319,6 +16690,101 @@ pub mod uninterpreted_option {
                 }
             }
             ::core::result::Result::Ok(())
+        }
+    }
+    #[cfg(feature = "json")]
+    impl<'de> ::serde::Deserialize<'de> for NamePart {
+        fn deserialize<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+        ) -> ::core::result::Result<Self, __D::Error> {
+            let mut __r = <Self as ::core::default::Default>::default();
+            <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+            Ok(__r)
+        }
+        fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+            place: &mut Self,
+        ) -> ::core::result::Result<(), __D::Error> {
+            struct __BuffaVisitor<'a>(&'a mut NamePart);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                type Value = ();
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str("struct NamePart")
+                }
+                ::buffa::json_helpers::reject_other_json_kinds!(
+                    bool, i64, u64, i128, u128, f64, str, bytes
+                );
+                fn visit_none<__E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<(), __E> {
+                    ::core::result::Result::Ok(())
+                }
+                fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                    self,
+                    tagged: __A,
+                ) -> ::core::result::Result<Self::Value, __A::Error> {
+                    ::buffa::json_helpers::deserialize_tagged(self, tagged)
+                }
+                fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    let __r = self.0;
+                    let mut __seen = [false; 2usize];
+                    while let Some(key) = map
+                        .next_key::<::buffa::json_helpers::FieldName>()?
+                    {
+                        match key.as_str() {
+                            ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                                return ::core::result::Result::Err(
+                                    <__A::Error as ::serde::de::Error>::invalid_type(
+                                        ::serde::de::Unexpected::Other("number"),
+                                        &"struct NamePart",
+                                    ),
+                                );
+                            }
+                            "namePart" | "name_part" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[0],
+                                    "namePart",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.name_part, ::buffa::alloc::string::String,
+                                    ::buffa::json_helpers::proto_string::deserialize
+                                );
+                            }
+                            "isExtension" | "is_extension" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[1],
+                                    "isExtension",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.is_extension, bool,
+                                    ::buffa::json_helpers::proto_bool::deserialize
+                                );
+                            }
+                            _ => {
+                                map.next_value::<::serde::de::IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            ::buffa::Message::clear(place);
+            let __visitor = __BuffaVisitor(place);
+            if d.is_human_readable() {
+                d.deserialize_any(__visitor)
+            } else {
+                d.deserialize_struct(
+                    "NamePart",
+                    &["namePart", "name_part", "isExtension", "is_extension"],
+                    __visitor,
+                )
+            }
         }
     }
     #[cfg(feature = "json")]
@@ -15939,13 +17405,22 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSet {
     fn deserialize<__D: ::serde::Deserializer<'de>>(
         d: __D,
     ) -> ::core::result::Result<Self, __D::Error> {
-        struct _V;
-        impl<'de> ::serde::de::Visitor<'de> for _V {
-            type Value = FeatureSet;
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut FeatureSet, &'a ::core::cell::Cell<bool>);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
             fn expecting(
                 &self,
                 f: &mut ::core::fmt::Formatter<'_>,
             ) -> ::core::fmt::Result {
+                self.1.set(true);
                 f.write_str("struct FeatureSet")
             }
             ::buffa::json_helpers::reject_other_json_kinds!(
@@ -15953,10 +17428,8 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSet {
             );
             fn visit_none<__E: ::serde::de::Error>(
                 self,
-            ) -> ::core::result::Result<FeatureSet, __E> {
-                ::core::result::Result::Ok(
-                    <FeatureSet as ::core::default::Default>::default(),
-                )
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
             }
             fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
                 self,
@@ -15964,209 +17437,110 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSet {
             ) -> ::core::result::Result<Self::Value, __A::Error> {
                 ::buffa::json_helpers::deserialize_tagged(self, tagged)
             }
-            #[allow(clippy::field_reassign_with_default)]
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
-            ) -> ::core::result::Result<FeatureSet, __A::Error> {
-                let mut __f_field_presence: ::core::option::Option<
-                    ::core::option::Option<feature_set::FieldPresence>,
-                > = None;
-                let mut __f_enum_type: ::core::option::Option<
-                    ::core::option::Option<feature_set::EnumType>,
-                > = None;
-                let mut __f_repeated_field_encoding: ::core::option::Option<
-                    ::core::option::Option<feature_set::RepeatedFieldEncoding>,
-                > = None;
-                let mut __f_utf8_validation: ::core::option::Option<
-                    ::core::option::Option<feature_set::Utf8Validation>,
-                > = None;
-                let mut __f_message_encoding: ::core::option::Option<
-                    ::core::option::Option<feature_set::MessageEncoding>,
-                > = None;
-                let mut __f_json_format: ::core::option::Option<
-                    ::core::option::Option<feature_set::JsonFormat>,
-                > = None;
-                let mut __f_enforce_naming_style: ::core::option::Option<
-                    ::core::option::Option<feature_set::EnforceNamingStyle>,
-                > = None;
-                let mut __f_default_symbol_visibility: ::core::option::Option<
-                    ::core::option::Option<
-                        feature_set::visibility_feature::DefaultSymbolVisibility,
-                    >,
-                > = None;
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
-                while let Some(key) = map
-                    .next_key_seed(::buffa::json_helpers::StringKeySeed)?
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 8usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
                         ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
                             return ::core::result::Result::Err(
                                 <__A::Error as ::serde::de::Error>::invalid_type(
                                     ::serde::de::Unexpected::Other("number"),
-                                    &self,
+                                    &"struct FeatureSet",
                                 ),
                             );
                         }
                         "fieldPresence" | "field_presence" => {
-                            __f_field_presence = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        feature_set::FieldPresence,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<feature_set::FieldPresence>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "fieldPresence",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.field_presence, ::core::option::Option <
+                                feature_set::FieldPresence >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
                         }
                         "enumType" | "enum_type" => {
-                            __f_enum_type = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<feature_set::EnumType>;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<feature_set::EnumType>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "enumType",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.enum_type, ::core::option::Option <
+                                feature_set::EnumType >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
                         }
                         "repeatedFieldEncoding" | "repeated_field_encoding" => {
-                            __f_repeated_field_encoding = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        feature_set::RepeatedFieldEncoding,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<feature_set::RepeatedFieldEncoding>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "repeatedFieldEncoding",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.repeated_field_encoding, ::core::option::Option <
+                                feature_set::RepeatedFieldEncoding >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
                         }
                         "utf8Validation" | "utf8_validation" => {
-                            __f_utf8_validation = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        feature_set::Utf8Validation,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<feature_set::Utf8Validation>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "utf8Validation",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.utf8_validation, ::core::option::Option <
+                                feature_set::Utf8Validation >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
                         }
                         "messageEncoding" | "message_encoding" => {
-                            __f_message_encoding = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        feature_set::MessageEncoding,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<feature_set::MessageEncoding>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "messageEncoding",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.message_encoding, ::core::option::Option <
+                                feature_set::MessageEncoding >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
                         }
                         "jsonFormat" | "json_format" => {
-                            __f_json_format = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        feature_set::JsonFormat,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<feature_set::JsonFormat>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[5],
+                                "jsonFormat",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.json_format, ::core::option::Option <
+                                feature_set::JsonFormat >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
                         }
                         "enforceNamingStyle" | "enforce_naming_style" => {
-                            __f_enforce_naming_style = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        feature_set::EnforceNamingStyle,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<feature_set::EnforceNamingStyle>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[6],
+                                "enforceNamingStyle",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.enforce_naming_style, ::core::option::Option <
+                                feature_set::EnforceNamingStyle >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
                         }
                         "defaultSymbolVisibility" | "default_symbol_visibility" => {
-                            __f_default_symbol_visibility = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::core::option::Option<
-                                        feature_set::visibility_feature::DefaultSymbolVisibility,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::core::option::Option<
-                                            feature_set::visibility_feature::DefaultSymbolVisibility,
-                                        >,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::opt_closed_enum::deserialize(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[7],
+                                "defaultSymbolVisibility",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.default_symbol_visibility, ::core::option::Option <
+                                feature_set::visibility_feature::DefaultSymbolVisibility >,
+                                ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
@@ -16180,7 +17554,7 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSet {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
-                                        __ext_records.push(__rec);
+                                        __r.__buffa_unknown_fields.push(__rec);
                                     }
                                 }
                                 ::core::option::Option::Some(
@@ -16198,38 +17572,24 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSet {
                         }
                     }
                 }
-                let mut __r = <FeatureSet as ::core::default::Default>::default();
-                if let ::core::option::Option::Some(v) = __f_field_presence {
-                    __r.field_presence = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_enum_type {
-                    __r.enum_type = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_repeated_field_encoding {
-                    __r.repeated_field_encoding = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_utf8_validation {
-                    __r.utf8_validation = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_message_encoding {
-                    __r.message_encoding = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_json_format {
-                    __r.json_format = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_enforce_naming_style {
-                    __r.enforce_naming_style = v;
-                }
-                if let ::core::option::Option::Some(v) = __f_default_symbol_visibility {
-                    __r.default_symbol_visibility = v;
-                }
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-                Ok(__r)
+                Ok(())
             }
         }
-        if d.is_human_readable() { d.deserialize_any(_V) } else { d.deserialize_map(_V) }
+        ::buffa::Message::clear(place);
+        let __expected = ::core::cell::Cell::new(false);
+        let __visitor = __BuffaVisitor(place, &__expected);
+        let __human = d.is_human_readable();
+        d.deserialize_map(__visitor)
+            .map_err(|error| {
+                if __human && __expected.get() {
+                    <__D::Error as ::serde::de::Error>::invalid_type(
+                        ::serde::de::Unexpected::Other("non-object"),
+                        &"struct FeatureSet",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 #[cfg(feature = "json")]
@@ -16953,7 +18313,7 @@ pub mod feature_set {
         }
     }
     #[derive(Clone, PartialEq, Default)]
-    #[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+    #[cfg_attr(feature = "json", derive(::serde::Serialize))]
     #[cfg_attr(feature = "json", serde(default))]
     #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
     pub struct VisibilityFeature {
@@ -17064,6 +18424,77 @@ pub mod feature_set {
                 return ::core::result::Result::Err(dec.unknown_field());
             }
             ::core::result::Result::Ok(())
+        }
+    }
+    #[cfg(feature = "json")]
+    impl<'de> ::serde::Deserialize<'de> for VisibilityFeature {
+        fn deserialize<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+        ) -> ::core::result::Result<Self, __D::Error> {
+            let mut __r = <Self as ::core::default::Default>::default();
+            <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+            Ok(__r)
+        }
+        fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+            place: &mut Self,
+        ) -> ::core::result::Result<(), __D::Error> {
+            struct __BuffaVisitor<'a>(&'a mut VisibilityFeature);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                type Value = ();
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str("struct VisibilityFeature")
+                }
+                ::buffa::json_helpers::reject_other_json_kinds!(
+                    bool, i64, u64, i128, u128, f64, str, bytes
+                );
+                fn visit_none<__E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<(), __E> {
+                    ::core::result::Result::Ok(())
+                }
+                fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                    self,
+                    tagged: __A,
+                ) -> ::core::result::Result<Self::Value, __A::Error> {
+                    ::buffa::json_helpers::deserialize_tagged(self, tagged)
+                }
+                fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    let __r = self.0;
+                    let mut __seen = [false; 0usize];
+                    while let Some(key) = map
+                        .next_key::<::buffa::json_helpers::FieldName>()?
+                    {
+                        match key.as_str() {
+                            ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                                return ::core::result::Result::Err(
+                                    <__A::Error as ::serde::de::Error>::invalid_type(
+                                        ::serde::de::Unexpected::Other("number"),
+                                        &"struct VisibilityFeature",
+                                    ),
+                                );
+                            }
+                            _ => {
+                                map.next_value::<::serde::de::IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            ::buffa::Message::clear(place);
+            let __visitor = __BuffaVisitor(place);
+            if d.is_human_readable() {
+                d.deserialize_any(__visitor)
+            } else {
+                d.deserialize_struct("VisibilityFeature", &[], __visitor)
+            }
         }
     }
     #[cfg(feature = "json")]
@@ -17236,7 +18667,7 @@ pub mod feature_set {
 /// feature resolution. The resolution with this object becomes a simple search
 /// for the closest matching edition, followed by proto merges.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct FeatureSetDefaults {
@@ -17519,6 +18950,117 @@ impl ::buffa::text::TextFormat for FeatureSetDefaults {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for FeatureSetDefaults {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut FeatureSetDefaults);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct FeatureSetDefaults")
+            }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 3usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct FeatureSetDefaults",
+                                ),
+                            );
+                        }
+                        "defaults" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "defaults",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.defaults, ::buffa::alloc::vec::Vec <
+                                feature_set_defaults::FeatureSetEditionDefault >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "minimumEdition" | "minimum_edition" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "minimumEdition",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.minimum_edition, ::core::option::Option < Edition
+                                >, ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
+                        }
+                        "maximumEdition" | "maximum_edition" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "maximumEdition",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.maximum_edition, ::core::option::Option < Edition
+                                >, ::buffa::json_helpers::opt_closed_enum::deserialize
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct(
+                "FeatureSetDefaults",
+                &[
+                    "defaults",
+                    "minimumEdition",
+                    "minimum_edition",
+                    "maximumEdition",
+                    "maximum_edition",
+                ],
+                __visitor,
+            )
+        }
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for FeatureSetDefaults {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -17556,7 +19098,7 @@ pub mod feature_set_defaults {
     /// the defaults at the closest matching edition ordered at or before it should
     /// be used.  This field must be in strict ascending order by edition.
     #[derive(Clone, PartialEq, Default)]
-    #[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+    #[cfg_attr(feature = "json", derive(::serde::Serialize))]
     #[cfg_attr(feature = "json", serde(default))]
     #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
     pub struct FeatureSetEditionDefault {
@@ -17833,6 +19375,117 @@ pub mod feature_set_defaults {
         }
     }
     #[cfg(feature = "json")]
+    impl<'de> ::serde::Deserialize<'de> for FeatureSetEditionDefault {
+        fn deserialize<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+        ) -> ::core::result::Result<Self, __D::Error> {
+            let mut __r = <Self as ::core::default::Default>::default();
+            <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+            Ok(__r)
+        }
+        fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+            place: &mut Self,
+        ) -> ::core::result::Result<(), __D::Error> {
+            struct __BuffaVisitor<'a>(&'a mut FeatureSetEditionDefault);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                type Value = ();
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str("struct FeatureSetEditionDefault")
+                }
+                ::buffa::json_helpers::reject_other_json_kinds!(
+                    bool, i64, u64, i128, u128, f64, str, bytes
+                );
+                fn visit_none<__E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<(), __E> {
+                    ::core::result::Result::Ok(())
+                }
+                fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                    self,
+                    tagged: __A,
+                ) -> ::core::result::Result<Self::Value, __A::Error> {
+                    ::buffa::json_helpers::deserialize_tagged(self, tagged)
+                }
+                fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    let __r = self.0;
+                    let mut __seen = [false; 3usize];
+                    while let Some(key) = map
+                        .next_key::<::buffa::json_helpers::FieldName>()?
+                    {
+                        match key.as_str() {
+                            ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                                return ::core::result::Result::Err(
+                                    <__A::Error as ::serde::de::Error>::invalid_type(
+                                        ::serde::de::Unexpected::Other("number"),
+                                        &"struct FeatureSetEditionDefault",
+                                    ),
+                                );
+                            }
+                            "edition" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[0],
+                                    "edition",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.edition, ::core::option::Option < super::Edition >,
+                                    ::buffa::json_helpers::opt_closed_enum::deserialize
+                                );
+                            }
+                            "overridableFeatures" | "overridable_features" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[1],
+                                    "overridableFeatures",
+                                )?;
+                                ::buffa::json_helpers::next_value_into(
+                                    &mut map,
+                                    &mut __r.overridable_features,
+                                )?;
+                            }
+                            "fixedFeatures" | "fixed_features" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[2],
+                                    "fixedFeatures",
+                                )?;
+                                ::buffa::json_helpers::next_value_into(
+                                    &mut map,
+                                    &mut __r.fixed_features,
+                                )?;
+                            }
+                            _ => {
+                                map.next_value::<::serde::de::IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            ::buffa::Message::clear(place);
+            let __visitor = __BuffaVisitor(place);
+            if d.is_human_readable() {
+                d.deserialize_any(__visitor)
+            } else {
+                d.deserialize_struct(
+                    "FeatureSetEditionDefault",
+                    &[
+                        "edition",
+                        "overridableFeatures",
+                        "overridable_features",
+                        "fixedFeatures",
+                        "fixed_features",
+                    ],
+                    __visitor,
+                )
+            }
+        }
+    }
+    #[cfg(feature = "json")]
     impl ::buffa::json_helpers::ProtoElemJson for FeatureSetEditionDefault {
         fn serialize_proto_json<__S: ::serde::Serializer>(
             v: &Self,
@@ -18100,13 +19753,22 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
     fn deserialize<__D: ::serde::Deserializer<'de>>(
         d: __D,
     ) -> ::core::result::Result<Self, __D::Error> {
-        struct _V;
-        impl<'de> ::serde::de::Visitor<'de> for _V {
-            type Value = SourceCodeInfo;
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut SourceCodeInfo, &'a ::core::cell::Cell<bool>);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
             fn expecting(
                 &self,
                 f: &mut ::core::fmt::Formatter<'_>,
             ) -> ::core::fmt::Result {
+                self.1.set(true);
                 f.write_str("struct SourceCodeInfo")
             }
             ::buffa::json_helpers::reject_other_json_kinds!(
@@ -18114,10 +19776,8 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
             );
             fn visit_none<__E: ::serde::de::Error>(
                 self,
-            ) -> ::core::result::Result<SourceCodeInfo, __E> {
-                ::core::result::Result::Ok(
-                    <SourceCodeInfo as ::core::default::Default>::default(),
-                )
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
             }
             fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
                 self,
@@ -18125,46 +19785,33 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
             ) -> ::core::result::Result<Self::Value, __A::Error> {
                 ::buffa::json_helpers::deserialize_tagged(self, tagged)
             }
-            #[allow(clippy::field_reassign_with_default)]
             fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                 self,
                 mut map: __A,
-            ) -> ::core::result::Result<SourceCodeInfo, __A::Error> {
-                let mut __f_location: ::core::option::Option<
-                    ::buffa::alloc::vec::Vec<source_code_info::Location>,
-                > = None;
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField> = ::buffa::alloc::vec::Vec::new();
-                while let Some(key) = map
-                    .next_key_seed(::buffa::json_helpers::StringKeySeed)?
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 1usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
                     match key.as_str() {
                         ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
                             return ::core::result::Result::Err(
                                 <__A::Error as ::serde::de::Error>::invalid_type(
                                     ::serde::de::Unexpected::Other("number"),
-                                    &self,
+                                    &"struct SourceCodeInfo",
                                 ),
                             );
                         }
                         "location" => {
-                            __f_location = Some({
-                                struct _S;
-                                impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
-                                    type Value = ::buffa::alloc::vec::Vec<
-                                        source_code_info::Location,
-                                    >;
-                                    fn deserialize<__D: ::serde::Deserializer<'de>>(
-                                        self,
-                                        d: __D,
-                                    ) -> ::core::result::Result<
-                                        ::buffa::alloc::vec::Vec<source_code_info::Location>,
-                                        __D::Error,
-                                    > {
-                                        ::buffa::json_helpers::null_as_default(d)
-                                    }
-                                }
-                                map.next_value_seed(_S)?
-                            });
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "location",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.location, ::buffa::alloc::vec::Vec <
+                                source_code_info::Location >,
+                                ::buffa::json_helpers::repeated_message
+                            );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
@@ -18178,7 +19825,7 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
                                     for __rec in __recs {
-                                        __ext_records.push(__rec);
+                                        __r.__buffa_unknown_fields.push(__rec);
                                     }
                                 }
                                 ::core::option::Option::Some(
@@ -18196,17 +19843,24 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
                         }
                     }
                 }
-                let mut __r = <SourceCodeInfo as ::core::default::Default>::default();
-                if let ::core::option::Option::Some(v) = __f_location {
-                    __r.location = v;
-                }
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-                Ok(__r)
+                Ok(())
             }
         }
-        if d.is_human_readable() { d.deserialize_any(_V) } else { d.deserialize_map(_V) }
+        ::buffa::Message::clear(place);
+        let __expected = ::core::cell::Cell::new(false);
+        let __visitor = __BuffaVisitor(place, &__expected);
+        let __human = d.is_human_readable();
+        d.deserialize_map(__visitor)
+            .map_err(|error| {
+                if __human && __expected.get() {
+                    <__D::Error as ::serde::de::Error>::invalid_type(
+                        ::serde::de::Unexpected::Other("non-object"),
+                        &"struct SourceCodeInfo",
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 #[cfg(feature = "json")]
@@ -18289,7 +19943,7 @@ pub mod source_code_info {
     #[allow(unused_imports)]
     use super::*;
     #[derive(Clone, PartialEq, Default)]
-    #[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+    #[cfg_attr(feature = "json", derive(::serde::Serialize))]
     #[cfg_attr(feature = "json", serde(default))]
     #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
     pub struct Location {
@@ -18770,6 +20424,143 @@ pub mod source_code_info {
         }
     }
     #[cfg(feature = "json")]
+    impl<'de> ::serde::Deserialize<'de> for Location {
+        fn deserialize<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+        ) -> ::core::result::Result<Self, __D::Error> {
+            let mut __r = <Self as ::core::default::Default>::default();
+            <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+            Ok(__r)
+        }
+        fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+            place: &mut Self,
+        ) -> ::core::result::Result<(), __D::Error> {
+            struct __BuffaVisitor<'a>(&'a mut Location);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                type Value = ();
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str("struct Location")
+                }
+                ::buffa::json_helpers::reject_other_json_kinds!(
+                    bool, i64, u64, i128, u128, f64, str, bytes
+                );
+                fn visit_none<__E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<(), __E> {
+                    ::core::result::Result::Ok(())
+                }
+                fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                    self,
+                    tagged: __A,
+                ) -> ::core::result::Result<Self::Value, __A::Error> {
+                    ::buffa::json_helpers::deserialize_tagged(self, tagged)
+                }
+                fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    let __r = self.0;
+                    let mut __seen = [false; 5usize];
+                    while let Some(key) = map
+                        .next_key::<::buffa::json_helpers::FieldName>()?
+                    {
+                        match key.as_str() {
+                            ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                                return ::core::result::Result::Err(
+                                    <__A::Error as ::serde::de::Error>::invalid_type(
+                                        ::serde::de::Unexpected::Other("number"),
+                                        &"struct Location",
+                                    ),
+                                );
+                            }
+                            "path" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[0],
+                                    "path",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.path, ::buffa::alloc::vec::Vec < i32 >,
+                                    ::buffa::json_helpers::proto_seq::deserialize
+                                );
+                            }
+                            "span" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[1],
+                                    "span",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.span, ::buffa::alloc::vec::Vec < i32 >,
+                                    ::buffa::json_helpers::proto_seq::deserialize
+                                );
+                            }
+                            "leadingComments" | "leading_comments" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[2],
+                                    "leadingComments",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.leading_comments, ::core::option::Option <
+                                    ::buffa::alloc::string::String >,
+                                    ::buffa::json_helpers::opt_string::deserialize
+                                );
+                            }
+                            "trailingComments" | "trailing_comments" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[3],
+                                    "trailingComments",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.trailing_comments, ::core::option::Option <
+                                    ::buffa::alloc::string::String >,
+                                    ::buffa::json_helpers::opt_string::deserialize
+                                );
+                            }
+                            "leadingDetachedComments" | "leading_detached_comments" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[4],
+                                    "leadingDetachedComments",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.leading_detached_comments, ::buffa::alloc::vec::Vec
+                                    < ::buffa::alloc::string::String >,
+                                    ::buffa::json_helpers::native_seq::deserialize
+                                );
+                            }
+                            _ => {
+                                map.next_value::<::serde::de::IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            ::buffa::Message::clear(place);
+            let __visitor = __BuffaVisitor(place);
+            if d.is_human_readable() {
+                d.deserialize_any(__visitor)
+            } else {
+                d.deserialize_struct(
+                    "Location",
+                    &[
+                        "path",
+                        "span",
+                        "leadingComments",
+                        "leading_comments",
+                        "trailingComments",
+                        "trailing_comments",
+                        "leadingDetachedComments",
+                        "leading_detached_comments",
+                    ],
+                    __visitor,
+                )
+            }
+        }
+    }
+    #[cfg(feature = "json")]
     impl ::buffa::json_helpers::ProtoElemJson for Location {
         fn serialize_proto_json<__S: ::serde::Serializer>(
             v: &Self,
@@ -18809,7 +20600,7 @@ pub mod source_code_info {
 /// file. A GeneratedCodeInfo message is associated with only one generated
 /// source file, but may contain references to different source .proto files.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct GeneratedCodeInfo {
@@ -18979,6 +20770,87 @@ impl ::buffa::text::TextFormat for GeneratedCodeInfo {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for GeneratedCodeInfo {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut GeneratedCodeInfo);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct GeneratedCodeInfo")
+            }
+            ::buffa::json_helpers::reject_other_json_kinds!(
+                bool, i64, u64, i128, u128, f64, str, bytes
+            );
+            fn visit_none<__E: ::serde::de::Error>(
+                self,
+            ) -> ::core::result::Result<(), __E> {
+                ::core::result::Result::Ok(())
+            }
+            fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                self,
+                tagged: __A,
+            ) -> ::core::result::Result<Self::Value, __A::Error> {
+                ::buffa::json_helpers::deserialize_tagged(self, tagged)
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 1usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::invalid_type(
+                                    ::serde::de::Unexpected::Other("number"),
+                                    &"struct GeneratedCodeInfo",
+                                ),
+                            );
+                        }
+                        "annotation" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "annotation",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.annotation, ::buffa::alloc::vec::Vec <
+                                generated_code_info::Annotation >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        if d.is_human_readable() {
+            d.deserialize_any(__visitor)
+        } else {
+            d.deserialize_struct("GeneratedCodeInfo", &["annotation"], __visitor)
+        }
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for GeneratedCodeInfo {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -19012,7 +20884,7 @@ pub mod generated_code_info {
     #[allow(unused_imports)]
     use super::*;
     #[derive(Clone, PartialEq, Default)]
-    #[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+    #[cfg_attr(feature = "json", derive(::serde::Serialize))]
     #[cfg_attr(feature = "json", serde(default))]
     #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
     pub struct Annotation {
@@ -19388,6 +21260,133 @@ pub mod generated_code_info {
                 }
             }
             ::core::result::Result::Ok(())
+        }
+    }
+    #[cfg(feature = "json")]
+    impl<'de> ::serde::Deserialize<'de> for Annotation {
+        fn deserialize<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+        ) -> ::core::result::Result<Self, __D::Error> {
+            let mut __r = <Self as ::core::default::Default>::default();
+            <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+            Ok(__r)
+        }
+        fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+            place: &mut Self,
+        ) -> ::core::result::Result<(), __D::Error> {
+            struct __BuffaVisitor<'a>(&'a mut Annotation);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                type Value = ();
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str("struct Annotation")
+                }
+                ::buffa::json_helpers::reject_other_json_kinds!(
+                    bool, i64, u64, i128, u128, f64, str, bytes
+                );
+                fn visit_none<__E: ::serde::de::Error>(
+                    self,
+                ) -> ::core::result::Result<(), __E> {
+                    ::core::result::Result::Ok(())
+                }
+                fn visit_enum<__A: ::serde::de::EnumAccess<'de>>(
+                    self,
+                    tagged: __A,
+                ) -> ::core::result::Result<Self::Value, __A::Error> {
+                    ::buffa::json_helpers::deserialize_tagged(self, tagged)
+                }
+                fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    let __r = self.0;
+                    let mut __seen = [false; 5usize];
+                    while let Some(key) = map
+                        .next_key::<::buffa::json_helpers::FieldName>()?
+                    {
+                        match key.as_str() {
+                            ::buffa::json_helpers::SERDE_JSON_NUMBER_KEY => {
+                                return ::core::result::Result::Err(
+                                    <__A::Error as ::serde::de::Error>::invalid_type(
+                                        ::serde::de::Unexpected::Other("number"),
+                                        &"struct Annotation",
+                                    ),
+                                );
+                            }
+                            "path" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[0],
+                                    "path",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.path, ::buffa::alloc::vec::Vec < i32 >,
+                                    ::buffa::json_helpers::proto_seq::deserialize
+                                );
+                            }
+                            "sourceFile" | "source_file" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[1],
+                                    "sourceFile",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.source_file, ::core::option::Option <
+                                    ::buffa::alloc::string::String >,
+                                    ::buffa::json_helpers::opt_string::deserialize
+                                );
+                            }
+                            "begin" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[2],
+                                    "begin",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.begin, ::core::option::Option < i32 >,
+                                    ::buffa::json_helpers::opt_int32::deserialize
+                                );
+                            }
+                            "end" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[3],
+                                    "end",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.end, ::core::option::Option < i32 >,
+                                    ::buffa::json_helpers::opt_int32::deserialize
+                                );
+                            }
+                            "semantic" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[4],
+                                    "semantic",
+                                )?;
+                                ::buffa::__next_value_into!(
+                                    map, __r.semantic, ::core::option::Option <
+                                    super::generated_code_info::annotation::Semantic >,
+                                    ::buffa::json_helpers::opt_closed_enum::deserialize
+                                );
+                            }
+                            _ => {
+                                map.next_value::<::serde::de::IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            ::buffa::Message::clear(place);
+            let __visitor = __BuffaVisitor(place);
+            if d.is_human_readable() {
+                d.deserialize_any(__visitor)
+            } else {
+                d.deserialize_struct(
+                    "Annotation",
+                    &["path", "sourceFile", "source_file", "begin", "end", "semantic"],
+                    __visitor,
+                )
+            }
         }
     }
     #[cfg(feature = "json")]

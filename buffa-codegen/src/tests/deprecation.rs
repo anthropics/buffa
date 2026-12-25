@@ -1,7 +1,8 @@
 //! `[deprecated = true]`: generated declarations carry `#[deprecated]` the way
-//! prost-build emits it (fields and enum values), and the generated items that
-//! must visit every field carry `#[allow(deprecated)]` so a deprecated member
-//! does not flood the build with warnings from the generated code itself.
+//! prost-build emits it (fields, oneof variants and enum values), and the
+//! generated items that must visit every field carry `#[allow(deprecated)]` so
+//! a deprecated member does not flood the build with warnings from the
+//! generated code itself.
 
 use super::*;
 use crate::generated::descriptor::{EnumValueOptions, FieldOptions, MessageOptions};
@@ -93,14 +94,19 @@ fn deprecated_file_with_redacted_label() -> FileDescriptorProto {
     file
 }
 
-/// `Widget` whose only deprecated field is a member of the oneof `choice`.
-fn oneof_only_file() -> FileDescriptorProto {
-    let mut member = make_field("legacy_choice", 3, Label::LABEL_OPTIONAL, Type::TYPE_STRING);
+/// The member that [`oneof_file`] takes, live.
+fn choice_member() -> FieldDescriptorProto {
+    make_field("legacy_choice", 3, Label::LABEL_OPTIONAL, Type::TYPE_STRING)
+}
+
+/// `Widget` with the live field `label` and the oneof `choice`, which holds
+/// `member`.
+fn oneof_file(mut member: FieldDescriptorProto) -> FileDescriptorProto {
     member.oneof_index = Some(0);
     let mut msg = DescriptorProto {
         name: Some("Widget".to_string()),
         field: vec![
-            deprecated(member),
+            member,
             make_field("label", 2, Label::LABEL_OPTIONAL, Type::TYPE_STRING),
         ],
         ..Default::default()
@@ -593,31 +599,407 @@ fn table_static_allows_deprecated() {
     );
 }
 
+// ── oneof variants ──────────────────────────────────────────────────
+
+/// Every surface that names a oneof variant.
+fn all_surfaces() -> CodeGenConfig {
+    CodeGenConfig {
+        lazy_views: true,
+        generate_json: true,
+        generate_text: true,
+        generate_reflection: true,
+        generate_reflection_vtable: true,
+        generate_arbitrary: true,
+        ..Default::default()
+    }
+}
+
+/// The impls of `Widget` and its views that match on the variants of `choice`.
+const IMPLS_THAT_MATCH_ON_VARIANTS: [&str; 10] = [
+    "impl::buffa::MessageforWidget",
+    "impl::buffa::text::TextFormatforWidget",
+    "impl<'de>::serde::Deserialize<'de>forWidget",
+    "impl::buffa_descriptor::reflect::ReflectMessageforWidget",
+    "impl<'a>::buffa::MessageView<'a>forWidgetView<'a>",
+    "impl<'a>::buffa::ViewEncode<'a>forWidgetView<'a>",
+    "impl<'__a>::serde::SerializeforWidgetView<'__a>",
+    "impl<'a>::buffa_descriptor::reflect::ReflectMessageforWidgetView<'a>",
+    "impl<'a>WidgetLazyView<'a>{",
+    "impl<'__a>::serde::SerializeforWidgetLazyView<'__a>",
+];
+
+/// The modules of the owned and of the view oneof enum, which also hold the
+/// impls and the derives on the enums themselves. The module of a lazy view's
+/// own oneof enum looks the same.
+const GUARDED_ONEOF_MODULE: &str = "#[allow(deprecated)]pubmodwidget{#[allow(unused_imports)]";
+
 #[test]
-fn oneof_only_deprecation_is_unmarked_and_unguarded() {
-    // A oneof member lives in the oneof enum (owned and view), which is not
-    // marked, so the message's impls name no deprecated field.
-    let content = generate_squashed(oneof_only_file(), &CodeGenConfig::default());
-    assert!(
-        !content.contains("#[deprecated]"),
-        "a deprecated oneof member is not marked: {content}"
-    );
-    for impl_head in [
-        "impl::buffa::MessageforWidget",
-        "impl<'a>::buffa::MessageView<'a>forWidgetView<'a>",
+fn deprecated_oneof_member_marks_its_variants_and_guards_what_names_them() {
+    let mut file = oneof_file(deprecated(choice_member()));
+    let mut live = make_field("live_choice", 4, Label::LABEL_OPTIONAL, Type::TYPE_STRING);
+    live.oneof_index = Some(0);
+    file.message_type[0].field.push(live);
+    let content = generate_squashed(file, &all_surfaces());
+
+    for variant in [
+        "#[deprecated]LegacyChoice(::buffa::alloc::string::String)",
+        "#[deprecated]LegacyChoice(&'astr)",
     ] {
+        assert!(content.contains(variant), "no `{variant}`: {content}");
+    }
+    assert_eq!(
+        content.matches("#[deprecated").count(),
+        2,
+        "the live variant and the struct field holding the oneof stay unmarked: {content}"
+    );
+    for impl_head in IMPLS_THAT_MATCH_ON_VARIANTS {
         assert!(
-            !content.contains(&format!("#[allow(deprecated)]{impl_head}")),
-            "a oneof-only deprecation must not guard `{impl_head}`: {content}"
+            content.contains(&format!("#[allow(deprecated)]{impl_head}")),
+            "`{impl_head}` names the deprecated variant, so it must be guarded: {content}"
+        );
+    }
+    assert_eq!(
+        content.matches(GUARDED_ONEOF_MODULE).count(),
+        2,
+        "the owned and the view oneof module are guarded: {content}"
+    );
+    assert_eq!(
+        content
+            .matches("#[allow(deprecated)]impl<'a>WidgetLazyView<'a>{")
+            .count(),
+        2,
+        "the lazy view's decode and encode impls are both guarded: {content}"
+    );
+    let lazy = &content[content
+        .find("impl<'a>::buffa::LazyMessageView<'a>forWidgetLazyView<'a>")
+        .expect("the `LazyMessageView` impl")..];
+    assert!(
+        lazy.contains("#[allow(deprecated)]fnto_owned_message"),
+        "the lazy view's conversion names both enums' variants: {content}"
+    );
+}
+
+/// A live message-typed member for [`oneof_file`], which adds the message. The
+/// lazy view defers it, so `choice` gets an enum of its own there.
+fn part_member() -> FieldDescriptorProto {
+    let mut member = make_field("part", 3, Label::LABEL_OPTIONAL, Type::TYPE_MESSAGE);
+    member.type_name = Some(".deprecate.test.Part".to_string());
+    member
+}
+
+/// [`oneof_file`] with the message that [`part_member`] refers to and a second
+/// member `other`.
+fn part_oneof_file(
+    part: FieldDescriptorProto,
+    mut other: FieldDescriptorProto,
+) -> FileDescriptorProto {
+    let mut file = oneof_file(part);
+    other.number = Some(4);
+    other.oneof_index = Some(0);
+    file.message_type[0].field.push(other);
+    file.message_type.push(DescriptorProto {
+        name: Some("Part".to_string()),
+        ..Default::default()
+    });
+    file
+}
+
+#[test]
+fn deprecated_members_are_marked_and_guarded_on_the_lazy_views_own_enum() {
+    let config = CodeGenConfig {
+        field_attributes: vec![(
+            ".deprecate.test.Widget.choice.hand_marked".to_string(),
+            "#[deprecated(note = \"hand\")]".to_string(),
+        )],
+        ..all_surfaces()
+    };
+    let hand_marked = make_field("hand_marked", 4, Label::LABEL_OPTIONAL, Type::TYPE_STRING);
+    let content = generate_squashed(
+        part_oneof_file(deprecated(part_member()), hand_marked),
+        &config,
+    );
+    assert!(
+        content.contains("#[deprecated]Part(::buffa::LazyMessageFieldView<'a,"),
+        "the deferred variant takes the bare marker: {content}"
+    );
+    assert_eq!(
+        content.matches("#[deprecated]HandMarked(&'astr)").count(),
+        2,
+        "the view enum and the lazy view's: {content}"
+    );
+    assert_eq!(
+        content.matches("#[deprecated").count(),
+        6,
+        "two variants on each of the three enums: {content}"
+    );
+    assert_eq!(
+        content.matches(GUARDED_ONEOF_MODULE).count(),
+        3,
+        "the modules of the owned, the view and the lazy oneof enum: {content}"
+    );
+}
+
+#[test]
+fn live_lazy_oneof_enum_emits_no_deprecation_attributes() {
+    let content = generate_squashed(
+        part_oneof_file(part_member(), choice_member()),
+        &all_surfaces(),
+    );
+    assert!(
+        content.contains("Part(::buffa::LazyMessageFieldView<"),
+        "fixture sanity: the lazy view has its own enum: {content}"
+    );
+    assert!(!content.contains("deprecated)]"), "{content}");
+    assert!(!content.contains("#[deprecated"), "{content}");
+}
+
+#[test]
+fn lazy_module_without_a_oneof_enum_is_unguarded() {
+    // `choice` has no message variant, so the lazy view uses the eager view's
+    // enum, and the lazy module of `Widget` holds only the view of `Inner`.
+    let mut file = oneof_file(deprecated(choice_member()));
+    file.message_type[0].nested_type.push(DescriptorProto {
+        name: Some("Inner".to_string()),
+        ..Default::default()
+    });
+    let content = generate_squashed(file, &all_surfaces());
+    assert!(content.contains("pubstructInnerLazyView<"), "{content}");
+    assert_eq!(
+        content.matches(GUARDED_ONEOF_MODULE).count(),
+        2,
+        "{content}"
+    );
+}
+
+#[test]
+fn oneof_markers_can_be_turned_off() {
+    let file = part_oneof_file(deprecated(part_member()), deprecated(choice_member()));
+    for (codec_strategy, table) in [
+        (crate::CodecStrategy::Unrolled, false),
+        (crate::CodecStrategy::Table, true),
+    ] {
+        let config = CodeGenConfig {
+            deprecated_markers: false,
+            codec_strategy,
+            ..all_surfaces()
+        };
+        let content = generate_squashed(file.clone(), &config);
+        assert!(!content.contains("#[deprecated"), "{content}");
+        assert!(!content.contains("#[allow(deprecated)]"), "{content}");
+
+        // The caller's own attribute still marks and guards its variant.
+        let config = CodeGenConfig {
+            field_attributes: vec![(
+                ".deprecate.test.Widget.choice.legacy_choice".to_string(),
+                "#[deprecated(note = \"hand\")]".to_string(),
+            )],
+            ..config
+        };
+        let content = generate_squashed(file.clone(), &config);
+        assert!(
+            content.contains(r#"#[deprecated(note="hand")]LegacyChoice(::buffa"#),
+            "{content}"
+        );
+        assert_eq!(
+            content.matches("#[deprecated]LegacyChoice(&'astr)").count(),
+            2,
+            "{content}"
+        );
+        assert_eq!(
+            content.matches("#[deprecated").count(),
+            3,
+            "`part` has only the option, so it stays unmarked: {content}"
+        );
+        for impl_head in IMPLS_THAT_MATCH_ON_VARIANTS {
+            // The table codec's `Message` impl names no variant; its
+            // `OneofEnum` impl does.
+            if table && impl_head == "impl::buffa::MessageforWidget" {
+                continue;
+            }
+            assert!(
+                content.contains(&format!("#[allow(deprecated)]{impl_head}")),
+                "`{impl_head}` names the deprecated variant, so it must be guarded: {content}"
+            );
+        }
+        assert_eq!(
+            content.contains("#[allow(deprecated)]impl::buffa::table::OneofEnumfor"),
+            table,
+            "{content}"
+        );
+        assert_eq!(
+            content.matches(GUARDED_ONEOF_MODULE).count(),
+            3,
+            "{content}"
         );
     }
 }
 
 #[test]
+fn live_oneof_emits_no_deprecation_attributes() {
+    let content = generate_squashed(oneof_file(choice_member()), &all_surfaces());
+    assert!(!content.contains("deprecated)]"), "{content}");
+    assert!(!content.contains("#[deprecated"), "{content}");
+}
+
+#[test]
+fn deprecated_optional_field_leaves_the_modules_of_a_live_oneof_unguarded() {
+    // An `optional` field is the member of a synthetic oneof, which has no
+    // enum: the field sits on the message struct.
+    let mut note = make_field("note", 5, Label::LABEL_OPTIONAL, Type::TYPE_STRING);
+    note.oneof_index = Some(1);
+    note.proto3_optional = Some(true);
+    let mut file = oneof_file(choice_member());
+    file.message_type[0].field.push(deprecated(note));
+    file.message_type[0].oneof_decl.push(OneofDescriptorProto {
+        name: Some("_note".to_string()),
+        ..Default::default()
+    });
+    let content = generate_squashed(file, &all_surfaces());
+    assert!(content.contains("#[deprecated]pubnote:"), "{content}");
+    assert_eq!(
+        content.matches(GUARDED_ONEOF_MODULE).count(),
+        0,
+        "{content}"
+    );
+}
+
+#[test]
+fn caller_deprecated_oneof_variant_keeps_its_note_and_marks_the_view_variant() {
+    let rule = |path: &str| CodeGenConfig {
+        field_attributes: vec![(
+            path.to_string(),
+            "#[deprecated(note = \"hand\")]".to_string(),
+        )],
+        ..all_surfaces()
+    };
+    // With and without the option: the caller's attribute replaces the marker
+    // on the owned variant, since rustc takes one per item.
+    for member in [choice_member(), deprecated(choice_member())] {
+        let content = generate_squashed(
+            oneof_file(member),
+            &rule(".deprecate.test.Widget.choice.legacy_choice"),
+        );
+        assert!(
+            content.contains(
+                r#"#[deprecated(note="hand")]LegacyChoice(::buffa::alloc::string::String)"#
+            ),
+            "the owned variant keeps the caller's note: {content}"
+        );
+        assert!(
+            content.contains("#[deprecated]LegacyChoice(&'astr)"),
+            "the view variant takes the bare marker: {content}"
+        );
+        assert_eq!(content.matches("#[deprecated").count(), 2, "{content}");
+        for impl_head in IMPLS_THAT_MATCH_ON_VARIANTS {
+            assert!(
+                content.contains(&format!("#[allow(deprecated)]{impl_head}")),
+                "`{impl_head}` names the deprecated variant, so it must be guarded: {content}"
+            );
+        }
+        assert_eq!(content.matches(GUARDED_ONEOF_MODULE).count(), 2);
+    }
+
+    // A rule on the oneof's path, or on any prefix of it, reaches the variant.
+    for path in [".deprecate.test.Widget.choice", ".deprecate", "."] {
+        let content = generate_squashed(oneof_file(choice_member()), &rule(path));
+        assert!(
+            content.contains(r#"#[deprecated(note="hand")]LegacyChoice("#),
+            "{path}: {content}"
+        );
+        assert!(
+            content.contains("#[deprecated]LegacyChoice(&'astr)"),
+            "{path}: {content}"
+        );
+        assert_eq!(
+            content.matches(GUARDED_ONEOF_MODULE).count(),
+            2,
+            "{path}: {content}"
+        );
+    }
+
+    // A variant's path goes through its oneof. The path that a plain field
+    // would have reaches nothing, so it marks and guards nothing.
+    let content = generate_squashed(
+        oneof_file(choice_member()),
+        &rule(".deprecate.test.Widget.legacy_choice"),
+    );
+    assert!(!content.contains("#[deprecated"), "{content}");
+    assert!(!content.contains("#[allow(deprecated)]"), "{content}");
+}
+
+#[test]
+fn caller_cfg_attr_deprecated_on_a_oneof_variant_replaces_the_marker() {
+    let config = CodeGenConfig {
+        field_attributes: vec![(
+            ".deprecate.test.Widget.choice.legacy_choice".to_string(),
+            "#[cfg_attr(feature = \"x\", deprecated)]".to_string(),
+        )],
+        ..all_surfaces()
+    };
+    let content = generate_squashed(oneof_file(deprecated(choice_member())), &config);
+    assert!(
+        content.contains(
+            r#"#[cfg_attr(feature="x",deprecated)]LegacyChoice(::buffa::alloc::string::String)"#
+        ),
+        "{content}"
+    );
+    assert_eq!(
+        content.matches("#[deprecated]").count(),
+        1,
+        "only the view variant takes the bare marker: {content}"
+    );
+    assert!(content.contains("#[deprecated]LegacyChoice(&'astr)"));
+    assert_eq!(content.matches(GUARDED_ONEOF_MODULE).count(), 2);
+}
+
+#[test]
+fn oneof_deprecation_in_a_nested_message_guards_only_that_message() {
+    let mut file = oneof_file(deprecated(choice_member()));
+    let nested = file.message_type.remove(0);
+    file.message_type.push(DescriptorProto {
+        name: Some("Outer".to_string()),
+        nested_type: vec![nested],
+        ..Default::default()
+    });
+    let content = generate_squashed(file, &all_surfaces());
+    assert!(content.contains("#[allow(deprecated)]impl::buffa::MessageforWidget"));
+    assert!(!content.contains("#[allow(deprecated)]impl::buffa::MessageforOuter"));
+    assert_eq!(content.matches(GUARDED_ONEOF_MODULE).count(), 2);
+    assert!(!content.contains("#[allow(deprecated)]pubmodouter{"));
+}
+
+#[test]
+fn table_oneof_enum_impl_allows_deprecated_only_for_a_marked_enum() {
+    let mut file = oneof_file(deprecated(choice_member()));
+    let msg = &mut file.message_type[0];
+    let mut other = make_field("live_other", 5, Label::LABEL_OPTIONAL, Type::TYPE_STRING);
+    other.oneof_index = Some(1);
+    msg.field.push(other);
+    msg.oneof_decl.push(OneofDescriptorProto {
+        name: Some("other".to_string()),
+        ..Default::default()
+    });
+    let config = CodeGenConfig {
+        codec_strategy: crate::CodecStrategy::Table,
+        ..Default::default()
+    };
+    let content = generate_squashed(file, &config);
+    let head = "impl::buffa::table::OneofEnumfor__buffa::oneof::widget::";
+    assert!(
+        content.contains(&format!("#[allow(deprecated)]{head}Choice")),
+        "the impl names the deprecated variant: {content}"
+    );
+    assert!(content.contains(&format!("{head}Other")), "{content}");
+    assert!(
+        !content.contains(&format!("#[allow(deprecated)]{head}Other")),
+        "every variant of `other` is live: {content}"
+    );
+}
+
+#[test]
 fn caller_deprecated_oneof_struct_field_guards_the_impls_that_visit_it() {
     // `Widget.choice` is the only deprecated member, and only through the
-    // caller's `oneof_struct_field_attribute`. The `[deprecated = true]` on
-    // the oneof's member plays no part.
+    // caller's `oneof_struct_field_attribute`. The oneof's member is live.
     let rule = |path: &str| CodeGenConfig {
         oneof_struct_field_attributes: vec![(
             path.to_string(),
@@ -631,7 +1013,10 @@ fn caller_deprecated_oneof_struct_field_guards_the_impls_that_visit_it() {
         "impl<'a>::buffa::MessageView<'a>forWidgetView<'a>",
     ];
 
-    let content = generate_squashed(oneof_only_file(), &rule(".deprecate.test.Widget.choice"));
+    let content = generate_squashed(
+        oneof_file(choice_member()),
+        &rule(".deprecate.test.Widget.choice"),
+    );
     assert!(
         content.contains(r#"#[deprecated(note="hand")]pubchoice:"#),
         "the owned struct's oneof field takes the attribute: {content}"
@@ -646,7 +1031,10 @@ fn caller_deprecated_oneof_struct_field_guards_the_impls_that_visit_it() {
 
     // The rule is matched against oneof paths, so one that names the plain
     // field `label` deprecates nothing and guards nothing.
-    let content = generate_squashed(oneof_only_file(), &rule(".deprecate.test.Widget.label"));
+    let content = generate_squashed(
+        oneof_file(choice_member()),
+        &rule(".deprecate.test.Widget.label"),
+    );
     assert!(!content.contains("#[deprecated"), "{content}");
     assert!(!content.contains("#[allow(deprecated)]"), "{content}");
 

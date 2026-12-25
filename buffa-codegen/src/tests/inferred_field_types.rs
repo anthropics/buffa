@@ -148,7 +148,9 @@ fn an_untyped_field_generates_what_its_typed_form_does() {
         let untyped = generate_one(untyped_file(), &config).expect("untyped set generates");
         assert_eq!(untyped, typed);
         assert!(
-            !untyped.contains("f64"),
+            // The JSON kind-rejection macro mentions f64 as a visitor
+            // callback even when the schema contains no floating fields.
+            !untyped.replace("u128, f64, str, bytes", "").contains("f64"),
             "no field became a double:\n{untyped}"
         );
     }
@@ -277,6 +279,17 @@ fn an_untyped_field_with_a_relative_type_name_is_an_error() {
         message.contains("demo.Outer.relative") && message.contains("does not start with '.'"),
         "the error must say the name lacks the leading dot: {message}"
     );
+}
+
+/// The check of default values sees the inferred type.
+#[test]
+fn an_untyped_enum_field_with_a_malformed_default_is_an_error() {
+    let mut file = untyped_file();
+    let color = &mut file.message_type[2].field[1];
+    color.label = Some(Label::LABEL_REQUIRED);
+    color.default_value = Some("RED GREEN".to_string());
+    let err = generate_one(file, &CodeGenConfig::default()).expect_err("no enum value");
+    assert!(matches!(err, CodeGenError::InvalidName { .. }), "{err}");
 }
 
 /// `DescriptorPool` treats an empty `type_name` as unset, so codegen does

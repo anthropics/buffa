@@ -21,3 +21,9 @@ message CustomCollectionsWithOneof {
   map<string, string> string_map = 2;
   oneof choice { int32 marker = 3; }
 }
+
+message PostcardOptional { optional bool flag = 1; optional string text = 2; }
+message PostcardRepeatedBool { repeated bool values = 1; }
+message PostcardRepeatedString { repeated string values = 1; }
+message PostcardBoolMap { map<string, bool> values = 1; }
+message PostcardStringMap { map<string, string> values = 1; }

@@ -674,16 +674,49 @@ impl<'de, T: Default + serde::Deserialize<'de>, P: ProtoBox<T>> serde::Deseriali
     for MessageField<T, P>
 {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        serde::de::DeserializeSeed::deserialize(
-            crate::json_helpers::NullableDeserializeSeed(
-                crate::json_helpers::DefaultDeserializeSeed::<T>::new(),
-            ),
-            d,
-        )
-        .map(|opt| match opt {
-            Some(v) => Self::some(v),
-            None => Self::none(),
-        })
+        // serde's `flatten` calls this method, and accepts an optional value only
+        // through `Option`. Generated impls read the field in place instead.
+        use crate::json_helpers::BoxedMessage;
+
+        // Not inlined, so that the message is not on the stack while it is read.
+        #[inline(never)]
+        fn unbox<T: Default, P: ProtoBox<T>>(
+            message: Option<BoxedMessage<T>>,
+        ) -> MessageField<T, P> {
+            message.map(|message| *message.0).into()
+        }
+        Option::<BoxedMessage<T>>::deserialize(d).map(unbox)
+    }
+
+    fn deserialize_in_place<D: serde::Deserializer<'de>>(
+        d: D,
+        place: &mut Self,
+    ) -> Result<(), D::Error> {
+        use serde::de::DeserializeSeed;
+
+        struct Set<'a, T: Default, P>(&'a mut MessageField<T, P>);
+        impl<'de, T, P> DeserializeSeed<'de> for Set<'_, T, P>
+        where
+            T: Default + serde::Deserialize<'de>,
+            P: ProtoBox<T>,
+        {
+            type Value = ();
+            fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+                // Not inlined, so that the message is not on the stack while
+                // it is read.
+                #[inline(never)]
+                fn set_default<T: Default, P: ProtoBox<T>>(
+                    field: &mut MessageField<T, P>,
+                ) -> &mut T {
+                    field.get_or_insert_default()
+                }
+                T::deserialize_in_place(d, set_default(self.0))
+            }
+        }
+
+        *place = Self::none();
+        crate::json_helpers::NullableDeserializeSeed(Set(place)).deserialize(d)?;
+        Ok(())
     }
 }
 

@@ -37,7 +37,7 @@ use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserializer, Serialize, Serializer};
 
 use super::dynamic::default_scalar_value;
-use super::{DynamicMessage, MapKey, MapValue, ReflectMessage, ReflectMessageMut, Value};
+use super::{DynamicMessage, MapKey, MapValue, ReflectMessage, Value};
 use crate::{
     DescriptorPool, EnumIndex, FieldDescriptor, FieldKind, MessageDescriptor, MessageIndex,
     ScalarType, SingularKind,
@@ -87,7 +87,7 @@ fn descend<E: serde::ser::Error>(depth: u32) -> Result<u32, E> {
 /// *counted through* `Any` payloads stays within the limit and each `Any`
 /// names a type in the pool that its bytes decode as; decode success alone
 /// does not establish that. A message assembled deeper by other means (via
-/// [`ReflectMessageMut`], a raised [`buffa::DecodeOptions`] recursion limit,
+/// [`ReflectMessageMut`](super::ReflectMessageMut), a raised [`buffa::DecodeOptions`] recursion limit,
 /// or `from_json`, whose only bound is the JSON parser's own) does not
 /// serialize. The cap is not configurable in this release.
 impl Serialize for DynamicMessage {
@@ -950,27 +950,7 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
                     }
                     // Clear sibling oneof members so a stale member doesn't
                     // survive in the field map.
-                    let to_clear: Vec<u32> = self
-                        .pool
-                        .message(self.msg_idx)
-                        .oneofs
-                        .get(oi as usize)
-                        .map(|o| {
-                            o.field_indices
-                                .iter()
-                                .filter_map(|&fi| {
-                                    self.pool.message(self.msg_idx).fields.get(fi as usize)
-                                })
-                                .map(|f| f.number)
-                                .filter(|&n| n != number)
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    for n in to_clear {
-                        if let Some(fd) = self.pool.message(self.msg_idx).field(n) {
-                            msg.clear(fd);
-                        }
-                    }
+                    msg.clear_other_oneof_members(oi, number);
                 }
                 // Re-resolve the field by number (the `fd` borrow was
                 // released before `next_value_seed` mutated `msg`). The
