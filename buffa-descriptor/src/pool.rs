@@ -28,6 +28,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::cell::OnceCell;
 
 use crate::desc::{
     EnumDescriptor, EnumIndex, EnumValueDescriptor, ExtensionDescriptor, ExtensionIndex,
@@ -44,6 +45,12 @@ use buffa::editions::{
     EnumType, FieldPresence, JsonFormat, MessageEncoding, RepeatedFieldEncoding,
 };
 use buffa::MessageField;
+
+/// Name-keyed lookup table of the pool. Lookups by full name are the hot
+/// path of reflection and JSON/text decoding, and nothing iterates these
+/// tables in key order, so a hash table serves them better than a
+/// `BTreeMap`'s string comparisons down the tree.
+type NameMap<V> = hashbrown::HashMap<String, V>;
 
 /// Clone a descriptor's raw `*Options` into a boxed `Option`, the form the
 /// linked descriptors store. `None` for the common no-options case; one
@@ -256,6 +263,15 @@ impl ReservedRanges {
     }
 }
 
+/// Why a field's JSON name is invalid.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InvalidJsonNameReason {
+    /// The JSON name contains a NUL character.
+    ContainsNul,
+    /// A non-extension field's JSON name looks like an extension key (`[name]`).
+    ExtensionKey,
+}
+
 /// Errors that can occur while building a [`DescriptorPool`].
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -266,12 +282,7 @@ pub enum PoolError {
     /// A file declares a syntax other than `proto2`, `proto3`, or `editions`.
     /// An absent or empty syntax defaults to proto2.
     UnrecognizedSyntax { file: String, syntax: String },
-    /// A file declares syntax `editions` and its `edition` is unset or
-    /// `EDITION_UNKNOWN`, so its feature defaults are undefined.
-    ///
-    /// An edition number that this version of buffa does not define is a
-    /// different case: decoding keeps it as an unknown field, and the file
-    /// links with the edition 2023 defaults.
+    /// A file declares editions syntax without a defined edition.
     MissingEdition { file: String },
     /// An editions file (edition 2023 or later) sets
     /// `features.field_presence = LEGACY_REQUIRED` in its own options.
@@ -281,6 +292,9 @@ pub enum PoolError {
     /// As in protoc, this rule and the other rules that say "edition 2023 or
     /// later" skip a file with syntax `editions` and an earlier edition.
     LegacyRequiredFileDefault { file: String },
+    /// An editions file declares an edition outside the supported 998..=1001 range.
+    /// Includes future edition numbers stored as unknown enum values.
+    UnsupportedEdition { file: String, edition: i32 },
     /// A file's `public_dependency` names an index outside its `dependency`
     /// list. The indices are positions in that list, so an out-of-range one
     /// names no import at all.
@@ -320,7 +334,19 @@ pub enum PoolError {
         defined_in: String,
     },
     /// A field had no `type_name` for a `TYPE_MESSAGE`/`TYPE_GROUP`/`TYPE_ENUM`.
+    ///
+    /// An extension with no `extendee` reports
+    /// [`MissingExtendee`](Self::MissingExtendee), and a method with no
+    /// `input_type` or `output_type` reports
+    /// [`MissingMethodInputType`](Self::MissingMethodInputType) or
+    /// [`MissingMethodOutputType`](Self::MissingMethodOutputType).
     MissingTypeName { field: String },
+    /// An extension had no `extendee`.
+    MissingExtendee { extension: String },
+    /// An RPC method had no `input_type`.
+    MissingMethodInputType { method: String },
+    /// An RPC method had no `output_type`.
+    MissingMethodOutputType { method: String },
     /// A field whose `type` is set to a scalar type also has a non-empty
     /// `type_name`. Only a message, group or enum field, or a field with
     /// `type` unset, may have one.
@@ -351,13 +377,16 @@ pub enum PoolError {
     DuplicateFieldNumber { message: String, number: u32 },
     /// Two fields in one message claim the same proto or JSON name.
     DuplicateFieldName { message: String, name: String },
-    /// A field's JSON name contains NUL, or the JSON name of a field that is
-    /// not an extension starts with `[` and ends with `]`. A JSON parser reads
-    /// such a key as the name of an extension.
+    /// A field's JSON name is invalid. `reason` distinguishes NUL characters
+    /// from non-extension names shaped like extension keys.
     ///
     /// The bracket rule is off for a message that sets the
     /// `deprecated_legacy_json_field_conflicts` option, as it is in protoc.
-    InvalidJsonName { field: String, name: String },
+    InvalidJsonName {
+        field: String,
+        name: String,
+        reason: InvalidJsonNameReason,
+    },
     /// A field refers to a oneof declaration that does not exist in its
     /// containing message.
     InvalidOneofIndex {
@@ -496,7 +525,10 @@ pub enum PoolError {
     /// number 2. Each must be optional, and the key type must be an integer
     /// type, `bool`, or `string` (see [`ScalarType::is_valid_map_key`]).
     /// The entry must not contain extensions, extension ranges, nested
-    /// messages, or enums.
+    /// messages, or enums. Like protoc, the pool does not check whether the
+    /// `key` or `value` field is a oneof member or declares a default, so a
+    /// proto2 entry with either is accepted, although protobuf-go rejects
+    /// both.
     ///
     /// `message` is the full name of the map field that uses the entry, and
     /// the entry message is the field's type. A field whose type is a map
@@ -748,6 +780,14 @@ impl core::fmt::Display for PoolError {
                 f,
                 "file {file} sets features.field_presence = LEGACY_REQUIRED, which only a field may set"
             ),
+            Self::UnsupportedEdition { file, edition } => {
+                write!(
+                    f,
+                    "file {file} has unsupported edition {edition} (supported: {}..={})",
+                    Edition::EDITION_PROTO2 as i32,
+                    Edition::EDITION_2024 as i32
+                )
+            }
             Self::InvalidPublicDependencyIndex {
                 file,
                 index,
@@ -774,6 +814,15 @@ impl core::fmt::Display for PoolError {
                 write!(f, "message field {field} declares a default value")
             }
             Self::MissingTypeName { field } => write!(f, "field {field} has no type_name"),
+            Self::MissingExtendee { extension } => {
+                write!(f, "extension {extension} has no extendee")
+            }
+            Self::MissingMethodInputType { method } => {
+                write!(f, "method {method} has no input_type")
+            }
+            Self::MissingMethodOutputType { method } => {
+                write!(f, "method {method} has no output_type")
+            }
             Self::UnexpectedTypeName { field, type_name } => write!(
                 f,
                 "field {field} with scalar type has type_name {type_name:?}"
@@ -829,15 +878,14 @@ impl core::fmt::Display for PoolError {
                     "message {message} declares field name {name:?} more than once"
                 )
             }
-            Self::InvalidJsonName { field, name } => {
-                if name.contains('\0') {
-                    write!(f, "field {field} has JSON name {name:?} containing NUL")
-                } else {
-                    write!(
-                        f,
-                        "field {field} has JSON name {name:?}, which has the form of an extension key"
-                    )
-                }
+            Self::InvalidJsonName { field, name, reason } => {
+                let explanation = match reason {
+                    InvalidJsonNameReason::ContainsNul => " containing NUL",
+                    InvalidJsonNameReason::ExtensionKey => {
+                        ", which has the form of an extension key"
+                    }
+                };
+                write!(f, "field {field} has JSON name {name:?}{explanation}")
             }
             Self::RepeatedFieldWithDefault { field } => {
                 write!(f, "repeated field {field} declares a default value")
@@ -1186,22 +1234,23 @@ impl std::error::Error for PoolError {
     }
 }
 
-/// Whether `file` carries an edition other than `EDITION_UNKNOWN`.
+/// Return the edition number, including unknown enum values from the wire.
 ///
-/// `Edition` is a closed enum, so decoding leaves a number that this crate
-/// does not define in the file's unknown fields with `edition` unset. Such a
-/// file has an edition, which [`features::for_file`] resolves to the edition
-/// 2023 defaults.
-fn has_edition(file: &FileDescriptorProto) -> bool {
-    /// Field number of `FileDescriptorProto.edition`.
+/// Edition is a closed enum, so future numeric values survive in unknown
+/// fields rather than in FileDescriptorProto.edition.
+fn edition_number(file: &FileDescriptorProto) -> Option<i32> {
     const EDITION_FIELD_NUMBER: u32 = 14;
-    match file.edition {
-        Some(edition) => edition != Edition::EDITION_UNKNOWN,
-        None => file
-            .__buffa_unknown_fields
-            .iter()
-            .any(|field| field.number == EDITION_FIELD_NUMBER),
-    }
+    file.edition.map(|edition| edition as i32).or_else(|| {
+        file.__buffa_unknown_fields.iter().find_map(|field| {
+            if field.number != EDITION_FIELD_NUMBER {
+                return None;
+            }
+            match &field.data {
+                buffa::UnknownFieldData::Varint(value) => Some(*value as i32),
+                _ => None,
+            }
+        })
+    })
 }
 
 /// What a fully-qualified name resolves to within the pool.
@@ -1318,7 +1367,47 @@ struct LinkScope<'a> {
     editions: bool,
     /// Itself, its direct and weak dependencies, and their transitive
     /// `public_dependency` closure; `None` when visibility is not enforced.
-    visible: Option<&'a BTreeSet<usize>>,
+    visible: Option<&'a VisibleFiles<'a>>,
+}
+
+/// The files whose types one file may reference.
+struct VisibleFiles<'a> {
+    /// The file itself and the files it imports.
+    direct: BTreeSet<usize>,
+    /// What each file re-exports through `import public`.
+    public_imports: &'a [Vec<usize>],
+    /// Whether `direct` re-exports each file, transitively. Computed for the
+    /// first reference to a type that is not in `direct`: the walk for every
+    /// file would be quadratic in the length of a chain of public imports.
+    reexported: OnceCell<Vec<bool>>,
+}
+
+impl VisibleFiles<'_> {
+    fn contains(&self, file: usize) -> bool {
+        self.direct.contains(&file) || self.reexported.get_or_init(|| self.walk_reexports())[file]
+    }
+
+    fn walk_reexports(&self) -> Vec<bool> {
+        let mut reexported = alloc::vec![false; self.public_imports.len()];
+        let mut frontier: Vec<usize> = self.direct.iter().copied().collect();
+        while let Some(file) = frontier.pop() {
+            for &next in &self.public_imports[file] {
+                if !core::mem::replace(&mut reexported[next], true) {
+                    frontier.push(next);
+                }
+            }
+        }
+        reexported
+    }
+}
+
+/// What an unresolved `type_name` would have named, so a missing one can
+/// report the declaration and attribute that actually lacked it.
+#[derive(Clone, Copy)]
+enum MessageTypeRole {
+    ExtensionExtendee,
+    MethodInput,
+    MethodOutput,
 }
 
 /// Whether `file` declares `syntax = "proto3"`.
@@ -1367,7 +1456,7 @@ impl<'a> LinkScope<'a> {
     fn for_file(
         index: usize,
         file: &FileDescriptorProto,
-        visible: Option<&'a BTreeSet<usize>>,
+        visible: Option<&'a VisibleFiles<'a>>,
     ) -> Self {
         let syntax = file.syntax.as_deref();
         Self {
@@ -1386,6 +1475,19 @@ impl<'a> LinkScope<'a> {
 /// or accumulated via [`DescriptorPool::add_file_descriptor_set`]. Once built,
 /// the pool is immutable — descriptor handles are pool indices and all data
 /// is stored in flat `Vec`s.
+// Over-aligned (#434) so that, inside an `Arc<DescriptorPool>`, the pool starts
+// a full cache line after the reference counts and the counts no longer share a
+// line with the `Vec` headers that `message(idx)` and friends read. Every
+// `DynamicMessage` node holds its own clone of the `Arc`, so the counts are
+// written on every create, clone, nested decode and drop.
+//
+// The alignment is per target: 128 on aarch64, where Apple M-series cores have
+// 128-byte lines (measured in #434), and 64 elsewhere. On x86_64, `align(64)`
+// matched `align(128)` in multi-thread benchmarks on one Alder Lake machine;
+// older Intel parts whose spatial prefetcher pulls pairs of lines (the reason
+// crossbeam's `CachePadded` uses 128 there) were not measured. See #434.
+#[cfg_attr(target_arch = "aarch64", repr(align(128)))]
+#[cfg_attr(not(target_arch = "aarch64"), repr(align(64)))]
 #[derive(Clone, Debug, Default)]
 pub struct DescriptorPool {
     /// Original file descriptors, retained for raw access.
@@ -1399,28 +1501,28 @@ pub struct DescriptorPool {
     /// Linked extension descriptors, indexed by [`ExtensionIndex`].
     extensions: Vec<ExtensionDescriptor>,
     /// FQN (no leading dot) → definition lookup.
-    by_name: BTreeMap<String, Definition>,
+    by_name: NameMap<Definition>,
     /// Every registered symbol FQN, including methods and enum values.
-    symbols: BTreeMap<String, SymbolKind>,
+    symbols: NameMap<SymbolKind>,
     /// Service FQN (no leading dot) → index. Separate from `by_name`
     /// because `Definition` is `MessageIndex`-or-`EnumIndex` and services
     /// are linked in a single pass after types resolve.
-    service_by_name: BTreeMap<String, ServiceIndex>,
+    service_by_name: NameMap<ServiceIndex>,
     /// Extension FQN (no leading dot) → index. The JSON-parse lookup for
     /// `"[pkg.ext]"` keys.
-    extension_by_name: BTreeMap<String, ExtensionIndex>,
+    extension_by_name: NameMap<ExtensionIndex>,
     /// `(extendee, field number)` → index. The wire-decode and
     /// JSON-serialize lookup ("this number on this message is which
     /// extension?"), and the backing store for
     /// [`extensions_of`](Self::extensions_of) via a range scan.
     extension_by_extendee: BTreeMap<(MessageIndex, u32), ExtensionIndex>,
     /// Filename → index into `files`.
-    file_by_name: BTreeMap<String, usize>,
+    file_by_name: NameMap<usize>,
     /// Declared symbol FQN → index into `files`. Covers messages (including
     /// nested), enums (including nested), services, methods, and extensions
     /// — the symbols gRPC server reflection's `FindFileContainingSymbol`
     /// resolves.
-    symbol_file: BTreeMap<String, usize>,
+    symbol_file: NameMap<usize>,
     /// Defining file (index into `files`) of each message, parallel to
     /// `messages`.
     message_file: Vec<usize>,
@@ -1603,9 +1705,19 @@ impl DescriptorPool {
                 match file.syntax.as_deref() {
                     None | Some("" | "proto2" | "proto3") => {}
                     Some("editions") => {
-                        if !has_edition(file) {
+                        let Some(edition) = edition_number(file)
+                            .filter(|&number| number != Edition::EDITION_UNKNOWN as i32)
+                        else {
                             return Err(PoolError::MissingEdition {
                                 file: file.name.clone().unwrap_or_default(),
+                            });
+                        };
+                        if !(Edition::EDITION_PROTO2 as i32..=Edition::EDITION_2024 as i32)
+                            .contains(&edition)
+                        {
+                            return Err(PoolError::UnsupportedEdition {
+                                file: file.name.clone().unwrap_or_default(),
+                                edition,
                             });
                         }
                         // No edition defaults to LEGACY_REQUIRED, so only the
@@ -1697,11 +1809,12 @@ impl DescriptorPool {
         // closure). The set is rebuilt per file and per pass rather than
         // tabulated for the whole batch: a chain of public imports makes the
         // table quadratic in the file count, and the input is untrusted.
+        let public_imports = self.public_imports(&new_files);
         let mut linked = first_new_message;
         for (i, file) in new_files.iter().enumerate() {
             let pkg = file.package.as_deref().unwrap_or("");
             let file_features = features::for_file(file);
-            let visible = self.visible_files(base + i, file, base, &new_files);
+            let visible = self.visible_files(base + i, file, &public_imports);
             let scope = LinkScope::for_file(base + i, file, visible.as_ref());
             for msg in &file.message_type {
                 linked = self.link_message(pkg, msg, &file_features, linked, scope)?;
@@ -1721,7 +1834,7 @@ impl DescriptorPool {
         for (i, file) in new_files.iter().enumerate() {
             let pkg = file.package.as_deref().unwrap_or("");
             let file_features = features::for_file(file);
-            let visible = self.visible_files(base + i, file, base, &new_files);
+            let visible = self.visible_files(base + i, file, &public_imports);
             let scope = LinkScope::for_file(base + i, file, visible.as_ref());
             for svc in &file.service {
                 self.link_service(pkg, svc, scope)?;
@@ -1781,53 +1894,52 @@ impl DescriptorPool {
     ///
     /// A `dependency` name that is not in the pool contributes nothing; a
     /// reference into it then fails as `UnresolvedTypeName`.
-    /// `public_dependency` indices were validated against the `dependency`
-    /// list before this runs.
-    fn visible_files(
+    fn visible_files<'a>(
         &self,
         file_idx: usize,
         file: &FileDescriptorProto,
-        base: usize,
-        new_files: &[FileDescriptorProto],
-    ) -> Option<BTreeSet<usize>> {
+        public_imports: &'a [Vec<usize>],
+    ) -> Option<VisibleFiles<'a>> {
         if !self.link_options.import_visibility {
             return None;
         }
-        let proto_at = |idx: usize| -> &FileDescriptorProto {
-            if idx >= base {
-                &new_files[idx - base]
-            } else {
-                &self.files[idx]
-            }
-        };
-        let mut visible = BTreeSet::new();
-        visible.insert(file_idx);
-        // Direct dependencies seed the walk; from there only `import public`
-        // edges are followed, which is protoc's rule (an ordinary import is
-        // not re-exported to the importer's importers).
-        let mut frontier: Vec<usize> = file
+        let mut direct: BTreeSet<usize> = file
             .dependency
             .iter()
             .filter_map(|dep| self.file_by_name.get(dep.as_str()).copied())
-            .filter(|&idx| visible.insert(idx))
             .collect();
-        while let Some(idx) = frontier.pop() {
-            let dep_file = proto_at(idx);
-            for &pub_i in &dep_file.public_dependency {
-                let reexported = usize::try_from(pub_i)
-                    .ok()
-                    .and_then(|i| dep_file.dependency.get(i))
-                    .and_then(|name| self.file_by_name.get(name.as_str()));
-                // An out-of-range index was rejected in pass 0 (or when the
-                // pooled file was added); an absent file contributes nothing.
-                if let Some(&next) = reexported {
-                    if visible.insert(next) {
-                        frontier.push(next);
-                    }
-                }
-            }
+        direct.insert(file_idx);
+        Some(VisibleFiles {
+            direct,
+            public_imports,
+            reexported: OnceCell::new(),
+        })
+    }
+
+    /// For each file of the pool and then of `new_files`, the files it
+    /// re-exports. An ordinary import is not re-exported to the importer's
+    /// importers, which is protoc's rule.
+    fn public_imports(&self, new_files: &[FileDescriptorProto]) -> Vec<Vec<usize>> {
+        if !self.link_options.import_visibility {
+            return Vec::new();
         }
-        Some(visible)
+        // Pooled files too, because one can re-export a file that was absent
+        // when it was added. An absent file contributes nothing.
+        self.files
+            .iter()
+            .chain(new_files)
+            .map(|file| {
+                let mut public: Vec<usize> = file
+                    .public_dependency
+                    .iter()
+                    .filter_map(|&i| file.dependency.get(usize::try_from(i).ok()?))
+                    .filter_map(|name| self.file_by_name.get(name.as_str()).copied())
+                    .collect();
+                public.sort_unstable();
+                public.dedup();
+                public
+            })
+            .collect()
     }
 
     /// Name of the file at `idx`, for error messages. Unnamed files render
@@ -1850,7 +1962,7 @@ impl DescriptorPool {
         referrer: &str,
     ) -> Result<(), PoolError> {
         match scope.visible {
-            Some(visible) if !visible.contains(&def_file) => Err(PoolError::TypeNotImported {
+            Some(visible) if !visible.contains(def_file) => Err(PoolError::TypeNotImported {
                 file: self.file_name_of(scope.file).to_string(),
                 field: referrer.to_string(),
                 type_name: type_name.to_string(),
@@ -2127,13 +2239,28 @@ impl DescriptorPool {
         &self.extensions[idx.0 as usize]
     }
 
-    /// The original `FileDescriptorProto`s the pool was built from.
+    /// The original `FileDescriptorProto`s the pool was built from, each as
+    /// it was added.
+    ///
+    /// Linking does not write back into these protos. A field whose `type`
+    /// is unset takes its kind from what its `type_name` resolves to, while
+    /// the returned proto still has `type` unset, and a `type_name` written
+    /// without its leading dot stays as written. Read a field's resolved kind
+    /// and features, such as presence and packing, from [`FieldDescriptor`],
+    /// and follow its kind to the [`MessageDescriptor`] or [`EnumDescriptor`]
+    /// for the resolved type name. protoc and protobuf-go write the resolved
+    /// type back when they turn a linked descriptor into a proto, and their
+    /// output always sets `type` and a fully qualified `type_name`. So this
+    /// matters only for hand-built descriptors: a gRPC reflection client or
+    /// a code generator given these protos receives them as they were added.
     #[must_use]
     pub fn files(&self) -> &[FileDescriptorProto] {
         &self.files
     }
 
     /// Look up a `FileDescriptorProto` by filename.
+    ///
+    /// The proto is returned as it was added; see [`files`](Self::files).
     #[must_use]
     pub fn file_by_name(&self, name: &str) -> Option<&FileDescriptorProto> {
         let idx = *self.file_by_name.get(name)?;
@@ -2147,6 +2274,8 @@ impl DescriptorPool {
     /// nested), enum values, services, methods (`pkg.Service.Method`), and
     /// extensions — every symbol kind a reflection client queries. `O(log n)`
     /// over the symbol index.
+    ///
+    /// The proto is returned as it was added; see [`files`](Self::files).
     #[must_use]
     pub fn file_containing_symbol(&self, full_name: &str) -> Option<&FileDescriptorProto> {
         let name = full_name.strip_prefix('.').unwrap_or(full_name);
@@ -2239,12 +2368,8 @@ impl DescriptorPool {
         // Enums don't need a second pass — they have no cross-references —
         // so we can't fully link them here either, because feature resolution
         // walks the message hierarchy. Push a placeholder.
-        self.enums.push(EnumDescriptor {
-            full_name: fqn,
-            values: Vec::new(),
-            enum_type: EnumType::Open,
-            options: None,
-        });
+        self.enums
+            .push(EnumDescriptor::new(fqn, Vec::new(), EnumType::Open, None));
         self.enum_file.push(file_idx);
         Ok(())
     }
@@ -2426,7 +2551,18 @@ impl DescriptorPool {
             fields.push(fd);
         }
         field_by_number.sort_unstable_by_key(|&(n, _)| n);
-        field_by_name.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+        // Equal names can occur where JSON-name conflicts are allowed
+        // (proto2, or `deprecated_legacy_json_field_conflicts`). Order them so
+        // the first entry is the one `field_by_name` returns: a field's own
+        // proto name before another field's JSON name, then the earlier
+        // declared field. `field_by_json_key` picks among the equal entries
+        // itself.
+        field_by_name.sort_unstable_by(|(a, ai), (b, bi)| {
+            let is_json_name = |name: &String, i: u16| fields[i as usize].name != *name;
+            a.cmp(b)
+                .then_with(|| is_json_name(a, *ai).cmp(&is_json_name(b, *bi)))
+                .then_with(|| ai.cmp(bi))
+        });
 
         for oneof in &oneofs {
             if oneof.field_indices.is_empty() {
@@ -2711,12 +2847,12 @@ impl DescriptorPool {
                 options: clone_options(&v.options),
             });
         }
-        self.enums[idx.0 as usize] = EnumDescriptor {
-            full_name: fqn,
+        self.enums[idx.0 as usize] = EnumDescriptor::new(
+            fqn,
             values,
-            enum_type: enum_features.enum_type,
-            options: clone_options(&e.options),
-        };
+            enum_features.enum_type,
+            clone_options(&e.options),
+        );
         Ok(())
     }
 
@@ -2744,10 +2880,18 @@ impl DescriptorPool {
             }
             let method_fqn = format!("{fqn}.{}", m.name.as_deref().unwrap_or(""));
             self.register_symbol(&method_fqn, SymbolKind::Method)?;
-            let input =
-                self.resolve_message_type_name(m.input_type.as_deref(), &method_fqn, scope)?;
-            let output =
-                self.resolve_message_type_name(m.output_type.as_deref(), &method_fqn, scope)?;
+            let input = self.resolve_message_type_name(
+                m.input_type.as_deref(),
+                &method_fqn,
+                MessageTypeRole::MethodInput,
+                scope,
+            )?;
+            let output = self.resolve_message_type_name(
+                m.output_type.as_deref(),
+                &method_fqn,
+                MessageTypeRole::MethodOutput,
+                scope,
+            )?;
             methods.push(MethodDescriptor {
                 name: mname,
                 input,
@@ -2787,7 +2931,12 @@ impl DescriptorPool {
             format!("{scope_fqn}.{name}")
         };
         self.register_symbol(&fqn, SymbolKind::Extension)?;
-        let extendee = self.resolve_message_type_name(ext.extendee.as_deref(), &fqn, scope)?;
+        let extendee = self.resolve_message_type_name(
+            ext.extendee.as_deref(),
+            &fqn,
+            MessageTypeRole::ExtensionExtendee,
+            scope,
+        )?;
         // A proto3 file declares extensions only to define custom options.
         let extendee_name = &self.messages[extendee.0 as usize].full_name;
         if scope.proto3 && !is_proto3_extendee(extendee_name) {
@@ -2904,30 +3053,40 @@ impl DescriptorPool {
         Ok(())
     }
 
-    /// Resolve a method's `input_type`/`output_type` (a leading-dot FQN like
-    /// `.my.pkg.Request`) to a [`MessageIndex`].
+    /// Resolve a method's `input_type`/`output_type` or an extension's
+    /// `extendee` (a leading-dot FQN like `.my.pkg.Request`) to a
+    /// [`MessageIndex`].
     fn resolve_message_type_name(
         &self,
         type_name: Option<&str>,
-        method_fqn: &str,
+        owner_fqn: &str,
+        role: MessageTypeRole,
         scope: LinkScope<'_>,
     ) -> Result<MessageIndex, PoolError> {
-        let tn = type_name.ok_or_else(|| PoolError::MissingTypeName {
-            field: method_fqn.to_string(),
+        let tn = type_name.ok_or_else(|| match role {
+            MessageTypeRole::ExtensionExtendee => PoolError::MissingExtendee {
+                extension: owner_fqn.to_string(),
+            },
+            MessageTypeRole::MethodInput => PoolError::MissingMethodInputType {
+                method: owner_fqn.to_string(),
+            },
+            MessageTypeRole::MethodOutput => PoolError::MissingMethodOutputType {
+                method: owner_fqn.to_string(),
+            },
         })?;
         let lookup = tn.strip_prefix('.').unwrap_or(tn);
         match self.by_name.get(lookup) {
             Some(Definition::Message(midx)) => {
-                self.check_visible(scope, self.message_file[midx.0 as usize], tn, method_fqn)?;
+                self.check_visible(scope, self.message_file[midx.0 as usize], tn, owner_fqn)?;
                 Ok(*midx)
             }
             Some(Definition::Enum(_)) => Err(PoolError::WrongTypeKind {
                 type_name: tn.to_string(),
-                field: method_fqn.to_string(),
+                field: owner_fqn.to_string(),
             }),
             None => Err(PoolError::UnresolvedTypeName {
                 type_name: tn.to_string(),
-                field: method_fqn.to_string(),
+                field: owner_fqn.to_string(),
             }),
         }
     }
@@ -3196,10 +3355,18 @@ impl DescriptorPool {
         });
         let looks_like_extension_key =
             checks_json_name_form && json_name.starts_with('[') && json_name.ends_with(']');
-        if json_name.contains('\0') || looks_like_extension_key {
+        let invalid_reason = if json_name.contains('\0') {
+            Some(InvalidJsonNameReason::ContainsNul)
+        } else if looks_like_extension_key {
+            Some(InvalidJsonNameReason::ExtensionKey)
+        } else {
+            None
+        };
+        if let Some(reason) = invalid_reason {
             return Err(PoolError::InvalidJsonName {
                 field: field_fqn,
                 name: json_name,
+                reason,
             });
         }
 
@@ -3658,6 +3825,48 @@ mod dependency_index_tests {
 }
 
 #[cfg(test)]
+mod layout_tests {
+    use alloc::sync::Arc;
+    use core::mem::{align_of, size_of};
+    use core::sync::atomic::AtomicUsize;
+
+    use super::DescriptorPool;
+
+    /// Same shape as std's private `ArcInner<T>`: `repr(C)`, strong and weak
+    /// counts first, then the value. That layout is a std implementation
+    /// detail, so this mirrors it rather than relying on it directly.
+    #[repr(C)]
+    struct ArcInnerShape {
+        _strong: AtomicUsize,
+        _weak: AtomicUsize,
+        _data: DescriptorPool,
+    }
+
+    /// The alignment `DescriptorPool` is expected to carry on this target.
+    /// Keep in step with the `cfg_attr`s on the struct.
+    const EXPECTED_ALIGN: usize = if cfg!(target_arch = "aarch64") {
+        128
+    } else {
+        64
+    };
+
+    /// The pool must start a full cache line after the `Arc` reference counts,
+    /// so a count write never lands in a cache line the pool's readers use
+    /// (#434). Fails if the `repr(align(..))` on `DescriptorPool` is dropped or
+    /// weakened.
+    #[test]
+    fn pool_starts_a_cache_line_after_the_arc_counts() {
+        assert!(align_of::<DescriptorPool>() >= EXPECTED_ALIGN);
+        assert_eq!(
+            size_of::<ArcInnerShape>(),
+            EXPECTED_ALIGN + size_of::<DescriptorPool>()
+        );
+        let pool = Arc::new(DescriptorPool::default());
+        assert_eq!(Arc::as_ptr(&pool) as usize % EXPECTED_ALIGN, 0);
+    }
+}
+
+#[cfg(test)]
 mod reserved_ranges_tests {
     use super::ReservedRanges;
     use crate::generated::descriptor::descriptor_proto::ReservedRange;
@@ -3837,5 +4046,218 @@ mod reserved_ranges_tests {
         // Enclosing and enclosed.
         assert!(r.overlaps(0, 100));
         assert!(r.overlaps(22, 23));
+    }
+}
+
+#[cfg(test)]
+mod name_lookup_tests {
+    use super::{DescriptorPool, PoolError};
+    use crate::generated::descriptor::descriptor_proto::ExtensionRange;
+    use crate::generated::descriptor::field_descriptor_proto::{Label, Type};
+    use crate::generated::descriptor::{
+        DescriptorProto, EnumDescriptorProto, EnumValueDescriptorProto, FieldDescriptorProto,
+        FileDescriptorProto, FileDescriptorSet, MethodDescriptorProto, ServiceDescriptorProto,
+    };
+
+    fn field(name: &str, number: i32, ty: Type, type_name: Option<&str>) -> FieldDescriptorProto {
+        FieldDescriptorProto {
+            name: Some(name.into()),
+            number: Some(number),
+            label: Some(Label::LABEL_OPTIONAL),
+            r#type: Some(ty),
+            type_name: type_name.map(Into::into),
+            ..Default::default()
+        }
+    }
+
+    fn message(name: &str, field: Vec<FieldDescriptorProto>) -> DescriptorProto {
+        DescriptorProto {
+            name: Some(name.into()),
+            field,
+            ..Default::default()
+        }
+    }
+
+    fn enumeration(name: &str, values: &[&str]) -> EnumDescriptorProto {
+        EnumDescriptorProto {
+            name: Some(name.into()),
+            value: (0..)
+                .zip(values)
+                .map(|(number, value)| EnumValueDescriptorProto {
+                    name: Some((*value).into()),
+                    number: Some(number),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    /// `a.proto` (package `lk`) holds one of each kind of named definition.
+    /// `b.proto` (package `lk.sub`) reuses the short names under a package
+    /// that extends `lk`, so a name that is a prefix of another is also a
+    /// candidate key.
+    fn files() -> Vec<FileDescriptorProto> {
+        let mut outer = message("Outer", vec![field("id", 1, Type::TYPE_INT32, None)]);
+        outer.nested_type.push(message("Inner", Vec::new()));
+        outer
+            .enum_type
+            .push(enumeration("Kind", &["KIND_UNSPECIFIED"]));
+        let mut ext_holder = message("Holder", Vec::new());
+        ext_holder.extension_range.push(ExtensionRange {
+            start: Some(100),
+            end: Some(200),
+            ..Default::default()
+        });
+        let a = FileDescriptorProto {
+            name: Some("a.proto".into()),
+            package: Some("lk".into()),
+            syntax: Some("proto2".into()),
+            message_type: vec![outer, ext_holder],
+            enum_type: vec![enumeration("Color", &["RED", "GREEN"])],
+            service: vec![ServiceDescriptorProto {
+                name: Some("Svc".into()),
+                method: vec![MethodDescriptorProto {
+                    name: Some("Call".into()),
+                    input_type: Some(".lk.Outer".into()),
+                    output_type: Some(".lk.Outer".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            extension: vec![FieldDescriptorProto {
+                extendee: Some(".lk.Holder".into()),
+                ..field("tag", 100, Type::TYPE_INT32, None)
+            }],
+            ..Default::default()
+        };
+        let b = FileDescriptorProto {
+            name: Some("b.proto".into()),
+            package: Some("lk.sub".into()),
+            syntax: Some("proto3".into()),
+            dependency: vec!["a.proto".into()],
+            message_type: vec![message(
+                "Outer",
+                vec![field("parent", 1, Type::TYPE_MESSAGE, Some(".lk.Outer"))],
+            )],
+            ..Default::default()
+        };
+        vec![a, b]
+    }
+
+    fn pool() -> DescriptorPool {
+        DescriptorPool::new(FileDescriptorSet {
+            file: files(),
+            ..Default::default()
+        })
+        .expect("the fixture links")
+    }
+
+    #[test]
+    fn every_declared_name_resolves_to_its_own_definition() {
+        let pool = pool();
+        for (lookup, expected) in [
+            ("lk.Outer", "lk.Outer"),
+            (".lk.Outer", "lk.Outer"),
+            ("lk.Outer.Inner", "lk.Outer.Inner"),
+            ("lk.Holder", "lk.Holder"),
+            ("lk.sub.Outer", "lk.sub.Outer"),
+        ] {
+            let msg = pool.message_by_name(lookup).expect(lookup);
+            assert_eq!(msg.full_name, expected);
+            let idx = pool.message_index(lookup).expect(lookup);
+            assert_eq!(pool.message(idx).full_name, expected);
+        }
+        for (lookup, expected) in [("lk.Color", "lk.Color"), ("lk.Outer.Kind", "lk.Outer.Kind")] {
+            assert_eq!(pool.enum_by_name(lookup).expect(lookup).full_name, expected);
+            let idx = pool.enum_index(lookup).expect(lookup);
+            assert_eq!(pool.enumeration(idx).full_name, expected);
+        }
+        assert_eq!(pool.service_by_name("lk.Svc").unwrap().full_name, "lk.Svc");
+        assert_eq!(
+            pool.extension_by_name("lk.tag").unwrap().full_name,
+            "lk.tag"
+        );
+        assert!(pool.extension_index("lk.tag").is_some());
+        for (name, file) in [("a.proto", "a.proto"), ("b.proto", "b.proto")] {
+            assert_eq!(pool.file_by_name(name).unwrap().name.as_deref(), Some(file));
+        }
+        for (symbol, file) in [
+            ("lk.Outer", "a.proto"),
+            ("lk.Outer.Inner", "a.proto"),
+            ("lk.Outer.Kind", "a.proto"),
+            ("lk.Svc", "a.proto"),
+            ("lk.Svc.Call", "a.proto"),
+            ("lk.tag", "a.proto"),
+            ("lk.sub.Outer", "b.proto"),
+        ] {
+            let found = pool.file_containing_symbol(symbol).expect(symbol);
+            assert_eq!(found.name.as_deref(), Some(file), "{symbol}");
+        }
+    }
+
+    #[test]
+    fn near_misses_and_wrong_kinds_resolve_to_nothing() {
+        let pool = pool();
+        for name in [
+            "",
+            "lk",
+            "lk.Out",
+            "lk.Outer.",
+            "lk.outer",
+            "Outer",
+            "lk.sub",
+            "lk.Outer.Inner.id",
+            "..lk.Outer",
+        ] {
+            assert!(pool.message_by_name(name).is_none(), "message {name:?}");
+            assert!(pool.enum_by_name(name).is_none(), "enum {name:?}");
+            assert!(pool.service_by_name(name).is_none(), "service {name:?}");
+            assert!(pool.extension_by_name(name).is_none(), "extension {name:?}");
+            assert!(
+                pool.file_containing_symbol(name).is_none(),
+                "symbol {name:?}"
+            );
+        }
+        // A name that exists, asked for as the wrong kind.
+        assert!(pool.message_by_name("lk.Color").is_none());
+        assert!(pool.enum_by_name("lk.Outer").is_none());
+        assert!(pool.service_by_name("lk.Outer").is_none());
+        assert!(pool.extension_by_name("lk.Outer").is_none());
+        assert!(pool.file_by_name("a").is_none());
+        assert!(pool.file_by_name("lk.Outer").is_none());
+    }
+
+    #[test]
+    fn an_import_error_names_both_files() {
+        // `c.proto` uses `lk.sub.Outer` without importing `b.proto`. The
+        // error names the files by looking their indices up in the
+        // filename table, which must find the one entry for each index.
+        let c = FileDescriptorProto {
+            name: Some("c.proto".into()),
+            package: Some("lk.other".into()),
+            syntax: Some("proto3".into()),
+            message_type: vec![message(
+                "User",
+                vec![field("outer", 1, Type::TYPE_MESSAGE, Some(".lk.sub.Outer"))],
+            )],
+            ..Default::default()
+        };
+        let mut file = files();
+        file.push(c);
+        let err = DescriptorPool::new(FileDescriptorSet {
+            file,
+            ..Default::default()
+        })
+        .unwrap_err();
+        match err {
+            PoolError::TypeNotImported {
+                file, defined_in, ..
+            } => {
+                assert_eq!(file, "c.proto");
+                assert_eq!(defined_in, "b.proto");
+            }
+            other => panic!("expected TypeNotImported, got {other:?}"),
+        }
     }
 }

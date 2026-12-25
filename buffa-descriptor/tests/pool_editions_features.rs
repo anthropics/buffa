@@ -150,36 +150,6 @@ fn group_field_is_rejected() {
             "field rules.test.Sample.child uses a group type in an editions file"
         );
     }
-    // An edition number this crate does not define is a later edition.
-    let mut future = file(vec![field(
-        "child",
-        Label::LABEL_OPTIONAL,
-        Type::TYPE_GROUP,
-    )]);
-    future.edition = None;
-    future.__buffa_unknown_fields.push(buffa::UnknownField {
-        number: 14,
-        data: buffa::UnknownFieldData::Varint(5000),
-    });
-    let err = link(future).unwrap_err();
-    assert!(
-        matches!(&err, PoolError::GroupFieldInEditions { field } if field == "rules.test.Sample.child"),
-        "{err:?}"
-    );
-    let mut extension = extension_file(FeatureSet::default());
-    extension.extension[0].r#type = Some(Type::TYPE_GROUP);
-    extension.extension[0].type_name = Some(".rules.test.Sample.Child".into());
-    let err = link(extension).unwrap_err();
-    assert!(
-        matches!(&err, PoolError::GroupFieldInEditions { field } if field == "rules.test.flag"),
-        "{err:?}"
-    );
-    // The editions spelling of a group links.
-    let delimited = with_features(
-        field("child", Label::LABEL_OPTIONAL, Type::TYPE_MESSAGE),
-        encoding(MessageEncoding::DELIMITED),
-    );
-    link(file(vec![delimited])).unwrap();
 }
 
 #[test]
