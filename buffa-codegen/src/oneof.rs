@@ -899,26 +899,30 @@ pub(crate) fn oneof_variant_deser(
         ..
     } = input;
     let dup_err_msg = format!("multiple oneof fields set for '{oneof_name}'");
+    let value_seed = if matches!(field_type, Type::TYPE_MESSAGE | Type::TYPE_GROUP) {
+        quote! { ::buffa::__private::NestedMessageSeed::<#variant_type>::new() }
+    } else {
+        quote! { ::buffa::json_helpers::DefaultDeserializeSeed::<#variant_type>::new() }
+    };
     // NullValue / Value: JSON `null` IS a valid value for these types,
     // not "variant absent". Deserialize directly without NullableDeserializeSeed
     // so `null` reaches the type's own Deserialize impl.
     let (deser, set_result) = if *null_forward {
-        let deser = quote! {
-            let v: #variant_type = map.next_value_seed(
-                ::buffa::json_helpers::DefaultDeserializeSeed::<#variant_type>::new()
-            )?;
-        };
-        // A boxed variant takes the configured pointer (`Box` by default).
-        let v = if *is_boxed {
-            pointer_repr.pointer_new(variant_type, &quote! { v })?
+        let deser = if *is_boxed {
+            let pointer = pointer_repr.pointer_type(variant_type)?;
+            quote! {
+                let v: #pointer = map.next_value_seed(
+                    ::buffa::json_helpers::BoxedMessageSeed::<#variant_type, #pointer>::new()
+                )?;
+            }
         } else {
-            quote! { v }
+            quote! { let v: #variant_type = map.next_value_seed(#value_seed)?; }
         };
         let set = quote! {
             if #result.is_some() {
                 return Err(::serde::de::Error::custom(#dup_err_msg));
             }
-            #result = Some(#enum_ident::#variant_ident(#v));
+            #result = Some(#enum_ident::#variant_ident(v));
         };
         (deser, set)
     } else {
@@ -964,9 +968,7 @@ pub(crate) fn oneof_variant_deser(
         } else {
             quote! {
                 let v: ::core::option::Option<#variant_type> = map.next_value_seed(
-                    ::buffa::json_helpers::NullableDeserializeSeed(
-                        ::buffa::json_helpers::DefaultDeserializeSeed::<#variant_type>::new()
-                    )
+                    ::buffa::json_helpers::NullableDeserializeSeed(#value_seed)
                 )?;
             }
         };

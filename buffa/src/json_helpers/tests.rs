@@ -2,26 +2,41 @@ use super::*;
 use alloc::vec;
 use alloc::vec::Vec;
 
-// ── clamp_size_hint ───────────────────────────────────────────────────
+// ── clamp_size_hint_for ───────────────────────────────────────────────
 
 #[test]
 fn clamp_size_hint_none_is_zero() {
-    assert_eq!(clamp_size_hint(None), 0);
+    assert_eq!(clamp_size_hint_for::<u64>(None, 0), 0);
 }
 
 #[test]
 fn clamp_size_hint_small_passes_through() {
-    assert_eq!(clamp_size_hint(Some(10)), 10);
-    assert_eq!(clamp_size_hint(Some(MAX_PREALLOC_HINT)), MAX_PREALLOC_HINT);
+    assert_eq!(clamp_size_hint_for::<u64>(Some(10), 0), 10);
+    assert_eq!(
+        clamp_size_hint_for::<u64>(Some(MAX_PREALLOC_HINT), 0),
+        MAX_PREALLOC_HINT
+    );
 }
 
 #[test]
 fn clamp_size_hint_caps_large_values() {
-    assert_eq!(clamp_size_hint(Some(usize::MAX)), MAX_PREALLOC_HINT);
     assert_eq!(
-        clamp_size_hint(Some(MAX_PREALLOC_HINT + 1)),
+        clamp_size_hint_for::<u64>(Some(usize::MAX), 0),
         MAX_PREALLOC_HINT
     );
+    assert_eq!(
+        clamp_size_hint_for::<u64>(Some(MAX_PREALLOC_HINT + 1), 0),
+        MAX_PREALLOC_HINT
+    );
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn clamp_size_hint_respects_active_budget() {
+    let opts = crate::json::JsonParseOptions::new().element_memory_limit(64);
+    crate::json::with_json_parse_options(&opts, || {
+        assert_eq!(clamp_size_hint_for::<u64>(Some(1000), 0), 8);
+    });
 }
 
 // ── proto_seq ───────────────────────────────────────────────────────────
@@ -2329,4 +2344,127 @@ fn adapter_newtypes_match_their_helpers() {
         serde_json::to_string(&ClosedEnumSeqJson(&[TestEnum::Zero, TestEnum::One][..])).unwrap(),
         r#"["ZERO","ONE"]"#
     );
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn null_value_collections_charge_each_retained_element() {
+    use crate::json::{with_json_parse_options, JsonParseOptions};
+    use alloc::collections::BTreeMap;
+
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    struct Null;
+    impl crate::Enumeration for Null {
+        fn from_i32(value: i32) -> Option<Self> {
+            (value == 0).then_some(Self)
+        }
+        fn to_i32(&self) -> i32 {
+            0
+        }
+        fn proto_name(&self) -> &'static str {
+            "NULL_VALUE"
+        }
+        fn from_proto_name(name: &str) -> Option<Self> {
+            (name == "NULL_VALUE").then_some(Self)
+        }
+    }
+    type Value = crate::EnumValue<Null>;
+    #[derive(serde::Deserialize)]
+    struct List(#[serde(with = "repeated_null_value")] Vec<Value>);
+    #[derive(serde::Deserialize)]
+    struct Map(#[serde(with = "map_null_value")] BTreeMap<String, Value>);
+    #[derive(serde::Deserialize)]
+    struct Bytes(#[serde(with = "bytes_key_null_value_map")] BTreeMap<Vec<u8>, Value>);
+
+    let map = r#"{"x":null}"#;
+    let bytes = r#"{"eA==":null}"#;
+    let zero = JsonParseOptions::new().element_memory_limit(0);
+    with_json_parse_options(&zero, || {
+        assert!(serde_json::from_str::<List>("[null]").is_err());
+        assert!(serde_json::from_str::<Map>(map).is_err());
+        assert!(serde_json::from_str::<Bytes>(bytes).is_err());
+    });
+    let one = JsonParseOptions::new().element_memory_limit(core::mem::size_of::<Value>());
+    with_json_parse_options(&one, || {
+        assert_eq!(serde_json::from_str::<List>("[null]").unwrap().0.len(), 1)
+    });
+    let entry =
+        JsonParseOptions::new().element_memory_limit(core::mem::size_of::<(String, Value)>());
+    with_json_parse_options(&entry, || {
+        assert_eq!(serde_json::from_str::<Map>(map).unwrap().0.len(), 1)
+    });
+    let entry =
+        JsonParseOptions::new().element_memory_limit(core::mem::size_of::<(Vec<u8>, Value)>());
+    with_json_parse_options(&entry, || {
+        assert_eq!(serde_json::from_str::<Bytes>(bytes).unwrap().0.len(), 1)
+    });
+}
+
+#[cfg(feature = "std")]
+mod retained_budget {
+    use crate::json::{with_json_parse_options, JsonParseOptions};
+    use crate::{UnknownField, UnknownFieldData, UnknownFields};
+    use core::mem::size_of;
+
+    #[test]
+    fn nested_group_charges_include_payloads() {
+        let mut children = UnknownFields::new();
+        children.push(UnknownField {
+            number: 1,
+            data: UnknownFieldData::LengthDelimited(alloc::vec![1, 2, 3]),
+        });
+        let group = UnknownField {
+            number: 2,
+            data: UnknownFieldData::Group(children),
+        };
+        assert_eq!(
+            crate::__private::unknown_field_footprint(&group),
+            2 * size_of::<UnknownField>() + 3
+        );
+    }
+
+    #[test]
+    fn a_refund_cannot_credit_a_later_document() {
+        let options = JsonParseOptions::new().element_memory_limit(16);
+        let spend = || crate::json::charge_element_memory::<serde_json::Error>(&mut 0, 8).unwrap();
+        let guard = with_json_parse_options(&options, || {
+            let before = crate::__private::json_budget_snapshot();
+            spend();
+            crate::__private::JsonBudgetRefundGuard::from_snapshot(before)
+        });
+        with_json_parse_options(&options, || {
+            spend();
+            drop(guard);
+            assert_eq!(crate::__private::json_budget_snapshot(), Some(8));
+        });
+    }
+
+    #[test]
+    fn exact_map_budget_excludes_the_temporary_box() {
+        type Map = alloc::collections::BTreeMap<i32, u64>;
+        let size = size_of::<(i32, u64)>();
+        let parse = |limit| {
+            let options = JsonParseOptions::new().element_memory_limit(limit);
+            with_json_parse_options(&options, || {
+                let mut input = serde_json::Deserializer::from_str(r#"{"1":5}"#);
+                crate::json_helpers::string_key_map::deserialize_messages::<Map, _>(&mut input)
+            })
+        };
+        assert_eq!(parse(size).unwrap().get(&1), Some(&5));
+        assert!(crate::json::is_element_memory_limit_error(
+            &parse(size - 1).unwrap_err()
+        ));
+    }
+
+    #[test]
+    fn boxed_seed_checks_the_pointer_charge_before_reading() {
+        use serde::de::DeserializeSeed;
+        let options = JsonParseOptions::new().element_memory_limit(0);
+        with_json_parse_options(&options, || {
+            let mut input = serde_json::Deserializer::from_str("0");
+            let seed = crate::json_helpers::BoxedMessageSeed::<u64, alloc::boxed::Box<u64>>::new();
+            let error = seed.deserialize(&mut input).unwrap_err();
+            assert!(crate::json::is_element_memory_limit_error(&error));
+        });
+    }
 }

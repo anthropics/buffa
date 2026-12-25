@@ -245,6 +245,10 @@ pub fn deserialize_extension_key(
             entry.extendee
         )));
     }
+    let _json_depth = match crate::json::enter_recursion::<serde_json::Error>() {
+        Ok(guard) => guard,
+        Err(err) => return Some(Err(alloc::string::ToString::to_string(&err))),
+    };
     Some((entry.from_json)(value, entry.number))
 }
 
@@ -269,22 +273,22 @@ pub fn deserialize_extensions<'de, D: serde::Deserializer<'de>>(
             f.write_str("extension map")
         }
         fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<UnknownFields, M::Error> {
-            let mut out = UnknownFields::new();
+            let mut acc = crate::__private::ExtRecordsAcc::new();
             while let Some(key) = map.next_key::<String>()? {
+                let before_buf = crate::json::budget_snapshot();
                 // Never `serde_json::Value`'s own `Deserialize`: see
                 // `json_helpers::buffered`.
                 let crate::json_helpers::buffered::BufferedValue(value) = map.next_value()?;
-                match deserialize_extension_key(self.extendee, &key, value) {
-                    Some(Ok(records)) => {
-                        for r in records {
-                            out.push(r);
-                        }
-                    }
+                let refund_buf = crate::__private::JsonBudgetRefundGuard::from_snapshot(before_buf);
+                let res = deserialize_extension_key(self.extendee, &key, value);
+                core::mem::drop(refund_buf);
+                match res {
+                    Some(Ok(records)) => acc.extend_charged::<M::Error>(records)?,
                     Some(Err(e)) => return Err(M::Error::custom(e)),
                     None => {} // non-bracket key — ignore
                 }
             }
-            Ok(out)
+            Ok(acc.into_unknown_fields())
         }
     }
     deserializer.deserialize_map(V { extendee })
@@ -667,13 +671,28 @@ pub mod helpers {
         serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))
     }
 
+    fn decode_extension_json<M: for<'de> serde::Deserialize<'de>>(
+        v: serde_json::Value,
+        n: u32,
+    ) -> Result<M, String> {
+        serde_json::from_value(v).map_err(|e| {
+            if crate::json::is_element_memory_limit_error(&e) {
+                String::from(crate::json::ELEMENT_MEMORY_LIMIT_EXCEEDED)
+            } else if crate::json::is_recursion_limit_error(&e) {
+                String::from(crate::json::RECURSION_LIMIT_EXCEEDED)
+            } else {
+                alloc::format!("field {n}: {e}")
+            }
+        })
+    }
+
     /// JSON decode for a message-typed extension.
     pub fn message_from_json<M>(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String>
     where
         M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
     {
         let _depth_guard = enter_parse_expansion(&v).map_err(|e| format!("field {n}: {e}"))?;
-        let m: M = serde_json::from_value(v).map_err(|e| alloc::format!("field {n}: {e}"))?;
+        let m: M = decode_extension_json(v, n)?;
         let bytes = m
             .try_encode_to_vec()
             .map_err(|e| alloc::format!("field {n}: {e}"))?;
@@ -701,7 +720,7 @@ pub mod helpers {
         M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
     {
         let _depth_guard = enter_parse_expansion(&v).map_err(|e| format!("field {n}: {e}"))?;
-        let m: M = serde_json::from_value(v).map_err(|e| alloc::format!("field {n}: {e}"))?;
+        let m: M = decode_extension_json(v, n)?;
         let data =
             GroupCodec::<M>::try_encode_one(&m).map_err(|e| alloc::format!("field {n}: {e}"))?;
         Ok(alloc::vec![UnknownField { number: n, data }])
@@ -724,10 +743,23 @@ pub mod helpers {
         let serde_json::Value::Array(arr) = v else {
             return Err(format!("field {n}: expected array"));
         };
-        let mut out = Vec::with_capacity(arr.len());
-        for elem in arr {
-            out.extend(from_one(elem, n)?);
-        }
+        let before = crate::json::budget_snapshot();
+        let mut local_used = 0usize;
+        let cap = crate::json_helpers::clamp_size_hint_for::<UnknownField>(Some(arr.len()), 0);
+        let mut out = Vec::with_capacity(cap);
+        let res: Result<(), String> = (|| {
+            for elem in arr {
+                for rec in from_one(elem, n)? {
+                    let cost = crate::__private::unknown_field_footprint(&rec);
+                    crate::json::charge_element_memory::<serde_json::Error>(&mut local_used, cost)
+                        .map_err(|e| alloc::string::ToString::to_string(&e))?;
+                    out.push(rec);
+                }
+            }
+            Ok(())
+        })();
+        let _refund = crate::__private::JsonBudgetRefundGuard::from_snapshot(before);
+        res?;
         Ok(out)
     }
 

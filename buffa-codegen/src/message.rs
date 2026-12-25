@@ -1286,44 +1286,55 @@ fn generate_custom_deserialize(
     // `"[pkg.ext]"` keys.
     // Emitted only when the message declares `extensions N to M;` AND
     // preserve_unknown_fields is on (otherwise there's nowhere to store them).
-    let ext_arm = if has_extension_ranges && ctx.preserve_unknown_fields(proto_fqn) {
-        let proto_fqn_lit = proto_fqn;
-        // Both brackets, matching `deserialize_extension_key`'s own
-        // `strip_prefix('[')?.strip_suffix(']')?`. A key like `"[oops"`
-        // is not an extension key, so it must fall through to the
-        // terminal arm rather than be swallowed here: under
-        // `deny_unknown_json_fields` that is the difference between
-        // rejecting it and silently accepting it, and in the lenient case
-        // the fall-through is also cheaper — an `IgnoredAny` skip instead
-        // of buffering the value.
-        //
-        // The value is buffered with `BufferedValue`, never with
-        // `serde_json::Value`'s own `Deserialize`: see
-        // `buffa::json_helpers::buffered`.
-        quote! {
-            __k if __k.starts_with('[') && __k.ends_with(']') => {
-                let ::buffa::json_helpers::buffered::BufferedValue(__v) =
-                    map.next_value()?;
-                match ::buffa::extension_registry::deserialize_extension_key(
-                    #proto_fqn_lit, __k, __v,
-                ) {
-                    ::core::option::Option::Some(::core::result::Result::Ok(__recs)) => {
-                        for __rec in __recs {
-                            __r.__buffa_unknown_fields.push(__rec);
+    let (ext_var, ext_arm, ext_init) =
+        if has_extension_ranges && ctx.preserve_unknown_fields(proto_fqn) {
+            let proto_fqn_lit = proto_fqn;
+            let var = quote! {
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
+            };
+            // Both brackets, matching `deserialize_extension_key`'s own
+            // `strip_prefix('[')?.strip_suffix(']')?`. A key like `"[oops"`
+            // is not an extension key, so it must fall through to the
+            // terminal arm rather than be swallowed here: under
+            // `deny_unknown_json_fields` that is the difference between
+            // rejecting it and silently accepting it, and in the lenient case
+            // the fall-through is also cheaper — an `IgnoredAny` skip instead
+            // of buffering the value.
+            //
+            // The value is buffered with `BufferedValue`, never with
+            // `serde_json::Value`'s own `Deserialize`: see
+            // `buffa::json_helpers::buffered`.
+            let arm = quote! {
+                __k if __k.starts_with('[') && __k.ends_with(']') => {
+                    let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
+                    let ::buffa::json_helpers::buffered::BufferedValue(__v) =
+                        map.next_value()?;
+                    let __ext_refund_buf =
+                        ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(__ext_before_buf);
+                    let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
+                        #proto_fqn_lit, __k, __v,
+                    );
+                    ::core::mem::drop(__ext_refund_buf);
+                    match __ext_res {
+                        ::core::option::Option::Some(::core::result::Result::Ok(__recs)) => {
+                            __ext_records.extend_charged::<__A::Error>(__recs)?;
                         }
+                        ::core::option::Option::Some(::core::result::Result::Err(__e)) => {
+                            return ::core::result::Result::Err(
+                                <__A::Error as ::serde::de::Error>::custom(__e),
+                            );
+                        }
+                        ::core::option::Option::None => {}
                     }
-                    ::core::option::Option::Some(::core::result::Result::Err(__e)) => {
-                        return ::core::result::Result::Err(
-                            <__A::Error as ::serde::de::Error>::custom(__e),
-                        );
-                    }
-                    ::core::option::Option::None => {}
                 }
-            }
-        }
-    } else {
-        quote! {}
-    };
+            };
+            let init = quote! {
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
+            };
+            (var, arm, init)
+        } else {
+            (quote! {}, quote! {}, quote! {})
+        };
 
     // Terminal arm for keys no field, oneof variant or extension arm claimed.
     //
@@ -1403,6 +1414,7 @@ fn generate_custom_deserialize(
                         mut map: __A,
                     ) -> ::core::result::Result<(), __A::Error> {
                         let __r = self.0;
+                        #ext_var
                         let mut __seen = [false; #field_count];
 
                         #for_each_key let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()? {
@@ -1413,6 +1425,7 @@ fn generate_custom_deserialize(
                             }
                         }
 
+                        #ext_init
                         Ok(())
                     }
                 }
@@ -1499,9 +1512,10 @@ fn custom_deser_regular_field(
         read_with(quote! { #module_path::deserialize })
     } else if is_message && info.is_repeated && !info.is_map && !info.is_custom_list {
         read_with(quote! { ::buffa::json_helpers::repeated_message })
-    } else if null_deser.is_some() {
-        // repeated / map without a specific helper -> null_as_default
-        read_with(quote! { ::buffa::json_helpers::null_as_default })
+    } else if let Some(null_fn) = null_deser {
+        let null_path: syn::Path = syn::parse_str(null_fn)
+            .map_err(|_| CodeGenError::InvalidTypePath(null_fn.to_string()))?;
+        read_with(quote! { #null_path })
     } else {
         quote! { ::buffa::json_helpers::next_value_into(&mut map, &mut __r.#field_ident)?; }
     };
@@ -2712,8 +2726,32 @@ fn field_deser_modules(
         singular_serde_module(field_type, info, features)
     };
 
-    let null_deser = if with_module.is_none() && (info.is_repeated || info.is_map) {
-        Some("::buffa::json_helpers::null_as_default")
+    let null_deser = if with_module.is_none() {
+        // Check `is_map` BEFORE `is_repeated` — map fields have `is_repeated == true`
+        // (they are wire-level repeated MapEntry fields).
+        if info.is_map {
+            if matches!(info.map_repr, crate::MapRepr::Custom(_)) {
+                if matches!(info.map_value_type, Some(Type::TYPE_MESSAGE)) {
+                    Some("::buffa::json_helpers::null_as_default_nested")
+                } else {
+                    Some("::buffa::json_helpers::null_as_default")
+                }
+            } else {
+                Some("::buffa::json_helpers::map_null_as_default")
+            }
+        } else if info.is_repeated {
+            if info.is_custom_list {
+                if field_type == Type::TYPE_MESSAGE || field_type == Type::TYPE_GROUP {
+                    Some("::buffa::json_helpers::null_as_default_nested")
+                } else {
+                    Some("::buffa::json_helpers::null_as_default")
+                }
+            } else {
+                Some("::buffa::json_helpers::repeated_null_as_default")
+            }
+        } else {
+            None
+        }
     } else {
         None
     };

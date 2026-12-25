@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+    Regenerate bindings to apply element-memory and recursion limits to generated JSON and YAML decoding (#330). On std the DecodeOptions JSON slice and string entry points also check max_message_size. The YAML adapter shares a document budget, but callers must limit YAML input length separately. Without std the memory limit applies per container.
+time: 2026-12-19T22:40:00Z

@@ -433,7 +433,7 @@ pub struct FileDescriptorSet {
         serde(
             rename = "file",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub file: ::buffa::alloc::vec::Vec<FileDescriptorProto>,
@@ -625,6 +625,7 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
                 mut map: __A,
             ) -> ::core::result::Result<(), __A::Error> {
                 let __r = self.0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
                 let mut __seen = [false; 1usize];
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
@@ -641,19 +642,23 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
                             );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
+                            let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
                                 .next_value()?;
-                            match ::buffa::extension_registry::deserialize_extension_key(
+                            let __ext_refund_buf = ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(
+                                __ext_before_buf,
+                            );
+                            let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                                 "google.protobuf.FileDescriptorSet",
                                 __k,
                                 __v,
-                            ) {
+                            );
+                            ::core::mem::drop(__ext_refund_buf);
+                            match __ext_res {
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
-                                    for __rec in __recs {
-                                        __r.__buffa_unknown_fields.push(__rec);
-                                    }
+                                    __ext_records.extend_charged::<__A::Error>(__recs)?;
                                 }
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Err(__e),
@@ -670,6 +675,7 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
                         }
                     }
                 }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
                 Ok(())
             }
         }
@@ -786,7 +792,7 @@ pub struct FileDescriptorProto {
         serde(
             rename = "dependency",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub dependency: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
@@ -827,7 +833,7 @@ pub struct FileDescriptorProto {
             rename = "optionDependency",
             alias = "option_dependency",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub option_dependency: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
@@ -840,7 +846,7 @@ pub struct FileDescriptorProto {
             rename = "messageType",
             alias = "message_type",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub message_type: ::buffa::alloc::vec::Vec<DescriptorProto>,
@@ -851,7 +857,7 @@ pub struct FileDescriptorProto {
             rename = "enumType",
             alias = "enum_type",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub enum_type: ::buffa::alloc::vec::Vec<EnumDescriptorProto>,
@@ -861,7 +867,7 @@ pub struct FileDescriptorProto {
         serde(
             rename = "service",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub service: ::buffa::alloc::vec::Vec<ServiceDescriptorProto>,
@@ -871,7 +877,7 @@ pub struct FileDescriptorProto {
         serde(
             rename = "extension",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub extension: ::buffa::alloc::vec::Vec<FieldDescriptorProto>,
@@ -1614,7 +1620,7 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorProto {
                             ::buffa::__next_value_into!(
                                 map, __r.dependency, ::buffa::alloc::vec::Vec <
                                 ::buffa::alloc::string::String >,
-                                ::buffa::json_helpers::null_as_default
+                                ::buffa::json_helpers::repeated_null_as_default
                             );
                         }
                         "publicDependency" | "public_dependency" => {
@@ -1645,7 +1651,7 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorProto {
                             ::buffa::__next_value_into!(
                                 map, __r.option_dependency, ::buffa::alloc::vec::Vec <
                                 ::buffa::alloc::string::String >,
-                                ::buffa::json_helpers::null_as_default
+                                ::buffa::json_helpers::repeated_null_as_default
                             );
                         }
                         "messageType" | "message_type" => {
@@ -1816,7 +1822,7 @@ pub struct DescriptorProto {
         serde(
             rename = "field",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub field: ::buffa::alloc::vec::Vec<FieldDescriptorProto>,
@@ -1826,7 +1832,7 @@ pub struct DescriptorProto {
         serde(
             rename = "extension",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub extension: ::buffa::alloc::vec::Vec<FieldDescriptorProto>,
@@ -1837,7 +1843,7 @@ pub struct DescriptorProto {
             rename = "nestedType",
             alias = "nested_type",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub nested_type: ::buffa::alloc::vec::Vec<Self>,
@@ -1848,7 +1854,7 @@ pub struct DescriptorProto {
             rename = "enumType",
             alias = "enum_type",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub enum_type: ::buffa::alloc::vec::Vec<EnumDescriptorProto>,
@@ -1859,7 +1865,7 @@ pub struct DescriptorProto {
             rename = "extensionRange",
             alias = "extension_range",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub extension_range: ::buffa::alloc::vec::Vec<descriptor_proto::ExtensionRange>,
@@ -1870,7 +1876,7 @@ pub struct DescriptorProto {
             rename = "oneofDecl",
             alias = "oneof_decl",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub oneof_decl: ::buffa::alloc::vec::Vec<OneofDescriptorProto>,
@@ -1890,7 +1896,7 @@ pub struct DescriptorProto {
             rename = "reservedRange",
             alias = "reserved_range",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub reserved_range: ::buffa::alloc::vec::Vec<descriptor_proto::ReservedRange>,
@@ -1904,7 +1910,7 @@ pub struct DescriptorProto {
             rename = "reservedName",
             alias = "reserved_name",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub reserved_name: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
@@ -2579,7 +2585,7 @@ impl<'de> ::serde::Deserialize<'de> for DescriptorProto {
                             ::buffa::__next_value_into!(
                                 map, __r.reserved_name, ::buffa::alloc::vec::Vec <
                                 ::buffa::alloc::string::String >,
-                                ::buffa::json_helpers::null_as_default
+                                ::buffa::json_helpers::repeated_null_as_default
                             );
                         }
                         "visibility" => {
@@ -3321,7 +3327,7 @@ pub struct ExtensionRangeOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -3335,7 +3341,7 @@ pub struct ExtensionRangeOptions {
         serde(
             rename = "declaration",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub declaration: ::buffa::alloc::vec::Vec<extension_range_options::Declaration>,
@@ -3671,6 +3677,7 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
                 mut map: __A,
             ) -> ::core::result::Result<(), __A::Error> {
                 let __r = self.0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
                 let mut __seen = [false; 4usize];
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
@@ -3719,19 +3726,23 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
                             );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
+                            let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
                                 .next_value()?;
-                            match ::buffa::extension_registry::deserialize_extension_key(
+                            let __ext_refund_buf = ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(
+                                __ext_before_buf,
+                            );
+                            let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                                 "google.protobuf.ExtensionRangeOptions",
                                 __k,
                                 __v,
-                            ) {
+                            );
+                            ::core::mem::drop(__ext_refund_buf);
+                            match __ext_res {
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
-                                    for __rec in __recs {
-                                        __r.__buffa_unknown_fields.push(__rec);
-                                    }
+                                    __ext_records.extend_charged::<__A::Error>(__recs)?;
                                 }
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Err(__e),
@@ -3748,6 +3759,7 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
                         }
                     }
                 }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
                 Ok(())
             }
         }
@@ -6052,7 +6064,7 @@ pub struct EnumDescriptorProto {
         serde(
             rename = "value",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub value: ::buffa::alloc::vec::Vec<EnumValueDescriptorProto>,
@@ -6076,7 +6088,7 @@ pub struct EnumDescriptorProto {
             rename = "reservedRange",
             alias = "reserved_range",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub reserved_range: ::buffa::alloc::vec::Vec<
@@ -6092,7 +6104,7 @@ pub struct EnumDescriptorProto {
             rename = "reservedName",
             alias = "reserved_name",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub reserved_name: ::buffa::alloc::vec::Vec<::buffa::alloc::string::String>,
@@ -6513,7 +6525,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumDescriptorProto {
                             ::buffa::__next_value_into!(
                                 map, __r.reserved_name, ::buffa::alloc::vec::Vec <
                                 ::buffa::alloc::string::String >,
-                                ::buffa::json_helpers::null_as_default
+                                ::buffa::json_helpers::repeated_null_as_default
                             );
                         }
                         "visibility" => {
@@ -7247,7 +7259,7 @@ pub struct ServiceDescriptorProto {
         serde(
             rename = "method",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub method: ::buffa::alloc::vec::Vec<MethodDescriptorProto>,
@@ -8439,7 +8451,7 @@ pub struct FileOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -9294,6 +9306,7 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
                 mut map: __A,
             ) -> ::core::result::Result<(), __A::Error> {
                 let __r = self.0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
                 let mut __seen = [false; 21usize];
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
@@ -9512,19 +9525,23 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
                             );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
+                            let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
                                 .next_value()?;
-                            match ::buffa::extension_registry::deserialize_extension_key(
+                            let __ext_refund_buf = ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(
+                                __ext_before_buf,
+                            );
+                            let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                                 "google.protobuf.FileOptions",
                                 __k,
                                 __v,
-                            ) {
+                            );
+                            ::core::mem::drop(__ext_refund_buf);
+                            match __ext_res {
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
-                                    for __rec in __recs {
-                                        __r.__buffa_unknown_fields.push(__rec);
-                                    }
+                                    __ext_records.extend_charged::<__A::Error>(__recs)?;
                                 }
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Err(__e),
@@ -9541,6 +9558,7 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
                         }
                     }
                 }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
                 Ok(())
             }
         }
@@ -9932,7 +9950,7 @@ pub struct MessageOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -10315,6 +10333,7 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
                 mut map: __A,
             ) -> ::core::result::Result<(), __A::Error> {
                 let __r = self.0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
                 let mut __seen = [false; 7usize];
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
@@ -10393,19 +10412,23 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
                             );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
+                            let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
                                 .next_value()?;
-                            match ::buffa::extension_registry::deserialize_extension_key(
+                            let __ext_refund_buf = ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(
+                                __ext_before_buf,
+                            );
+                            let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                                 "google.protobuf.MessageOptions",
                                 __k,
                                 __v,
-                            ) {
+                            );
+                            ::core::mem::drop(__ext_refund_buf);
+                            match __ext_res {
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
-                                    for __rec in __recs {
-                                        __r.__buffa_unknown_fields.push(__rec);
-                                    }
+                                    __ext_records.extend_charged::<__A::Error>(__recs)?;
                                 }
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Err(__e),
@@ -10422,6 +10445,7 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
                         }
                     }
                 }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
                 Ok(())
             }
         }
@@ -10671,7 +10695,7 @@ pub struct FieldOptions {
             rename = "editionDefaults",
             alias = "edition_defaults",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub edition_defaults: ::buffa::alloc::vec::Vec<field_options::EditionDefault>,
@@ -10711,7 +10735,7 @@ pub struct FieldOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -11366,6 +11390,7 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
                 mut map: __A,
             ) -> ::core::result::Result<(), __A::Error> {
                 let __r = self.0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
                 let mut __seen = [false; 14usize];
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
@@ -11517,19 +11542,23 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
                             );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
+                            let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
                                 .next_value()?;
-                            match ::buffa::extension_registry::deserialize_extension_key(
+                            let __ext_refund_buf = ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(
+                                __ext_before_buf,
+                            );
+                            let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                                 "google.protobuf.FieldOptions",
                                 __k,
                                 __v,
-                            ) {
+                            );
+                            ::core::mem::drop(__ext_refund_buf);
+                            match __ext_res {
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
-                                    for __rec in __recs {
-                                        __r.__buffa_unknown_fields.push(__rec);
-                                    }
+                                    __ext_records.extend_charged::<__A::Error>(__recs)?;
                                 }
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Err(__e),
@@ -11546,6 +11575,7 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
                         }
                     }
                 }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
                 Ok(())
             }
         }
@@ -13161,7 +13191,7 @@ pub struct OneofOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -13385,6 +13415,7 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
                 mut map: __A,
             ) -> ::core::result::Result<(), __A::Error> {
                 let __r = self.0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
                 let mut __seen = [false; 2usize];
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
@@ -13411,19 +13442,23 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
                             );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
+                            let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
                                 .next_value()?;
-                            match ::buffa::extension_registry::deserialize_extension_key(
+                            let __ext_refund_buf = ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(
+                                __ext_before_buf,
+                            );
+                            let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                                 "google.protobuf.OneofOptions",
                                 __k,
                                 __v,
-                            ) {
+                            );
+                            ::core::mem::drop(__ext_refund_buf);
+                            match __ext_res {
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
-                                    for __rec in __recs {
-                                        __r.__buffa_unknown_fields.push(__rec);
-                                    }
+                                    __ext_records.extend_charged::<__A::Error>(__recs)?;
                                 }
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Err(__e),
@@ -13440,6 +13475,7 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
                         }
                     }
                 }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
                 Ok(())
             }
         }
@@ -13596,7 +13632,7 @@ pub struct EnumOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -13915,6 +13951,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
                 mut map: __A,
             ) -> ::core::result::Result<(), __A::Error> {
                 let __r = self.0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
                 let mut __seen = [false; 5usize];
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
@@ -13972,19 +14009,23 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
                             );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
+                            let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
                                 .next_value()?;
-                            match ::buffa::extension_registry::deserialize_extension_key(
+                            let __ext_refund_buf = ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(
+                                __ext_before_buf,
+                            );
+                            let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                                 "google.protobuf.EnumOptions",
                                 __k,
                                 __v,
-                            ) {
+                            );
+                            ::core::mem::drop(__ext_refund_buf);
+                            match __ext_res {
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
-                                    for __rec in __recs {
-                                        __r.__buffa_unknown_fields.push(__rec);
-                                    }
+                                    __ext_records.extend_charged::<__A::Error>(__recs)?;
                                 }
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Err(__e),
@@ -14001,6 +14042,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
                         }
                     }
                 }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
                 Ok(())
             }
         }
@@ -14155,7 +14197,7 @@ pub struct EnumValueOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -14467,6 +14509,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
                 mut map: __A,
             ) -> ::core::result::Result<(), __A::Error> {
                 let __r = self.0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
                 let mut __seen = [false; 5usize];
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
@@ -14523,19 +14566,23 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
                             );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
+                            let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
                                 .next_value()?;
-                            match ::buffa::extension_registry::deserialize_extension_key(
+                            let __ext_refund_buf = ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(
+                                __ext_before_buf,
+                            );
+                            let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                                 "google.protobuf.EnumValueOptions",
                                 __k,
                                 __v,
-                            ) {
+                            );
+                            ::core::mem::drop(__ext_refund_buf);
+                            match __ext_res {
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
-                                    for __rec in __recs {
-                                        __r.__buffa_unknown_fields.push(__rec);
-                                    }
+                                    __ext_records.extend_charged::<__A::Error>(__recs)?;
                                 }
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Err(__e),
@@ -14552,6 +14599,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
                         }
                     }
                 }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
                 Ok(())
             }
         }
@@ -14682,7 +14730,7 @@ pub struct ServiceOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -14935,6 +14983,7 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
                 mut map: __A,
             ) -> ::core::result::Result<(), __A::Error> {
                 let __r = self.0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
                 let mut __seen = [false; 3usize];
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
@@ -14971,19 +15020,23 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
                             );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
+                            let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
                                 .next_value()?;
-                            match ::buffa::extension_registry::deserialize_extension_key(
+                            let __ext_refund_buf = ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(
+                                __ext_before_buf,
+                            );
+                            let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                                 "google.protobuf.ServiceOptions",
                                 __k,
                                 __v,
-                            ) {
+                            );
+                            ::core::mem::drop(__ext_refund_buf);
+                            match __ext_res {
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
-                                    for __rec in __recs {
-                                        __r.__buffa_unknown_fields.push(__rec);
-                                    }
+                                    __ext_records.extend_charged::<__A::Error>(__recs)?;
                                 }
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Err(__e),
@@ -15000,6 +15053,7 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
                         }
                     }
                 }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
                 Ok(())
             }
         }
@@ -15141,7 +15195,7 @@ pub struct MethodOptions {
             rename = "uninterpretedOption",
             alias = "uninterpreted_option",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub uninterpreted_option: ::buffa::alloc::vec::Vec<UninterpretedOption>,
@@ -15439,6 +15493,7 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
                 mut map: __A,
             ) -> ::core::result::Result<(), __A::Error> {
                 let __r = self.0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
                 let mut __seen = [false; 4usize];
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
@@ -15486,19 +15541,23 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
                             );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
+                            let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
                                 .next_value()?;
-                            match ::buffa::extension_registry::deserialize_extension_key(
+                            let __ext_refund_buf = ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(
+                                __ext_before_buf,
+                            );
+                            let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                                 "google.protobuf.MethodOptions",
                                 __k,
                                 __v,
-                            ) {
+                            );
+                            ::core::mem::drop(__ext_refund_buf);
+                            match __ext_res {
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
-                                    for __rec in __recs {
-                                        __r.__buffa_unknown_fields.push(__rec);
-                                    }
+                                    __ext_records.extend_charged::<__A::Error>(__recs)?;
                                 }
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Err(__e),
@@ -15515,6 +15574,7 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
                         }
                     }
                 }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
                 Ok(())
             }
         }
@@ -15780,7 +15840,7 @@ pub struct UninterpretedOption {
         serde(
             rename = "name",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub name: ::buffa::alloc::vec::Vec<uninterpreted_option::NamePart>,
@@ -17229,6 +17289,7 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSet {
                 mut map: __A,
             ) -> ::core::result::Result<(), __A::Error> {
                 let __r = self.0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
                 let mut __seen = [false; 8usize];
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
@@ -17322,19 +17383,23 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSet {
                             );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
+                            let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
                                 .next_value()?;
-                            match ::buffa::extension_registry::deserialize_extension_key(
+                            let __ext_refund_buf = ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(
+                                __ext_before_buf,
+                            );
+                            let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                                 "google.protobuf.FeatureSet",
                                 __k,
                                 __v,
-                            ) {
+                            );
+                            ::core::mem::drop(__ext_refund_buf);
+                            match __ext_res {
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
-                                    for __rec in __recs {
-                                        __r.__buffa_unknown_fields.push(__rec);
-                                    }
+                                    __ext_records.extend_charged::<__A::Error>(__recs)?;
                                 }
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Err(__e),
@@ -17351,6 +17416,7 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSet {
                         }
                     }
                 }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
                 Ok(())
             }
         }
@@ -18953,7 +19019,7 @@ pub struct FeatureSetDefaults {
         serde(
             rename = "defaults",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub defaults: ::buffa::alloc::vec::Vec<
@@ -19807,7 +19873,7 @@ pub struct SourceCodeInfo {
         serde(
             rename = "location",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub location: ::buffa::alloc::vec::Vec<source_code_info::Location>,
@@ -19999,6 +20065,7 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
                 mut map: __A,
             ) -> ::core::result::Result<(), __A::Error> {
                 let __r = self.0;
+                let mut __ext_records = ::buffa::__private::ExtRecordsAcc::new();
                 let mut __seen = [false; 1usize];
                 while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
                 {
@@ -20015,19 +20082,23 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
                             );
                         }
                         __k if __k.starts_with('[') && __k.ends_with(']') => {
+                            let __ext_before_buf = ::buffa::__private::json_budget_snapshot();
                             let ::buffa::json_helpers::buffered::BufferedValue(__v) = map
                                 .next_value()?;
-                            match ::buffa::extension_registry::deserialize_extension_key(
+                            let __ext_refund_buf = ::buffa::__private::JsonBudgetRefundGuard::from_snapshot(
+                                __ext_before_buf,
+                            );
+                            let __ext_res = ::buffa::extension_registry::deserialize_extension_key(
                                 "google.protobuf.SourceCodeInfo",
                                 __k,
                                 __v,
-                            ) {
+                            );
+                            ::core::mem::drop(__ext_refund_buf);
+                            match __ext_res {
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Ok(__recs),
                                 ) => {
-                                    for __rec in __recs {
-                                        __r.__buffa_unknown_fields.push(__rec);
-                                    }
+                                    __ext_records.extend_charged::<__A::Error>(__recs)?;
                                 }
                                 ::core::option::Option::Some(
                                     ::core::result::Result::Err(__e),
@@ -20044,6 +20115,7 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
                         }
                     }
                 }
+                __ext_records.drain_into(&mut __r.__buffa_unknown_fields);
                 Ok(())
             }
         }
@@ -20267,7 +20339,7 @@ pub mod source_code_info {
                 rename = "leadingDetachedComments",
                 alias = "leading_detached_comments",
                 skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-                deserialize_with = "::buffa::json_helpers::null_as_default"
+                deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
             )
         )]
         pub leading_detached_comments: ::buffa::alloc::vec::Vec<
@@ -20690,7 +20762,7 @@ pub mod source_code_info {
                                 ::buffa::__next_value_into!(
                                     map, __r.leading_detached_comments, ::buffa::alloc::vec::Vec
                                     < ::buffa::alloc::string::String >,
-                                    ::buffa::json_helpers::null_as_default
+                                    ::buffa::json_helpers::repeated_null_as_default
                                 );
                             }
                             _ => {
@@ -20772,7 +20844,7 @@ pub struct GeneratedCodeInfo {
         serde(
             rename = "annotation",
             skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
-            deserialize_with = "::buffa::json_helpers::null_as_default"
+            deserialize_with = "::buffa::json_helpers::repeated_null_as_default"
         )
     )]
     pub annotation: ::buffa::alloc::vec::Vec<generated_code_info::Annotation>,

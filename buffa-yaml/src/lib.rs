@@ -51,6 +51,17 @@
 //! deeply-aliased document can consume disproportionate memory and CPU
 //! ("billion laughs"). Bound the size of untrusted input before passing it to
 //! [`from_str`], [`from_slice`], or [`from_reader`].
+//!
+//! Because `buffa-yaml` drives buffa's generated `serde::Deserialize` impls,
+//! [`buffa::json::JsonParseOptions::element_memory_limit`] (default 32 MiB per
+//! container, or shared across the whole message tree inside
+//! [`buffa::json::with_json_parse_options`]) and
+//! [`buffa::json::JsonParseOptions::recursion_limit`] (default 100) apply
+//! directly to YAML decoding as well. [`from_str`], [`from_slice`], and
+//! [`from_reader`] automatically install a shared document-wide budget scope
+//! when none is active (bounding YAML alias expansion across the whole tree);
+//! wrap untrusted parses in [`buffa::json::with_json_parse_options`] to tighten
+//! or raise either limit.
 
 mod decode;
 mod encode;
@@ -623,5 +634,68 @@ mod tests {
         };
         let err = to_writer(FailingIo, &msg).expect_err("should fail");
         assert_forwards_io_source(&err);
+    }
+
+    #[test]
+    fn yaml_respects_json_parse_options_recursion_and_element_memory_limits() {
+        use buffa::json::{with_json_parse_options, JsonParseOptions};
+        use buffa_types::google::protobuf::{ListValue, Value};
+
+        // Recursion limit protects YAML even though serde_norway has no depth cap.
+        let deep_yaml = format!("{}null{}", "[".repeat(15), "]".repeat(15));
+        let err = with_json_parse_options(&JsonParseOptions::new().recursion_limit(10), || {
+            from_str::<Value>(&deep_yaml)
+        })
+        .expect_err("15-deep YAML sequence must exceed recursion_limit=10");
+        assert!(
+            err.to_string().contains("recursion limit exceeded"),
+            "unexpected error: {err}"
+        );
+
+        // Element memory limit bounds YAML sequences too.
+        let elem_size = core::mem::size_of::<Value>();
+        let err = with_json_parse_options(
+            &JsonParseOptions::new().element_memory_limit(elem_size * 2),
+            || from_str::<ListValue>("- 1\n- 2\n- 3\n"),
+        )
+        .expect_err("3-item YAML list must exceed 2-item budget");
+        assert!(
+            err.to_string().contains("element memory limit exceeded"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn yaml_alias_bomb_bounded_by_default_shared_scope() {
+        use buffa_types::google::protobuf::Value;
+
+        // 3-level alias amplification staying well below serde_norway's alias
+        // repetition limit (~200 alias refs total) while expanding a ~2 KiB
+        // input into >1,000,000 Value slots (~64 MiB > 32 MiB default budget).
+        let leaf = (0..100).map(|_| "1").collect::<Vec<_>>().join(", ");
+        let refs_a = (0..100).map(|_| "*a").collect::<Vec<_>>().join(", ");
+        let refs_b = (0..100).map(|_| "*b").collect::<Vec<_>>().join(", ");
+        let yaml = format!("a: &a [{leaf}]\nb: &b [{refs_a}]\nc: [{refs_b}]\n");
+        let err = from_str::<Value>(&yaml)
+            .expect_err("YAML alias bomb must be rejected by default shared budget");
+        assert!(
+            err.to_string().contains("element memory limit exceeded"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn yaml_tagged_repeated_and_map_fields_still_decode() {
+        use buffa_test::json_types::{Nested, WithMap};
+
+        let nested: Nested = from_str("items: !custom\n  - stringVal: a\n  - stringVal: b\n")
+            .expect("tagged YAML repeated field must decode");
+        assert_eq!(nested.items.len(), 2);
+        assert_eq!(nested.items[0].string_val, "a");
+        assert_eq!(nested.items[1].string_val, "b");
+
+        let map_msg: WithMap =
+            from_str("labels: !custom\n  k: v\n").expect("tagged YAML map field must decode");
+        assert_eq!(map_msg.labels.get("k").map(String::as_str), Some("v"));
     }
 }

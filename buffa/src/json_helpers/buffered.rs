@@ -20,9 +20,12 @@
 //! value deeper than `serde_json` allows in one parse.
 //!
 //! The types in this module build the same `Value` and read every object key
-//! as data, at every depth. They set no depth limit of their own. The depth of
-//! what they build is the depth that the deserializer allows, which is 128
-//! for `serde_json` by default.
+//! as data, at every depth. Each nested object or array consumes one level of
+//! the active [`JsonParseOptions::recursion_limit`](crate::json::JsonParseOptions::recursion_limit)
+//! (default [`RECURSION_LIMIT`](crate::RECURSION_LIMIT), 100) and charges its
+//! entries against [`JsonParseOptions::element_memory_limit`](crate::json::JsonParseOptions::element_memory_limit),
+//! in addition to whatever structural limit the underlying deserializer enforces
+//! (128 for `serde_json` by default).
 //!
 //! `buffa` buffers through them where a proto3 JSON shape cannot be decoded in
 //! one pass. A `google.protobuf.Any` names its type in `@type`, which can
@@ -129,9 +132,11 @@ impl From<BufferedObject> for Map<String, Value> {
 ///
 /// # Errors
 ///
-/// Returns an error if `deserializer` fails, for example when `serde_json`
-/// finds input nested past its recursion limit. Returns an error if
-/// `deserializer` produces a value that a `Value` cannot hold, such as bytes.
+/// Returns an error if `deserializer` fails, if nesting exceeds the active
+/// [`JsonParseOptions::recursion_limit`](crate::json::JsonParseOptions::recursion_limit)
+/// (or the deserializer's own recursion limit), if buffered elements exceed
+/// [`JsonParseOptions::element_memory_limit`](crate::json::JsonParseOptions::element_memory_limit),
+/// or if `deserializer` produces a value that a `Value` cannot hold, such as bytes.
 ///
 /// # Examples
 ///
@@ -205,9 +210,13 @@ impl<'de> Deserialize<'de> for BufferedObject {
 }
 
 fn read_object<'de, A: MapAccess<'de>>(mut map: A) -> Result<Map<String, Value>, A::Error> {
+    let _depth = crate::json::enter_recursion()?;
+    let mut local_used = 0usize;
+    let entry_size = core::mem::size_of::<(String, Value)>();
     let mut out = Map::new();
     while let Some(key) = map.next_key::<String>()? {
         let BufferedValue(value) = map.next_value()?;
+        crate::json::charge_element_memory(&mut local_used, entry_size)?;
         out.insert(key, value);
     }
     Ok(out)
@@ -337,6 +346,7 @@ impl<'de> Visitor<'de> for ValueVisitor {
     }
 
     fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        let _depth = crate::json::enter_recursion()?;
         BufferedValue::deserialize(d).map(|BufferedValue(v)| v)
     }
 
@@ -345,8 +355,12 @@ impl<'de> Visitor<'de> for ValueVisitor {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+        let _depth = crate::json::enter_recursion()?;
+        let mut local_used = 0usize;
+        let elem_size = core::mem::size_of::<Value>();
         let mut out = Vec::new();
         while let Some(BufferedValue(element)) = seq.next_element()? {
+            crate::json::charge_element_memory(&mut local_used, elem_size)?;
             out.push(element);
         }
         Ok(Value::Array(out))
@@ -439,6 +453,7 @@ fn read_charging_object<'de, A: MapAccess<'de>>(
     mut map: A,
     budget: Budget<'_>,
 ) -> Result<Map<String, Value>, A::Error> {
+    let _depth = crate::json::enter_recursion()?;
     let mut out = Map::new();
     while let Some(key) = map.next_key::<String>()? {
         let value = map.next_value_seed(ChargingValue(budget))?;
@@ -512,10 +527,12 @@ impl<'de> Visitor<'de> for ChargingValueVisitor<'_> {
     // The values inside a container go through the charging seed, so the
     // whole subtree draws on the one budget.
     fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        let _depth = crate::json::enter_recursion()?;
         ChargingValue(self.0).deserialize(d)
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+        let _depth = crate::json::enter_recursion()?;
         let budget = self.0;
         let mut out = Vec::new();
         while let Some(element) = seq.next_element_seed(ChargingValue(budget))? {
@@ -629,15 +646,28 @@ mod tests {
 
     #[test]
     fn nested_raw_value_strings_do_not_add_depth() {
-        // Parsed as JSON, this is 3 * 121 levels deep. As data it is 120
-        // arrays around one object.
-        let text = nested_raw_values(3, 120);
+        // Parsed as JSON, this is 3 * 96 = 288 levels deep. As data it is 95
+        // arrays around one object (depth 96, within buffa's default 100 limit).
+        let text = nested_raw_values(3, 95);
         let value = buffer(&text).unwrap();
-        assert_eq!(depth(&value), 121);
+        assert_eq!(depth(&value), 96);
 
-        let too_deep = nested_raw_values(1, 128);
+        let too_deep = nested_raw_values(1, 101);
         let err = buffer(&too_deep).unwrap_err();
         assert!(err.to_string().contains("recursion limit"), "{err}");
+
+        #[cfg(feature = "std")]
+        {
+            let opts = crate::json::JsonParseOptions::new().recursion_limit(128);
+            let deep_120 = nested_raw_values(3, 120);
+            let value = crate::json::with_json_parse_options(&opts, || buffer(&deep_120)).unwrap();
+            assert_eq!(depth(&value), 121);
+
+            let too_deep_128 = nested_raw_values(1, 128);
+            let err =
+                crate::json::with_json_parse_options(&opts, || buffer(&too_deep_128)).unwrap_err();
+            assert!(err.to_string().contains("recursion limit"), "{err}");
+        }
     }
 
     #[test]

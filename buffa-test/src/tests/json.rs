@@ -830,7 +830,18 @@ fn test_json_nested_messages_fit_the_stack() {
         let json = format!("{}{{}}{}", open.repeat(levels), close.repeat(levels));
         std::thread::Builder::new()
             .stack_size(2 << 20)
-            .spawn(move || serde_json::from_str::<Deep>(&json).map(drop))
+            .spawn(move || {
+                // The default budget rejects 125 nested messages. Exercise
+                // the same stack boundary with a budget that admits the input.
+                if u32::try_from(levels).unwrap() > buffa::RECURSION_LIMIT {
+                    let error = serde_json::from_str::<Deep>(&json).unwrap_err();
+                    assert!(buffa::json::is_recursion_limit_error(&error), "{error}");
+                }
+                let options = buffa::json::JsonParseOptions::new().recursion_limit(128);
+                buffa::json::with_json_parse_options(&options, || {
+                    serde_json::from_str::<Deep>(&json).map(drop)
+                })
+            })
             .unwrap()
             .join()
             .unwrap()

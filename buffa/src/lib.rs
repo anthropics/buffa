@@ -301,6 +301,273 @@ pub mod __private {
         crate::json::strict_any_type_urls()
     }
 
+    /// Charge `bytes` against the active JSON/YAML element-memory budget.
+    #[cfg(feature = "json")]
+    #[inline]
+    pub fn charge_json_element_memory<E: serde::de::Error>(
+        local_used: &mut usize,
+        bytes: usize,
+    ) -> Result<(), E> {
+        crate::json::charge_element_memory(local_used, bytes)
+    }
+
+    /// Snapshot the remaining shared JSON element-memory budget (if in a scope).
+    #[cfg(feature = "json")]
+    #[inline]
+    #[must_use]
+    pub fn json_budget_snapshot() -> Option<usize> {
+        crate::json::budget_snapshot()
+    }
+
+    /// Refund temporary JSON buffer charges to the active shared budget.
+    #[cfg(feature = "json")]
+    #[inline]
+    pub fn refund_json_element_memory(bytes: usize) {
+        crate::json::refund_element_memory(bytes);
+    }
+
+    /// Opaque RAII recursion guard returned by [`enter_json_recursion`].
+    #[cfg(feature = "json")]
+    #[must_use]
+    pub struct JsonRecursionGuard(
+        #[allow(dead_code)] crate::json::RecursionGuard,
+        core::marker::PhantomData<*mut ()>,
+    );
+
+    /// Enter one level of JSON/YAML message or container recursion.
+    #[cfg(feature = "json")]
+    #[inline]
+    pub fn enter_json_recursion<E: serde::de::Error>() -> Result<JsonRecursionGuard, E> {
+        crate::json::enter_recursion()
+            .map(|guard| JsonRecursionGuard(guard, core::marker::PhantomData))
+    }
+
+    /// `DeserializeSeed` for an unboxed nested message (e.g. a non-boxed oneof
+    /// message variant) that enforces `recursion_limit` only when a non-null
+    /// value is present.
+    #[cfg(feature = "json")]
+    pub struct NestedMessageSeed<T>(core::marker::PhantomData<fn() -> T>);
+
+    #[cfg(feature = "json")]
+    impl<T> NestedMessageSeed<T> {
+        /// Create a new seed.
+        #[inline]
+        #[must_use]
+        pub fn new() -> Self {
+            Self(core::marker::PhantomData)
+        }
+    }
+
+    #[cfg(feature = "json")]
+    impl<T> Default for NestedMessageSeed<T> {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    #[cfg(feature = "json")]
+    impl<'de, T: serde::Deserialize<'de>> serde::de::DeserializeSeed<'de> for NestedMessageSeed<T> {
+        type Value = T;
+        #[inline]
+        fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<T, D::Error> {
+            let _depth = crate::json::enter_recursion()?;
+            T::deserialize(d)
+        }
+    }
+
+    /// `DeserializeSeed` for a boxed nested message (e.g. a boxed oneof
+    /// message variant) that enforces `recursion_limit` and charges
+    /// `<P as ProtoBox<T>>::HEAP_FOOTPRINT` before deserializing `T`.
+    #[cfg(feature = "json")]
+    pub struct NestedBoxedMessageSeed<T, P>(core::marker::PhantomData<fn() -> (T, P)>);
+
+    #[cfg(feature = "json")]
+    impl<T, P> NestedBoxedMessageSeed<T, P> {
+        /// Create a new seed.
+        #[inline]
+        #[must_use]
+        pub fn new() -> Self {
+            Self(core::marker::PhantomData)
+        }
+    }
+
+    #[cfg(feature = "json")]
+    impl<T, P> Default for NestedBoxedMessageSeed<T, P> {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    #[cfg(feature = "json")]
+    impl<'de, T, P> serde::de::DeserializeSeed<'de> for NestedBoxedMessageSeed<T, P>
+    where
+        T: serde::Deserialize<'de>,
+        P: crate::ProtoBox<T>,
+    {
+        type Value = T;
+        #[inline]
+        fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<T, D::Error> {
+            let _depth = crate::json::enter_recursion()?;
+            if P::HEAP_FOOTPRINT > 0 {
+                let mut local = 0usize;
+                crate::json::charge_element_memory(&mut local, P::HEAP_FOOTPRINT)?;
+            }
+            T::deserialize(d)
+        }
+    }
+
+    /// Clamp a serde `size_hint` for elements of type `T` to both a fixed cap
+    /// and the active JSON element-memory budget.
+    #[cfg(feature = "json")]
+    #[inline]
+    #[must_use]
+    pub fn clamp_json_size_hint<T>(hint: Option<usize>, local_used: usize) -> usize {
+        crate::json_helpers::clamp_size_hint_for::<T>(hint, local_used)
+    }
+
+    /// Run `f` inside a shared JSON/YAML element-memory and recursion scope if
+    /// no scope is already active; preserves any caller-active scope.
+    #[cfg(all(feature = "json", feature = "std"))]
+    #[inline]
+    pub fn with_default_json_budget_if_unscoped<T>(f: impl FnOnce() -> T) -> T {
+        crate::json::with_default_budget_if_unscoped(f)
+    }
+
+    /// Prefix classifier for element-memory limit error messages.
+    #[cfg(feature = "json")]
+    #[inline]
+    #[must_use]
+    pub fn is_element_memory_limit_message(msg: &str) -> bool {
+        crate::json::is_element_memory_limit_message(msg)
+    }
+
+    /// Prefix classifier for recursion limit error messages.
+    #[cfg(feature = "json")]
+    #[inline]
+    #[must_use]
+    pub fn is_recursion_limit_message(msg: &str) -> bool {
+        crate::json::is_recursion_limit_message(msg)
+    }
+
+    /// RAII guard that refunds temporary buffered element-memory charges taken
+    /// between `before_snapshot` and the point `from_snapshot` is constructed.
+    #[cfg(feature = "json")]
+    pub struct JsonBudgetRefundGuard {
+        scope_id: u64,
+        thread: core::marker::PhantomData<*mut ()>,
+        delta: usize,
+    }
+
+    #[cfg(feature = "json")]
+    impl JsonBudgetRefundGuard {
+        /// Compute the temporary delta spent since `before` and refund it on drop.
+        #[inline]
+        #[must_use]
+        pub fn from_snapshot(before: Option<usize>) -> Self {
+            let cost = before
+                .zip(crate::json::budget_snapshot())
+                .map_or(0, |(b, a)| b.saturating_sub(a));
+            Self {
+                delta: cost,
+                scope_id: crate::json::budget_scope_id(),
+                thread: core::marker::PhantomData,
+            }
+        }
+    }
+
+    #[cfg(feature = "json")]
+    impl Drop for JsonBudgetRefundGuard {
+        fn drop(&mut self) {
+            if crate::json::budget_scope_id() == self.scope_id {
+                crate::json::refund_element_memory(self.delta);
+            }
+        }
+    }
+
+    /// Memory footprint charged for a single retained [`UnknownField`](crate::UnknownField)
+    /// decoded from JSON/YAML: its fixed slot size plus any heap bytes owned
+    /// by `LengthDelimited` payloads.
+    #[cfg(feature = "json")]
+    #[inline]
+    #[must_use]
+    pub fn unknown_field_footprint(field: &crate::UnknownField) -> usize {
+        fn cost(field: &crate::UnknownField, remaining: u32) -> Option<usize> {
+            let slot = core::mem::size_of::<crate::UnknownField>();
+            match &field.data {
+                crate::UnknownFieldData::LengthDelimited(bytes) => slot.checked_add(bytes.len()),
+                crate::UnknownFieldData::Group(children) => {
+                    let next = remaining.checked_sub(1)?;
+                    children
+                        .iter()
+                        .try_fold(slot, |sum, child| sum.checked_add(cost(child, next)?))
+                }
+                _ => Some(slot),
+            }
+        }
+        // A custom extension can supply records that bypassed wire decoding.
+        // Never traverse an unbounded tree, even for a size estimate.
+        cost(field, crate::RECURSION_LIMIT).unwrap_or(usize::MAX)
+    }
+
+    /// Accumulator for decoded JSON extension records that charges each
+    /// retained [`UnknownField`](crate::UnknownField) (including its
+    /// `LengthDelimited` payload bytes) against the active element-memory budget.
+    #[cfg(feature = "json")]
+    pub struct ExtRecordsAcc {
+        records: alloc::vec::Vec<crate::UnknownField>,
+        local_used: usize,
+    }
+
+    #[cfg(feature = "json")]
+    impl ExtRecordsAcc {
+        /// Create an empty accumulator.
+        #[inline]
+        #[must_use]
+        pub fn new() -> Self {
+            Self {
+                records: alloc::vec::Vec::new(),
+                local_used: 0,
+            }
+        }
+
+        /// Charge and append `records`.
+        pub fn extend_charged<E: serde::de::Error>(
+            &mut self,
+            records: alloc::vec::Vec<crate::UnknownField>,
+        ) -> Result<(), E> {
+            for rec in records {
+                let cost = unknown_field_footprint(&rec);
+                crate::json::charge_element_memory(&mut self.local_used, cost)?;
+                self.records.push(rec);
+            }
+            Ok(())
+        }
+
+        /// Move all accumulated records into `target`.
+        #[inline]
+        pub fn drain_into(self, target: &mut crate::UnknownFields) {
+            for rec in self.records {
+                target.push(rec);
+            }
+        }
+
+        /// Convert accumulated records into [`UnknownFields`](crate::UnknownFields).
+        #[inline]
+        #[must_use]
+        pub fn into_unknown_fields(self) -> crate::UnknownFields {
+            let mut out = crate::UnknownFields::new();
+            self.drain_into(&mut out);
+            out
+        }
+    }
+
+    #[cfg(feature = "json")]
+    impl Default for ExtRecordsAcc {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
     /// The memory one element of a repeated field occupies in the collection
     /// holding it, for charging against
     /// [`DecodeContext::register_element_memory`](crate::DecodeContext::register_element_memory).

@@ -503,11 +503,19 @@ impl serde::Serialize for Any {
 #[cfg(feature = "json")]
 impl<'de> serde::Deserialize<'de> for Any {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // Track the budget consumed while buffering the temporary `Any` object
+        // so it can be returned once the inner payload is decoded into wire
+        // bytes (avoiding double-charging the payload's elements).
+        // `BufferedObject` enforces one level of `enter_json_recursion()` while
+        // buffering the outer object and drops its guard before `from_json`
+        // enters its own guard below, so flat `Any` is not double-counted.
+        let before_buffer = buffa::__private::json_budget_snapshot();
         // Buffer the entire object so @type can appear at any position.
         // `BufferedObject`, never `serde_json::Map`'s own `Deserialize`:
         // see `buffa::json_helpers::buffered`.
         let buffa::json_helpers::buffered::BufferedObject(mut obj) =
             serde::Deserialize::deserialize(d)?;
+        let _refund = buffa::__private::JsonBudgetRefundGuard::from_snapshot(before_buffer);
 
         let type_url = match obj.remove("@type") {
             Some(serde_json::Value::String(s)) => s,
@@ -558,11 +566,13 @@ impl<'de> serde::Deserialize<'de> for Any {
                         "Any with WKT type {type_url:?} has unexpected field {field:?}"
                     )));
                 }
+                let _depth = buffa::__private::enter_json_recursion()?;
                 let _depth_guard = buffa::type_registry::enter_parse_expansion(&json_val)
                     .map_err(serde::de::Error::custom)?;
                 from_json(json_val).map_err(serde::de::Error::custom)?
             }
             Some((from_json, false)) => {
+                let _depth = buffa::__private::enter_json_recursion()?;
                 let json_obj = serde_json::Value::Object(obj);
                 let _depth_guard = buffa::type_registry::enter_parse_expansion(&json_obj)
                     .map_err(serde::de::Error::custom)?;
