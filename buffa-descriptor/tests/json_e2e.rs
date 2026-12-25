@@ -790,3 +790,17 @@ fn generated_enum_unknown_name_error_omits_the_value() {
     let err = serde_json::from_str::<Edition>(r#""PURPLE""#).unwrap_err();
     assert_eq!(err.to_string(), "unknown enum name at line 1 column 8");
 }
+
+#[test]
+fn reflective_enum_list_rejects_fractional_scalars_without_echoing_them() {
+    let p = pool();
+    let index = p.message_index("reflect.test.Containers").unwrap();
+    let error = DynamicMessage::from_json(p, index, r#"{"colors":874123.25}"#)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.starts_with("expected a protobuf list or null"),
+        "{error}"
+    );
+    assert!(!error.contains("874123"));
+}

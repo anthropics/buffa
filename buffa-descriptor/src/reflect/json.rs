@@ -1024,7 +1024,7 @@ impl<'de> DeserializeSeed<'de> for FieldSeed<'_> {
                     budget: self.budget,
                 };
                 if d.is_human_readable() {
-                    d.deserialize_any(visitor)
+                    json_helpers::number::deserialize_any(d, visitor)
                 } else {
                     d.deserialize_seq(visitor)
                 }
