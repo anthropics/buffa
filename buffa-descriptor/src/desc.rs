@@ -424,8 +424,11 @@ impl MessageDescriptor {
         if let [(_, idx)] = entries {
             return self.fields.get(*idx as usize);
         }
+        // The first entry is the proto name, if a field has it. Those behind it
+        // are JSON names in declaration order, so two entries decide.
         let idx = entries
             .iter()
+            .take(2)
             .map(|&(_, idx)| idx)
             .filter(|&idx| {
                 self.fields
