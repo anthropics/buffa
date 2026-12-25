@@ -879,6 +879,22 @@ fn main() {
         .compile()
         .expect("buffa_build failed for view_json protos");
 
+    // google.protobuf.NullValue outside a oneof, in proto3, edition 2023 and
+    // proto2 field shapes. Views on so the view Serialize impls are covered;
+    // strict_utf8_mapping turns the editions file's NONE key into a bytes key.
+    buffa_build::Config::new()
+        .files(&[
+            "protos/null_value_json.proto",
+            "protos/null_value_json_editions.proto",
+            "protos/null_value_json_proto2.proto",
+        ])
+        .includes(&["protos/"])
+        .generate_views(true)
+        .generate_json(true)
+        .strict_utf8_mapping(true)
+        .compile()
+        .expect("buffa_build failed for null_value_json protos");
+
     // Proto2 + JSON — closed-enum JSON helpers (map_closed_enum,
     // repeated_closed_enum, closed_enum). Proto2 enums are always closed.
     buffa_build::Config::new()
@@ -1099,6 +1115,7 @@ fn main() {
         .files(&["protos/skip_debug.proto"])
         .includes(&["protos/"])
         .generate_views(true)
+        .lazy_views(true)
         .skip_debug(&[".skip_debug.Token", ".skip_debug.Level"])
         .compile()
         .expect("buffa_build failed for skip_debug.proto");
@@ -1383,6 +1400,20 @@ fn main() {
         .generate_text(true)
         .compile()
         .expect("buffa_build failed for group_ext.proto");
+
+    // Text-format names of editions DELIMITED fields: only a field whose
+    // type is nested in its own message is group-like. Assertions live in
+    // `src/tests/textproto.rs`.
+    buffa_build::Config::new()
+        .files(&[
+            "protos/group_like_text.proto",
+            "protos/group_like_text_dep.proto",
+        ])
+        .includes(&["protos/"])
+        .generate_views(false)
+        .generate_text(true)
+        .compile()
+        .expect("buffa_build failed for group_like_text.proto");
 
     // MessageSet wire format — legacy group-wrapped extension encoding.
     // Gated behind `allow_message_set(true)`; default is a codegen error.

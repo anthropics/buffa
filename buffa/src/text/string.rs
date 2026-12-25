@@ -28,6 +28,10 @@ use alloc::borrow::Cow;
 use alloc::vec::Vec;
 use core::fmt::Write;
 
+// Copy only the plain prefix at the start of each literal. Scanning after each
+// escape adds overhead to escape-heavy strings.
+const BULK_COPY_MIN_RUN: usize = 32;
+
 /// Error returned by [`unescape`] and [`unescape_str`].
 ///
 /// Its `Display` text is the [`BadEscape`](Self::BadEscape) string, or
@@ -74,6 +78,22 @@ pub fn unescape(raw: &str) -> Result<Vec<u8>, UnescapeError> {
             None => return Err(UnescapeError::BadEscape("unterminated string")),
         };
         s = &s[1..];
+        if s.len() > BULK_COPY_MIN_RUN {
+            if let Some(&first) = s.first() {
+                if first != quote && first != b'\\' && first != b'\n' && first != 0 {
+                    // Long strings without escapes are common. Copy the first
+                    // plain run once, then let the parser handle its boundary.
+                    let end = s
+                        .iter()
+                        .position(|&b| b == quote || b == b'\\' || b == b'\n' || b == 0)
+                        .unwrap_or(s.len());
+                    if end >= BULK_COPY_MIN_RUN {
+                        out.extend_from_slice(&s[..end]);
+                        s = &s[end..];
+                    }
+                }
+            }
+        }
         loop {
             match s.first() {
                 None => return Err(UnescapeError::BadEscape("unterminated string")),
@@ -296,7 +316,25 @@ pub fn escape_bytes<W: Write + ?Sized>(bytes: &[u8], w: &mut W) -> core::fmt::Re
 /// Propagates [`core::fmt::Error`] from the underlying writer.
 pub fn escape_str<W: Write + ?Sized>(s: &str, w: &mut W) -> core::fmt::Result {
     w.write_char('"')?;
-    for c in s.chars() {
+    // The common case for long text fields needs no escaping. Check bytes
+    // first so we can write the whole UTF-8 string through one call.
+    let mut remaining = s;
+    if remaining.len() >= 16 {
+        if let Some(first_escape) = remaining
+            .bytes()
+            .position(|b| b == b'"' || b == b'\\' || b < 0x20 || b == 0x7F)
+        {
+            // These escaped bytes are ASCII, so this index is a UTF-8 boundary.
+            if first_escape > 0 {
+                w.write_str(&remaining[..first_escape])?;
+            }
+            remaining = &remaining[first_escape..];
+        } else {
+            w.write_str(remaining)?;
+            return w.write_char('"');
+        }
+    }
+    for c in remaining.chars() {
         match c {
             '"' => w.write_str("\\\"")?,
             '\\' => w.write_str("\\\\")?,
@@ -341,6 +379,44 @@ mod tests {
             alloc::format!("{}", unescape(r#""\xzz""#).unwrap_err()),
             r"invalid \x escape"
         );
+    }
+
+    #[test]
+    fn unescape_bulk_copies_long_plain_runs() {
+        let first = "café 😀 ".repeat(256);
+        let second = "abc\"xyz".repeat(256);
+        let raw = alloc::format!("\"{first}\\n\" '{second}'");
+        let expected = alloc::format!("{first}\n{second}");
+        assert_eq!(unescape(&raw).unwrap(), expected.as_bytes());
+        assert_eq!(unescape_str(&raw).unwrap(), expected);
+    }
+
+    #[test]
+    fn unescape_bulk_plain_run_keeps_newline_error() {
+        for special in ['\n', '\0'] {
+            let raw = alloc::format!("\"{}{special}\"", "x".repeat(512));
+            assert_eq!(
+                unescape(&raw),
+                Err(UnescapeError::BadEscape(
+                    "raw newline/NUL in string literal"
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn unescape_bulk_threshold_keeps_adjacent_escapes() {
+        for plain_len in [
+            BULK_COPY_MIN_RUN - 1,
+            BULK_COPY_MIN_RUN,
+            BULK_COPY_MIN_RUN + 1,
+        ] {
+            let first = "x".repeat(plain_len);
+            let last = "y".repeat(64);
+            let raw = alloc::format!("\"{first}\\n{last}\"");
+            let expected = alloc::format!("{first}\n{last}");
+            assert_eq!(unescape(&raw).unwrap(), expected.as_bytes());
+        }
     }
 
     #[test]
@@ -548,6 +624,46 @@ mod tests {
         let mut out = String::new();
         escape_str("\x01\x7F", &mut out).unwrap();
         assert_eq!(out, r#""\001\177""#);
+    }
+
+    #[test]
+    fn escape_str_writes_long_plain_utf8_as_one_chunk() {
+        struct CountingWriter {
+            text: String,
+            writes: usize,
+        }
+
+        impl core::fmt::Write for CountingWriter {
+            fn write_str(&mut self, s: &str) -> core::fmt::Result {
+                self.writes += 1;
+                self.text.push_str(s);
+                Ok(())
+            }
+        }
+
+        let input = "A long plain UTF-8 string with café and 😀";
+        let mut writer = CountingWriter {
+            text: String::new(),
+            writes: 0,
+        };
+        escape_str(input, &mut writer).unwrap();
+        assert_eq!(writer.text, alloc::format!("\"{input}\""));
+        // One write for each quote, one for all the string contents.
+        assert_eq!(writer.writes, 3);
+    }
+
+    #[test]
+    fn escape_str_long_string_with_escapes_still_roundtrips() {
+        let input = format!(
+            "{} with an embedded quote \" and newline\n plus a backslash\\",
+            "café 😀 ".repeat(4)
+        );
+        let mut out = String::new();
+        escape_str(&input, &mut out).unwrap();
+        assert_eq!(unescape_str(&out).unwrap(), input);
+        assert!(out.contains("\\n"));
+        assert!(out.contains("\\\""));
+        assert!(out.contains("\\\\"));
     }
 
     #[test]
