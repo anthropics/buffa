@@ -1301,8 +1301,7 @@ impl DynamicMessage {
     /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](buffa::DEFAULT_ELEMENT_MEMORY_LIMIT) if
     /// that is larger. It covers the elements of repeated and map fields. The
     /// singular messages that `M` stores behind a pointer have a limit of their
-    /// own, which is 8 times that: 1,024 bytes for each encoded byte, and at
-    /// least 256 MiB.
+    /// own, which is the same, but at least 256 MiB.
     ///
     /// So the result can use much more memory than the snapshot: an empty
     /// message in a oneof is about 4 encoded bytes and takes the `size_of` of its
@@ -1323,8 +1322,9 @@ impl DynamicMessage {
         let (element_memory_limit, unknown_field_limit) = Self::bridge_memory_limits(bytes.len());
         let elements = core::cell::Cell::new(element_memory_limit);
         // The element factor is too small for a wide message in a oneof, which
-        // can be a few encoded bytes.
-        let boxed_messages = core::cell::Cell::new(element_memory_limit.saturating_mul(8));
+        // can be a few encoded bytes. A fixed floor lets those through without
+        // raising what a larger input can reach.
+        let boxed_messages = core::cell::Cell::new(element_memory_limit.max(256 << 20));
         let unknown_fields = core::cell::Cell::new(unknown_field_limit);
         let ctx = buffa::DecodeContext::new(buffa::RECURSION_LIMIT, &unknown_fields)
             .with_element_memory(&elements)
