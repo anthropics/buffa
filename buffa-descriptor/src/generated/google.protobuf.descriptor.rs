@@ -611,8 +611,8 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut FileDescriptorSet);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut FileDescriptorSet);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -674,7 +674,7 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorSet {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_map(__visitor)
     }
 }
@@ -1568,8 +1568,8 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorProto {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut FileDescriptorProto);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut FileDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -1740,7 +1740,7 @@ impl<'de> ::serde::Deserialize<'de> for FileDescriptorProto {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct(
             "FileDescriptorProto",
             &[
@@ -2457,8 +2457,8 @@ impl<'de> ::serde::Deserialize<'de> for DescriptorProto {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut DescriptorProto);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut DescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -2602,7 +2602,7 @@ impl<'de> ::serde::Deserialize<'de> for DescriptorProto {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct(
             "DescriptorProto",
             &[
@@ -2909,8 +2909,8 @@ pub mod descriptor_proto {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __Visitor<'a>(&'a mut ExtensionRange);
-            impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+            struct __BuffaVisitor<'a>(&'a mut ExtensionRange);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
                     &self,
@@ -2967,7 +2967,7 @@ pub mod descriptor_proto {
                 }
             }
             ::buffa::Message::clear(place);
-            let __visitor = __Visitor(place);
+            let __visitor = __BuffaVisitor(place);
             d.deserialize_struct(
                 "ExtensionRange",
                 &["start", "end", "options"],
@@ -3213,8 +3213,8 @@ pub mod descriptor_proto {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __Visitor<'a>(&'a mut ReservedRange);
-            impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+            struct __BuffaVisitor<'a>(&'a mut ReservedRange);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
                     &self,
@@ -3261,7 +3261,7 @@ pub mod descriptor_proto {
                 }
             }
             ::buffa::Message::clear(place);
-            let __visitor = __Visitor(place);
+            let __visitor = __BuffaVisitor(place);
             d.deserialize_struct("ReservedRange", &["start", "end"], __visitor)
         }
     }
@@ -3657,8 +3657,8 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut ExtensionRangeOptions);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut ExtensionRangeOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -3752,7 +3752,7 @@ impl<'de> ::serde::Deserialize<'de> for ExtensionRangeOptions {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_map(__visitor)
     }
 }
@@ -4329,8 +4329,8 @@ pub mod extension_range_options {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __Visitor<'a>(&'a mut Declaration);
-            impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+            struct __BuffaVisitor<'a>(&'a mut Declaration);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
                     &self,
@@ -4407,7 +4407,7 @@ pub mod extension_range_options {
                 }
             }
             ::buffa::Message::clear(place);
-            let __visitor = __Visitor(place);
+            let __visitor = __BuffaVisitor(place);
             d.deserialize_struct(
                 "Declaration",
                 &["number", "fullName", "full_name", "type", "reserved", "repeated"],
@@ -5102,8 +5102,8 @@ impl<'de> ::serde::Deserialize<'de> for FieldDescriptorProto {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut FieldDescriptorProto);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut FieldDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -5241,7 +5241,7 @@ impl<'de> ::serde::Deserialize<'de> for FieldDescriptorProto {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct(
             "FieldDescriptorProto",
             &[
@@ -5954,8 +5954,8 @@ impl<'de> ::serde::Deserialize<'de> for OneofDescriptorProto {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut OneofDescriptorProto);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut OneofDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -6001,7 +6001,7 @@ impl<'de> ::serde::Deserialize<'de> for OneofDescriptorProto {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct("OneofDescriptorProto", &["name", "options"], __visitor)
     }
 }
@@ -6445,8 +6445,8 @@ impl<'de> ::serde::Deserialize<'de> for EnumDescriptorProto {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut EnumDescriptorProto);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut EnumDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -6536,7 +6536,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumDescriptorProto {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct(
             "EnumDescriptorProto",
             &[
@@ -6798,8 +6798,8 @@ pub mod enum_descriptor_proto {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __Visitor<'a>(&'a mut EnumReservedRange);
-            impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+            struct __BuffaVisitor<'a>(&'a mut EnumReservedRange);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
                     &self,
@@ -6846,7 +6846,7 @@ pub mod enum_descriptor_proto {
                 }
             }
             ::buffa::Message::clear(place);
-            let __visitor = __Visitor(place);
+            let __visitor = __BuffaVisitor(place);
             d.deserialize_struct("EnumReservedRange", &["start", "end"], __visitor)
         }
     }
@@ -7135,8 +7135,8 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueDescriptorProto {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut EnumValueDescriptorProto);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut EnumValueDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -7192,7 +7192,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueDescriptorProto {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct(
             "EnumValueDescriptorProto",
             &["name", "number", "options"],
@@ -7491,8 +7491,8 @@ impl<'de> ::serde::Deserialize<'de> for ServiceDescriptorProto {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut ServiceDescriptorProto);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut ServiceDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -7549,7 +7549,7 @@ impl<'de> ::serde::Deserialize<'de> for ServiceDescriptorProto {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct(
             "ServiceDescriptorProto",
             &["name", "method", "options"],
@@ -7972,8 +7972,8 @@ impl<'de> ::serde::Deserialize<'de> for MethodDescriptorProto {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut MethodDescriptorProto);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut MethodDescriptorProto);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -8059,7 +8059,7 @@ impl<'de> ::serde::Deserialize<'de> for MethodDescriptorProto {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct(
             "MethodDescriptorProto",
             &[
@@ -9280,8 +9280,8 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut FileOptions);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut FileOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -9545,7 +9545,7 @@ impl<'de> ::serde::Deserialize<'de> for FileOptions {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_map(__visitor)
     }
 }
@@ -10301,8 +10301,8 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut MessageOptions);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut MessageOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -10426,7 +10426,7 @@ impl<'de> ::serde::Deserialize<'de> for MessageOptions {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_map(__visitor)
     }
 }
@@ -11352,8 +11352,8 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut FieldOptions);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut FieldOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -11550,7 +11550,7 @@ impl<'de> ::serde::Deserialize<'de> for FieldOptions {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_map(__visitor)
     }
 }
@@ -12571,8 +12571,8 @@ pub mod field_options {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __Visitor<'a>(&'a mut EditionDefault);
-            impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+            struct __BuffaVisitor<'a>(&'a mut EditionDefault);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
                     &self,
@@ -12619,7 +12619,7 @@ pub mod field_options {
                 }
             }
             ::buffa::Message::clear(place);
-            let __visitor = __Visitor(place);
+            let __visitor = __BuffaVisitor(place);
             d.deserialize_struct("EditionDefault", &["edition", "value"], __visitor)
         }
     }
@@ -13003,8 +13003,8 @@ pub mod field_options {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __Visitor<'a>(&'a mut FeatureSupport);
-            impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+            struct __BuffaVisitor<'a>(&'a mut FeatureSupport);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
                     &self,
@@ -13074,7 +13074,7 @@ pub mod field_options {
                 }
             }
             ::buffa::Message::clear(place);
-            let __visitor = __Visitor(place);
+            let __visitor = __BuffaVisitor(place);
             d.deserialize_struct(
                 "FeatureSupport",
                 &[
@@ -13371,8 +13371,8 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut OneofOptions);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut OneofOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -13444,7 +13444,7 @@ impl<'de> ::serde::Deserialize<'de> for OneofOptions {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_map(__visitor)
     }
 }
@@ -13901,8 +13901,8 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut EnumOptions);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut EnumOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -14005,7 +14005,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumOptions {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_map(__visitor)
     }
 }
@@ -14453,8 +14453,8 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut EnumValueOptions);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut EnumValueOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -14556,7 +14556,7 @@ impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_map(__visitor)
     }
 }
@@ -14921,8 +14921,8 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut ServiceOptions);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut ServiceOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -15004,7 +15004,7 @@ impl<'de> ::serde::Deserialize<'de> for ServiceOptions {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_map(__visitor)
     }
 }
@@ -15425,8 +15425,8 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut MethodOptions);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut MethodOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -15519,7 +15519,7 @@ impl<'de> ::serde::Deserialize<'de> for MethodOptions {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_map(__visitor)
     }
 }
@@ -16204,8 +16204,8 @@ impl<'de> ::serde::Deserialize<'de> for UninterpretedOption {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut UninterpretedOption);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut UninterpretedOption);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -16303,7 +16303,7 @@ impl<'de> ::serde::Deserialize<'de> for UninterpretedOption {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct(
             "UninterpretedOption",
             &[
@@ -16533,8 +16533,8 @@ pub mod uninterpreted_option {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __Visitor<'a>(&'a mut NamePart);
-            impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+            struct __BuffaVisitor<'a>(&'a mut NamePart);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
                     &self,
@@ -16581,7 +16581,7 @@ pub mod uninterpreted_option {
                 }
             }
             ::buffa::Message::clear(place);
-            let __visitor = __Visitor(place);
+            let __visitor = __BuffaVisitor(place);
             d.deserialize_struct(
                 "NamePart",
                 &["namePart", "name_part", "isExtension", "is_extension"],
@@ -17215,8 +17215,8 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSet {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut FeatureSet);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut FeatureSet);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -17355,7 +17355,7 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSet {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_map(__visitor)
     }
 }
@@ -18667,8 +18667,8 @@ pub mod feature_set {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __Visitor<'a>(&'a mut VisibilityFeature);
-            impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+            struct __BuffaVisitor<'a>(&'a mut VisibilityFeature);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
                     &self,
@@ -18695,7 +18695,7 @@ pub mod feature_set {
                 }
             }
             ::buffa::Message::clear(place);
-            let __visitor = __Visitor(place);
+            let __visitor = __BuffaVisitor(place);
             d.deserialize_struct("VisibilityFeature", &[], __visitor)
         }
     }
@@ -19238,8 +19238,8 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSetDefaults {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut FeatureSetDefaults);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut FeatureSetDefaults);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -19296,7 +19296,7 @@ impl<'de> ::serde::Deserialize<'de> for FeatureSetDefaults {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct(
             "FeatureSetDefaults",
             &[
@@ -19637,8 +19637,8 @@ pub mod feature_set_defaults {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __Visitor<'a>(&'a mut FeatureSetEditionDefault);
-            impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+            struct __BuffaVisitor<'a>(&'a mut FeatureSetEditionDefault);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
                     &self,
@@ -19695,7 +19695,7 @@ pub mod feature_set_defaults {
                 }
             }
             ::buffa::Message::clear(place);
-            let __visitor = __Visitor(place);
+            let __visitor = __BuffaVisitor(place);
             d.deserialize_struct(
                 "FeatureSetEditionDefault",
                 &[
@@ -19985,8 +19985,8 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut SourceCodeInfo);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut SourceCodeInfo);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -20048,7 +20048,7 @@ impl<'de> ::serde::Deserialize<'de> for SourceCodeInfo {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_map(__visitor)
     }
 }
@@ -20623,8 +20623,8 @@ pub mod source_code_info {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __Visitor<'a>(&'a mut Location);
-            impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+            struct __BuffaVisitor<'a>(&'a mut Location);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
                     &self,
@@ -20702,7 +20702,7 @@ pub mod source_code_info {
                 }
             }
             ::buffa::Message::clear(place);
-            let __visitor = __Visitor(place);
+            let __visitor = __BuffaVisitor(place);
             d.deserialize_struct(
                 "Location",
                 &[
@@ -20941,8 +20941,8 @@ impl<'de> ::serde::Deserialize<'de> for GeneratedCodeInfo {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut GeneratedCodeInfo);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut GeneratedCodeInfo);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -20979,7 +20979,7 @@ impl<'de> ::serde::Deserialize<'de> for GeneratedCodeInfo {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct("GeneratedCodeInfo", &["annotation"], __visitor)
     }
 }
@@ -21407,8 +21407,8 @@ pub mod generated_code_info {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __Visitor<'a>(&'a mut Annotation);
-            impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+            struct __BuffaVisitor<'a>(&'a mut Annotation);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
                     &self,
@@ -21486,7 +21486,7 @@ pub mod generated_code_info {
                 }
             }
             ::buffa::Message::clear(place);
-            let __visitor = __Visitor(place);
+            let __visitor = __BuffaVisitor(place);
             d.deserialize_struct(
                 "Annotation",
                 &["path", "sourceFile", "source_file", "begin", "end", "semantic"],

@@ -674,9 +674,18 @@ impl<'de, T: Default + serde::Deserialize<'de>, P: ProtoBox<T>> serde::Deseriali
     for MessageField<T, P>
 {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let mut field = Self::none();
-        Self::deserialize_in_place(d, &mut field)?;
-        Ok(field)
+        // serde's `flatten` calls this method, and accepts an optional value only
+        // through `Option`. Generated impls read the field in place instead.
+        use crate::json_helpers::BoxedMessage;
+
+        // Not inlined, so that the message is not on the stack while it is read.
+        #[inline(never)]
+        fn unbox<T: Default, P: ProtoBox<T>>(
+            message: Option<BoxedMessage<T>>,
+        ) -> MessageField<T, P> {
+            message.map(|message| *message.0).into()
+        }
+        Option::<BoxedMessage<T>>::deserialize(d).map(unbox)
     }
 
     fn deserialize_in_place<D: serde::Deserializer<'de>>(

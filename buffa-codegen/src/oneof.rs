@@ -941,15 +941,15 @@ pub(crate) fn oneof_variant_deser(
             // type pins T to either Vec<u8> (default) or bytes::Bytes
             // (use_bytes_type). No shim needed.
             quote! {
-                struct _DeserSeed;
-                impl<'de> ::serde::de::DeserializeSeed<'de> for _DeserSeed {
+                struct __BuffaSeed;
+                impl<'de> ::serde::de::DeserializeSeed<'de> for __BuffaSeed {
                     type Value = #variant_type;
                     fn deserialize<__D: ::serde::Deserializer<'de>>(self, d: __D) -> ::core::result::Result<#variant_type, __D::Error> {
                         #helper::deserialize(d)
                     }
                 }
                 let v: ::core::option::Option<#variant_type> = map.next_value_seed(
-                    ::buffa::json_helpers::NullableDeserializeSeed(_DeserSeed)
+                    ::buffa::json_helpers::NullableDeserializeSeed(__BuffaSeed)
                 )?;
             }
         } else if *is_boxed {

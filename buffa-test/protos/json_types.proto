@@ -151,6 +151,15 @@ message _S {
   }
 }
 
+message __Visitor {
+  __Visitor nested = 1;
+  repeated __Seed items = 2;
+}
+
+message __Seed {
+  map<string, __Visitor> by_name = 1;
+}
+
 // A message that contains itself through every kind of field, and is several
 // KB in size because its other message fields are stored inline.
 message Deep {

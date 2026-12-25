@@ -2618,6 +2618,42 @@ fn deny_unknown_json_fields_uses_a_strict_arm_in_the_custom_visitor() {
     assert!(!content.contains("IgnoredAny"));
 }
 
+/// The loop would always return in its first pass, which clippy denies.
+#[test]
+fn strict_json_impl_of_an_empty_message_has_no_loop() {
+    let proto = r#"syntax = "proto3"; package t; message Empty {}"#;
+    let content = generate_proto(proto, &json_strict());
+    assert!(content.contains("if let Some(key) = map"), "{content}");
+    assert!(!content.contains("while let Some(key)"), "{content}");
+}
+
+#[test]
+fn custom_containers_of_messages_read_their_own_json() {
+    let proto = r#"
+        syntax = "proto3";
+        package t;
+        message M {
+          repeated M list = 1;
+          map<string, M> map = 2;
+        }
+    "#;
+    let in_place = ["::repeated_message", "::deserialize_messages"];
+    let mut config = json_no_views();
+    let content = generate_proto(proto, &config);
+    assert!(in_place.iter().all(|f| content.contains(f)), "{content}");
+
+    config.repeated_fields = vec![(
+        ".".into(),
+        buffa_codegen::RepeatedRepr::Custom("crate::L<*>".into()),
+    )];
+    config.map_fields = vec![(
+        ".".into(),
+        buffa_codegen::MapRepr::Custom("crate::M".into()),
+    )];
+    let content = generate_proto(proto, &config);
+    assert!(!in_place.iter().any(|f| content.contains(f)), "{content}");
+}
+
 #[test]
 fn deny_unknown_json_fields_emits_nothing_without_json() {
     let mut config = no_views();
@@ -2716,9 +2752,9 @@ fn deny_unknown_json_fields_in_scopes_to_matching_messages() {
     let mut config = json_no_views();
     config.deny_unknown_json_fields_in = vec![(".t.Choice".to_string(), true)];
     let content = generate_proto(STRICT_JSON_PROTO, &config);
-    // Choice (custom visitor) is strict; Plain (derive) keeps the default.
-    assert!(content.contains("::unknown_field("));
-    assert!(!content.contains("deny_unknown_fields"));
+    // Choice is strict; Plain keeps the default.
+    assert_eq!(content.matches("::unknown_field(").count(), 1);
+    assert_eq!(content.matches("IgnoredAny").count(), 1);
 }
 
 #[test]

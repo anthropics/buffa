@@ -281,8 +281,8 @@ impl<'de> ::serde::Deserialize<'de> for Version {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut Version);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut Version);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -348,7 +348,7 @@ impl<'de> ::serde::Deserialize<'de> for Version {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct(
             "Version",
             &["major", "minor", "patch", "suffix"],
@@ -774,8 +774,8 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorRequest {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut CodeGeneratorRequest);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut CodeGeneratorRequest);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -854,7 +854,7 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorRequest {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct(
             "CodeGeneratorRequest",
             &[
@@ -1261,8 +1261,8 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorResponse {
         d: __D,
         place: &mut Self,
     ) -> ::core::result::Result<(), __D::Error> {
-        struct __Visitor<'a>(&'a mut CodeGeneratorResponse);
-        impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+        struct __BuffaVisitor<'a>(&'a mut CodeGeneratorResponse);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
             type Value = ();
             fn expecting(
                 &self,
@@ -1339,7 +1339,7 @@ impl<'de> ::serde::Deserialize<'de> for CodeGeneratorResponse {
             }
         }
         ::buffa::Message::clear(place);
-        let __visitor = __Visitor(place);
+        let __visitor = __BuffaVisitor(place);
         d.deserialize_struct(
             "CodeGeneratorResponse",
             &[
@@ -1928,8 +1928,8 @@ pub mod code_generator_response {
             d: __D,
             place: &mut Self,
         ) -> ::core::result::Result<(), __D::Error> {
-            struct __Visitor<'a>(&'a mut File);
-            impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+            struct __BuffaVisitor<'a>(&'a mut File);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                 type Value = ();
                 fn expecting(
                     &self,
@@ -1996,7 +1996,7 @@ pub mod code_generator_response {
                 }
             }
             ::buffa::Message::clear(place);
-            let __visitor = __Visitor(place);
+            let __visitor = __BuffaVisitor(place);
             d.deserialize_struct(
                 "File",
                 &[

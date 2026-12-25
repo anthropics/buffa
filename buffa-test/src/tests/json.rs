@@ -779,6 +779,38 @@ fn messages_named_like_generated_helpers_round_trip() {
     let first: &_V = &message.items[0];
     assert_eq!(first.value, 2);
     assert_eq!(serde_json::to_string(&message).unwrap(), json);
+
+    let json = r#"{"nested":{},"items":[{"byName":{"a":{}}}]}"#;
+    let message: crate::json_types::__Visitor = serde_json::from_str(json).unwrap();
+    assert!(message.items[0].by_name.contains_key("a"));
+    assert_eq!(serde_json::to_string(&message).unwrap(), json);
+}
+
+#[test]
+fn test_json_flattened_message_field() {
+    use crate::json_types::Scalar;
+    use buffa::{Inline, MessageField};
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Outer {
+        id: i32,
+        #[serde(flatten)]
+        boxed: MessageField<Scalar, Box<Scalar>>,
+    }
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct OuterInline {
+        id: i32,
+        #[serde(flatten)]
+        inline: MessageField<Scalar, Inline<Scalar>>,
+    }
+
+    let json = r#"{"id":1,"int32Val":2}"#;
+    let outer: Outer = serde_json::from_str(json).unwrap();
+    assert_eq!((outer.id, outer.boxed.int32_val), (1, 2));
+    assert_eq!(serde_json::to_string(&outer).unwrap(), json);
+    let outer: OuterInline = serde_json::from_str(json).unwrap();
+    assert_eq!((outer.id, outer.inline.int32_val), (1, 2));
+    assert_eq!(serde_json::to_string(&outer).unwrap(), json);
 }
 
 #[test]

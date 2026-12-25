@@ -305,10 +305,10 @@ fn test_json_oneof_deserialize_null_and_duplicate_handling() {
         "oneof deserialize must check for duplicate fields: {content}"
     );
 
-    // Helper-using type (int32) should define _DeserSeed struct
+    // Helper-using type (int32) should define __BuffaSeed struct
     assert!(
-        content.contains("struct _DeserSeed"),
-        "helper-using variant must define _DeserSeed: {content}"
+        content.contains("struct __BuffaSeed"),
+        "helper-using variant must define __BuffaSeed: {content}"
     );
 
     // Custom Deserialize is on the message, not the oneof enum

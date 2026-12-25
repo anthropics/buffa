@@ -1840,10 +1840,8 @@ pub mod bytes_key_bytes_val_map {
 ///
 /// Use with `#[serde(with = "::buffa::json_helpers::string_key_map")]`.
 pub mod string_key_map {
-    use super::BoxedMessageSeed;
+    use super::BoxedMessage;
     use crate::map_codec::MapStorage;
-    use crate::{Inline, ProtoBox};
-    use alloc::boxed::Box;
     use alloc::string::ToString;
     use core::fmt::Display;
     use core::str::FromStr;
@@ -1869,13 +1867,14 @@ pub mod string_key_map {
         C: MapStorage + Default,
         C::Key: FromStr,
         <C::Key as FromStr>::Err: Display,
-        C::Value: Default + serde::Deserialize<'de>,
+        C::Value: serde::Deserialize<'de>,
         D: Deserializer<'de>,
     {
-        deserialize_via::<C, Inline<C::Value>, D>(d)
+        deserialize_via::<C, C::Value, D>(d, |value| value)
     }
 
     /// Like [`deserialize`], but reads each message outside the stack.
+    #[doc(hidden)]
     pub fn deserialize_messages<'de, C, D>(d: D) -> Result<C, D::Error>
     where
         C: MapStorage + Default,
@@ -1884,27 +1883,25 @@ pub mod string_key_map {
         C::Value: Default + serde::Deserialize<'de>,
         D: Deserializer<'de>,
     {
-        deserialize_via::<C, Box<C::Value>, D>(d)
+        deserialize_via::<C, BoxedMessage<C::Value>, D>(d, |message| *message.0)
     }
 
-    /// `P` holds each value while it is read.
-    fn deserialize_via<'de, C, P, D>(d: D) -> Result<C, D::Error>
+    /// Read each value as a `V`, then convert it with `into_value`.
+    fn deserialize_via<'de, C, V, D>(d: D, into_value: fn(V) -> C::Value) -> Result<C, D::Error>
     where
         C: MapStorage + Default,
         C::Key: FromStr,
         <C::Key as FromStr>::Err: Display,
-        C::Value: Default + serde::Deserialize<'de>,
-        P: ProtoBox<C::Value>,
+        V: serde::Deserialize<'de>,
         D: Deserializer<'de>,
     {
-        struct MapVisitor<C, P>(core::marker::PhantomData<(C, P)>);
-        impl<'de, C, P> serde::de::Visitor<'de> for MapVisitor<C, P>
+        struct MapVisitor<C: MapStorage, V>(fn(V) -> C::Value);
+        impl<'de, C, V> serde::de::Visitor<'de> for MapVisitor<C, V>
         where
-            P: ProtoBox<C::Value>,
             C: MapStorage + Default,
             C::Key: FromStr,
             <C::Key as FromStr>::Err: Display,
-            C::Value: Default + serde::Deserialize<'de>,
+            V: serde::Deserialize<'de>,
         {
             type Value = C;
             fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -1927,20 +1924,21 @@ pub mod string_key_map {
                         ))
                     })?;
                     #[inline(never)]
-                    fn insert<C: MapStorage, P: ProtoBox<C::Value>>(
+                    fn insert<C: MapStorage, V>(
                         map: &mut C,
                         key: C::Key,
-                        value: P,
+                        value: V,
+                        into_value: fn(V) -> C::Value,
                     ) {
-                        map.storage_insert(key, value.into_inner());
+                        map.storage_insert(key, into_value(value));
                     }
-                    let value: P = map.next_value_seed(BoxedMessageSeed::new())?;
-                    insert(&mut out, key, value);
+                    let value = map.next_value::<V>()?;
+                    insert(&mut out, key, value, self.0);
                 }
                 Ok(out)
             }
         }
-        super::number::deserialize_any(d, MapVisitor::<C, P>(core::marker::PhantomData))
+        super::number::deserialize_any(d, MapVisitor::<C, V>(into_value))
     }
 }
 
@@ -2205,8 +2203,8 @@ pub fn check_duplicate<E: serde::de::Error>(seen: &mut bool, name: &'static str)
 #[macro_export]
 macro_rules! __next_value_into {
     ($map:ident, $place:expr, $ty:ty, $deserialize:path) => {{
-        struct __Seed<'a>(&'a mut $ty);
-        impl<'de> ::serde::de::DeserializeSeed<'de> for __Seed<'_> {
+        struct __BuffaSeed<'a>(&'a mut $ty);
+        impl<'de> ::serde::de::DeserializeSeed<'de> for __BuffaSeed<'_> {
             type Value = ();
             fn deserialize<__D: ::serde::Deserializer<'de>>(
                 self,
@@ -2216,7 +2214,7 @@ macro_rules! __next_value_into {
                 Ok(())
             }
         }
-        $map.next_value_seed(__Seed(&mut $place))?
+        $map.next_value_seed(__BuffaSeed(&mut $place))?
     }};
 }
 
@@ -2276,12 +2274,21 @@ where
     }
 }
 
+/// A message that is read into a `Box`, not on the stack.
+pub(crate) struct BoxedMessage<T>(pub(crate) alloc::boxed::Box<T>);
+
+impl<'de, T: Default + serde::Deserialize<'de>> serde::Deserialize<'de> for BoxedMessage<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::DeserializeSeed;
+        BoxedMessageSeed::new().deserialize(d).map(Self)
+    }
+}
+
 /// Deserialize a repeated message field. JSON `null` is an empty list.
 #[doc(hidden)]
-pub fn repeated_message<'de, T, C, D>(d: D) -> Result<C, D::Error>
+pub fn repeated_message<'de, T, D>(d: D) -> Result<alloc::vec::Vec<T>, D::Error>
 where
     T: Default + serde::Deserialize<'de>,
-    C: From<alloc::vec::Vec<T>>,
     D: serde::Deserializer<'de>,
 {
     use alloc::vec::Vec;
@@ -2316,7 +2323,6 @@ where
         }
     }
     d.deserialize_any(V::<T>(core::marker::PhantomData))
-        .map(C::from)
 }
 
 // ── message_field_always_present ──────────────────────────────────────────────

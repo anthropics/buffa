@@ -1350,13 +1350,24 @@ fn generate_custom_deserialize(
         quote! { _ => { map.next_value::<::serde::de::IgnoredAny>()?; } }
     };
 
-    // The listed keys are what serde removes from the input if a user's type
-    // flattens the message. Extension keys can't be listed.
-    let deserialize = if ext_arm.is_empty() {
+    // `Serialize` writes a message with a flattened field (a oneof, or the
+    // extensions) as a map, so read it as one. If a user's type flattens the
+    // message, this also passes every key that is left to the terminal arm, and
+    // not only the listed ones.
+    let deserialize = if oneof_idents.is_empty() && ext_arm.is_empty() {
         let name = name_ident.to_string();
         quote! { deserialize_struct(#name, &[#(#accepted_keys),*], __visitor) }
     } else {
         quote! { deserialize_map(__visitor) }
+    };
+
+    // The strict terminal arm returns. If it is the only arm, a loop would trip
+    // `clippy::never_loop`.
+    let for_each_key = if arms.is_empty() && ext_arm.is_empty() && scope.deny_unknown_json_fields()
+    {
+        quote! { if }
+    } else {
+        quote! { while }
     };
 
     // Assemble the impl block. The non-snake allow covers the fields that the
@@ -1379,8 +1390,8 @@ fn generate_custom_deserialize(
                 d: __D,
                 place: &mut Self,
             ) -> ::core::result::Result<(), __D::Error> {
-                struct __Visitor<'a>(&'a mut #name_ident);
-                impl<'de> ::serde::de::Visitor<'de> for __Visitor<'_> {
+                struct __BuffaVisitor<'a>(&'a mut #name_ident);
+                impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                     type Value = ();
 
                     fn expecting(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
@@ -1394,7 +1405,7 @@ fn generate_custom_deserialize(
                         let __r = self.0;
                         let mut __seen = [false; #field_count];
 
-                        while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()? {
+                        #for_each_key let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()? {
                             match key.as_str() {
                                 #(#match_arms)*
                                 #ext_arm
@@ -1406,7 +1417,7 @@ fn generate_custom_deserialize(
                     }
                 }
                 ::buffa::Message::clear(place);
-                let __visitor = __Visitor(place);
+                let __visitor = __BuffaVisitor(place);
                 d.#deserialize
             }
         }
@@ -1473,18 +1484,20 @@ fn custom_deser_regular_field(
         // rather than treating it as "field absent".
         read_with(quote! { ::buffa::json_helpers::message_field_always_present })
     } else if matches!(info.map_value_type, Some(Type::TYPE_MESSAGE))
-        && matches!(
-            with_module,
-            None | Some("::buffa::json_helpers::string_key_map")
-        )
-        && !info.map_key_custom_string
+        && match with_module {
+            // A custom map reads itself, as it writes itself.
+            None => {
+                !info.map_key_custom_string && !matches!(info.map_repr, crate::MapRepr::Custom(_))
+            }
+            Some(module) => module == "::buffa::json_helpers::string_key_map",
+        }
     {
         read_with(quote! { ::buffa::json_helpers::string_key_map::deserialize_messages })
     } else if let Some(module) = with_module {
         let module_path: syn::Path = syn::parse_str(module)
             .map_err(|_| CodeGenError::InvalidTypePath(module.to_string()))?;
         read_with(quote! { #module_path::deserialize })
-    } else if is_message && !info.is_map && info.is_repeated {
+    } else if is_message && info.is_repeated && !info.is_map && !info.is_custom_list {
         read_with(quote! { ::buffa::json_helpers::repeated_message })
     } else if null_deser.is_some() {
         // repeated / map without a specific helper -> null_as_default
@@ -1540,7 +1553,7 @@ fn custom_deser_oneof_group(
         let json_name = field.json_name.as_deref().unwrap_or(proto_name);
         let variant_ident = crate::oneof::oneof_variant_ident(proto_name);
         let field_type = crate::impl_message::effective_type(ctx, field, features);
-        // bytes_fields override: feeds #variant_type into the _DeserSeed
+        // bytes_fields override: feeds #variant_type into the __BuffaSeed
         // return type, which pins the generic T in json_helpers::bytes::
         // deserialize to Bytes (vs the Vec<u8> default). No downstream
         // shim needed — the helper is generic over T: From<Vec<u8>>.
@@ -1633,6 +1646,9 @@ pub(crate) struct FieldInfo {
     /// the wrong type.
     struct_field_type: TokenStream,
     is_repeated: bool,
+    /// Whether a `repeated` field is stored in a collection that the user
+    /// supplies, not in a `Vec`.
+    is_custom_list: bool,
     is_map: bool,
     /// Whether the field's resolved presence is explicit: proto3 `optional`
     /// scalars and proto2 `optional` (non-required) scalars, which use
@@ -1872,8 +1888,8 @@ pub(crate) fn classify_field(
     // Self-referential struct fields (e.g. DescriptorProto.nested_type) can
     // use `Self` in the struct declaration. Only message-typed, non-map
     // fields qualify. `rust_type` stays concrete for the serde-deserialize
-    // path — that codegen runs inside `impl Visitor for __Visitor` where `Self`
-    // means `__Visitor`, not the message.
+    // path — that codegen runs inside `impl Visitor for __BuffaVisitor` where `Self`
+    // means `__BuffaVisitor`, not the message.
     let self_fqn = format!(".{proto_fqn}");
     let is_self_ref = field.type_name.as_deref() == Some(self_fqn.as_str()) && !is_map;
     let struct_field_type = if is_self_ref {
@@ -1926,6 +1942,7 @@ pub(crate) fn classify_field(
         rust_type,
         struct_field_type,
         is_repeated,
+        is_custom_list: !repeated_repr.is_default(),
         is_map,
         is_optional,
         is_required,
