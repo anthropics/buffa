@@ -57,6 +57,9 @@ pub struct MsgVt {
     /// the message itself ([`direct`](Self::direct)), which is what a oneof
     /// member needs, and not through a field's storage.
     pub(super) direct: bool,
+    /// The size of the message if it is stored behind a pointer, which setting
+    /// the field charges, or 0.
+    pub(super) boxed_size: usize,
 }
 
 /// # Safety
@@ -96,6 +99,14 @@ unsafe fn direct_get(slot: *const u8) -> *const u8 {
 }
 
 impl MsgVt {
+    /// The same descriptor for a message, an `M`, that is stored behind a
+    /// pointer, so that decoding charges the element-memory budget for it.
+    #[must_use]
+    pub const fn boxed<M>(mut self) -> Self {
+        self.boxed_size = core::mem::size_of::<M>();
+        self
+    }
+
     /// Describe a field of type `F`, whose message is a table message and
     /// `table` is its table.
     #[must_use]
@@ -105,6 +116,7 @@ impl MsgVt {
             place: place_impl::<F>,
             get: get_impl::<F>,
             direct: false,
+            boxed_size: 0,
         }
     }
 
@@ -124,6 +136,7 @@ impl MsgVt {
             place: place_impl::<F>,
             get: get_impl::<F>,
             direct: false,
+            boxed_size: 0,
         }
     }
 
@@ -176,6 +189,7 @@ impl MsgVt {
             place: direct_place,
             get: direct_get,
             direct: true,
+            boxed_size: 0,
         }
     }
 
@@ -189,6 +203,7 @@ impl MsgVt {
             place: direct_place,
             get: direct_get,
             direct: true,
+            boxed_size: 0,
         }
     }
 }

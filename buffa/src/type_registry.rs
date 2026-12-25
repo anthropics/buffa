@@ -48,25 +48,25 @@ fn any_type_name(type_url: &str) -> Option<&str> {
     (!type_name.is_empty()).then_some(type_name)
 }
 
-/// Maximum nesting depth of `google.protobuf.Any` expansions in one
-/// serialization.
+/// Maximum nesting depth of expansions in one JSON or text serialization. An
+/// expansion is a `google.protobuf.Any` payload or the value of a message
+/// extension.
 ///
-/// `Any` is a flat two-field message (`string type_url`, `bytes value`) whose
-/// nesting lives entirely inside the opaque `value` bytes. A decoder therefore
-/// spends a single [`RECURSION_LIMIT`](crate::RECURSION_LIMIT) level on a chain
-/// of any length — the recursion happens later, when a serializer expands each
-/// level in turn by decoding it and serializing the result. That expansion is
-/// what this bounds.
+/// Both are stored as encoded bytes, so a decoder spends one
+/// [`RECURSION_LIMIT`](crate::RECURSION_LIMIT) level on a chain of any length.
+/// The recursion happens later, when a serializer decodes each level in turn
+/// and serializes the result. That expansion is what this bounds.
 ///
-/// Set to the same value as [`RECURSION_LIMIT`](crate::RECURSION_LIMIT): both
-/// bound how deeply one message may nest inside another, and one number is
-/// easier to reason about than two. Legitimate `Any` nesting is one or two
-/// levels.
+/// Each expanded message can itself nest
+/// [`RECURSION_LIMIT`](crate::RECURSION_LIMIT) levels before the next
+/// expansion, so the stack that a serialization needs grows with the product
+/// of the two limits.
 ///
-/// This cap is a constant.
+/// The cap is 10, or 100 without the `std` feature, because all threads then
+/// share one count of JSON expansions.
 /// [`DecodeOptions::with_recursion_limit`](crate::DecodeOptions::with_recursion_limit)
 /// does not move it, since it bounds serialization rather than decoding.
-pub const MAX_ANY_EXPANSION_DEPTH: u32 = crate::RECURSION_LIMIT;
+pub const MAX_ANY_EXPANSION_DEPTH: u32 = if cfg!(feature = "std") { 10 } else { 100 };
 
 // ── Any-expansion depth tracking ───────────────────────────────────────────
 //
@@ -146,7 +146,7 @@ impl Drop for AnyExpansionGuard {
     }
 }
 
-/// Enter one level of `Any` JSON expansion, or return `None` at the cap.
+/// Enter one level of JSON expansion, or return `None` at the cap.
 ///
 /// Hold the returned guard for the duration of the nested serialization. A
 /// `None` return means the caller should refuse rather than recurse — see
@@ -161,11 +161,6 @@ impl Drop for AnyExpansionGuard {
 pub fn enter_any_expansion() -> Option<AnyExpansionGuard> {
     any_depth::enter(MAX_ANY_EXPANSION_DEPTH).then(|| AnyExpansionGuard(()))
 }
-
-// A cap this high stops bounding anything: 100 levels of expansion is already
-// two orders of magnitude past any legitimate `Any` nesting, and the whole
-// point of the constant is that the stack cost stays bounded.
-const _: () = assert!(MAX_ANY_EXPANSION_DEPTH <= 128);
 
 // ── JSON re-exports ────────────────────────────────────────────────────────
 

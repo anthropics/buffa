@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **`FieldMask` paths with map keys such as `labels.us-east1` can be read and written as JSON again** (#890). 0.9.2 rejected them.
+time: 2026-12-13T22:10:00.000000000+00:00
