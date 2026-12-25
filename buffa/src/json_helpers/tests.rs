@@ -2302,3 +2302,57 @@ fn adapter_newtypes_match_their_helpers() {
         r#"["ZERO","ONE"]"#
     );
 }
+
+#[cfg(feature = "std")]
+#[test]
+fn null_value_collections_charge_each_retained_element() {
+    use crate::json::{with_json_parse_options, JsonParseOptions};
+    use alloc::collections::BTreeMap;
+
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    struct Null;
+    impl crate::Enumeration for Null {
+        fn from_i32(value: i32) -> Option<Self> {
+            (value == 0).then_some(Self)
+        }
+        fn to_i32(&self) -> i32 {
+            0
+        }
+        fn proto_name(&self) -> &'static str {
+            "NULL_VALUE"
+        }
+        fn from_proto_name(name: &str) -> Option<Self> {
+            (name == "NULL_VALUE").then_some(Self)
+        }
+    }
+    type Value = crate::EnumValue<Null>;
+    #[derive(serde::Deserialize)]
+    struct List(#[serde(with = "repeated_null_value")] Vec<Value>);
+    #[derive(serde::Deserialize)]
+    struct Map(#[serde(with = "map_null_value")] BTreeMap<String, Value>);
+    #[derive(serde::Deserialize)]
+    struct Bytes(#[serde(with = "bytes_key_null_value_map")] BTreeMap<Vec<u8>, Value>);
+
+    let map = r#"{"x":null}"#;
+    let bytes = r#"{"eA==":null}"#;
+    let zero = JsonParseOptions::new().element_memory_limit(0);
+    with_json_parse_options(&zero, || {
+        assert!(serde_json::from_str::<List>("[null]").is_err());
+        assert!(serde_json::from_str::<Map>(map).is_err());
+        assert!(serde_json::from_str::<Bytes>(bytes).is_err());
+    });
+    let one = JsonParseOptions::new().element_memory_limit(core::mem::size_of::<Value>());
+    with_json_parse_options(&one, || {
+        assert_eq!(serde_json::from_str::<List>("[null]").unwrap().0.len(), 1)
+    });
+    let entry =
+        JsonParseOptions::new().element_memory_limit(core::mem::size_of::<(String, Value)>());
+    with_json_parse_options(&entry, || {
+        assert_eq!(serde_json::from_str::<Map>(map).unwrap().0.len(), 1)
+    });
+    let entry =
+        JsonParseOptions::new().element_memory_limit(core::mem::size_of::<(Vec<u8>, Value)>());
+    with_json_parse_options(&entry, || {
+        assert_eq!(serde_json::from_str::<Bytes>(bytes).unwrap().0.len(), 1)
+    });
+}

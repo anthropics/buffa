@@ -322,10 +322,15 @@ pub struct MessageDescriptor {
     /// binary-search lookup. Internal index; not API.
     pub(crate) field_by_number: Vec<(u32, u16)>,
     /// `(name, index_into_fields)`, sorted by name. Holds both the proto
-    /// name and (when distinct) the JSON name. Internal index; not API.
+    /// name and (when distinct) the JSON name; among equal names, a proto
+    /// name sorts before a JSON name, then by declaration order. Internal
+    /// index; not API.
     pub(crate) field_by_name: Vec<(String, u16)>,
     pub(crate) oneofs: Vec<OneofDescriptor>,
     pub(crate) extension_ranges: Vec<(u32, u32)>,
+    /// `extension_ranges`, sorted for binary-search lookup. They don't overlap.
+    /// Internal index; not API.
+    pub(crate) extension_ranges_by_start: Vec<(u32, u32)>,
     /// Raw `MessageOptions`, boxed (`None` when the message declares none).
     pub(crate) options: Option<Box<MessageOptions>>,
 }
@@ -387,25 +392,67 @@ impl MessageDescriptor {
 
     /// Look up a field by its proto field name or JSON name. `O(log n)`.
     ///
-    /// CEL evaluators and JSON parsers both look fields up by name in a hot
-    /// loop; this is the supported path. Both the proto field name and the
-    /// camelCase JSON name resolve.
+    /// CEL evaluators look fields up by name in a hot loop; this is the
+    /// supported path. Both the proto field name and the JSON name resolve.
+    ///
+    /// Where JSON-name conflicts are allowed (proto2, or
+    /// `deprecated_legacy_json_field_conflicts`), a name can match more than
+    /// one field. The field with that proto name is returned, as C++'s
+    /// `FindFieldByName` returns it, and among fields sharing a JSON name the
+    /// first declared. The reflective JSON parser (`DynamicMessage::from_json`)
+    /// resolves object keys JSON name first instead, as protobuf-go's
+    /// protojson does; a JSON parser that must match protojson in these
+    /// cases should check `json_name` across `fields()` first.
     #[must_use]
     pub fn field_by_name(&self, name: &str) -> Option<&FieldDescriptor> {
         let i = self
             .field_by_name
-            .binary_search_by(|(n, _)| n.as_str().cmp(name))
-            .ok()?;
-        let (_, idx) = self.field_by_name[i];
+            .partition_point(|(n, _)| n.as_str() < name);
+        match self.field_by_name.get(i) {
+            Some((n, idx)) if n == name => self.fields.get(*idx as usize),
+            _ => None,
+        }
+    }
+
+    /// Resolve a JSON object key as protobuf-go's protojson does: the first
+    /// declared field whose JSON name is `key`, else the field whose proto
+    /// name is `key`. Differs from [`field_by_name`](Self::field_by_name)
+    /// only where a JSON-name conflict makes `key` match two fields.
+    #[cfg(all(feature = "reflect", feature = "json"))]
+    pub(crate) fn field_by_json_key(&self, key: &str) -> Option<&FieldDescriptor> {
+        let entries = self.entries_named(key);
+        if let [(_, idx)] = entries {
+            return self.fields.get(*idx as usize);
+        }
+        let idx = entries
+            .iter()
+            .map(|&(_, idx)| idx)
+            .filter(|&idx| {
+                self.fields
+                    .get(idx as usize)
+                    .is_some_and(|fd| fd.json_name == key)
+            })
+            .min()
+            .or_else(|| entries.first().map(|&(_, idx)| idx))?;
         self.fields.get(idx as usize)
     }
 
-    /// Whether `number` falls within any declared extension range.
+    /// The `field_by_name` entries for `name`, in index order.
+    #[cfg(all(feature = "reflect", feature = "json"))]
+    fn entries_named(&self, name: &str) -> &[(String, u16)] {
+        let start = self
+            .field_by_name
+            .partition_point(|(n, _)| n.as_str() < name);
+        let rest = &self.field_by_name[start..];
+        &rest[..rest.partition_point(|(n, _)| n == name)]
+    }
+
+    /// Whether `number` falls within any declared extension range. `O(log n)`.
     #[must_use]
     pub fn in_extension_range(&self, number: u32) -> bool {
-        self.extension_ranges
-            .iter()
-            .any(|&(start, end)| start <= number && number < end)
+        let ranges = &self.extension_ranges_by_start;
+        let after = ranges.partition_point(|&(start, _)| start <= number);
+        after > 0 && number < ranges[after - 1].1
     }
 }
 
@@ -456,6 +503,18 @@ impl OneofDescriptor {
     }
 }
 
+/// Use indexed lookups only when an enum is large enough to offset index
+/// construction during descriptor linking.
+#[cfg(feature = "reflect")]
+const ENUM_INDEX_THRESHOLD: usize = 128;
+
+#[cfg(feature = "reflect")]
+#[derive(Clone, Debug)]
+struct EnumLookupIndex {
+    by_number: Vec<usize>,
+    by_name: Vec<usize>,
+}
+
 /// A linked enum descriptor.
 ///
 /// Constructed only by [`DescriptorPool`](crate::DescriptorPool); not
@@ -464,12 +523,46 @@ impl OneofDescriptor {
 pub struct EnumDescriptor {
     pub(crate) full_name: String,
     pub(crate) values: Vec<EnumValueDescriptor>,
+    #[cfg(feature = "reflect")]
+    lookup: Option<Box<EnumLookupIndex>>,
     pub(crate) enum_type: EnumType,
     /// Raw `EnumOptions`, boxed (`None` when the enum declares none).
     pub(crate) options: Option<Box<EnumOptions>>,
 }
 
 impl EnumDescriptor {
+    /// Build a linked enum and, with reflection enabled, lookup indices
+    /// without changing declaration order. Numeric ordering breaks ties by
+    /// original position so aliases stay first-wins.
+    #[cfg(feature = "reflect")]
+    pub(crate) fn new(
+        full_name: String,
+        values: Vec<EnumValueDescriptor>,
+        enum_type: EnumType,
+        options: Option<Box<EnumOptions>>,
+    ) -> Self {
+        let lookup = if values.len() >= ENUM_INDEX_THRESHOLD {
+            let mut numbers: Vec<usize> = (0..values.len()).collect();
+            numbers.sort_unstable_by_key(|&i| (values[i].number, i));
+            let mut names: Vec<usize> = (0..values.len()).collect();
+            names.sort_unstable_by(|&a, &b| values[a].name.cmp(&values[b].name));
+            Some(Box::new(EnumLookupIndex {
+                by_number: numbers,
+                by_name: names,
+            }))
+        } else {
+            None
+        };
+        Self {
+            full_name,
+            values,
+            #[cfg(feature = "reflect")]
+            lookup,
+            enum_type,
+            options,
+        }
+    }
+
     /// Fully-qualified proto name without leading dot.
     #[inline]
     #[must_use]
@@ -506,14 +599,34 @@ impl EnumDescriptor {
     ///
     /// If the enum has aliases (`allow_alias = true`), returns the first
     /// declared value with that number.
+    #[inline]
     #[must_use]
     pub fn value(&self, number: i32) -> Option<&EnumValueDescriptor> {
+        #[cfg(feature = "reflect")]
+        if let Some(index) = self.lookup.as_deref() {
+            let pos = index
+                .by_number
+                .partition_point(|&i| self.values[i].number < number);
+            return index
+                .by_number
+                .get(pos)
+                .and_then(|&i| (self.values[i].number == number).then_some(&self.values[i]));
+        }
         self.values.iter().find(|v| v.number == number)
     }
 
     /// Look up a value by its proto name.
+    #[inline]
     #[must_use]
     pub fn value_by_name(&self, name: &str) -> Option<&EnumValueDescriptor> {
+        #[cfg(feature = "reflect")]
+        if let Some(index) = self.lookup.as_deref() {
+            return index
+                .by_name
+                .binary_search_by(|&i| self.values[i].name.as_str().cmp(name))
+                .ok()
+                .map(|pos| &self.values[index.by_name[pos]]);
+        }
         self.values.iter().find(|v| v.name == name)
     }
 }
@@ -855,6 +968,7 @@ mod tests {
             field_by_name: alloc::vec![("a".into(), 0), ("b".into(), 1)],
             oneofs: Vec::new(),
             extension_ranges: alloc::vec![(100, 200), (1000, 2000)],
+            extension_ranges_by_start: alloc::vec![(100, 200), (1000, 2000)],
             options: None,
         }
     }
@@ -886,6 +1000,7 @@ mod tests {
             field_by_name: Vec::new(),
             oneofs: Vec::new(),
             extension_ranges: Vec::new(),
+            extension_ranges_by_start: Vec::new(),
             options: None,
         };
         assert!(m.field(1).is_none());
@@ -907,25 +1022,30 @@ mod tests {
 
     #[test]
     fn enum_value_lookup() {
+        let full_name = "test.Color".into();
+        let values = alloc::vec![
+            EnumValueDescriptor {
+                name: "RED".into(),
+                number: 0,
+                options: None,
+            },
+            EnumValueDescriptor {
+                name: "GREEN".into(),
+                number: 1,
+                options: None,
+            },
+            EnumValueDescriptor {
+                name: "ALIAS_RED".into(),
+                number: 0,
+                options: None,
+            },
+        ];
+        #[cfg(feature = "reflect")]
+        let e = EnumDescriptor::new(full_name, values, EnumType::Open, None);
+        #[cfg(not(feature = "reflect"))]
         let e = EnumDescriptor {
-            full_name: "test.Color".into(),
-            values: alloc::vec![
-                EnumValueDescriptor {
-                    name: "RED".into(),
-                    number: 0,
-                    options: None,
-                },
-                EnumValueDescriptor {
-                    name: "GREEN".into(),
-                    number: 1,
-                    options: None,
-                },
-                EnumValueDescriptor {
-                    name: "ALIAS_RED".into(),
-                    number: 0,
-                    options: None,
-                },
-            ],
+            full_name,
+            values,
             enum_type: EnumType::Open,
             options: None,
         };
@@ -934,6 +1054,61 @@ mod tests {
         assert!(e.value(99).is_none());
         assert_eq!(e.value_by_name("GREEN").unwrap().number, 1);
         assert!(e.value_by_name("BLUE").is_none());
+    }
+
+    #[test]
+    #[cfg(feature = "reflect")]
+    fn indexed_enum_lookup_preserves_order_and_aliases() {
+        for len in [
+            0,
+            1,
+            ENUM_INDEX_THRESHOLD - 1,
+            ENUM_INDEX_THRESHOLD,
+            ENUM_INDEX_THRESHOLD + 1,
+        ] {
+            // Reverse numeric order deliberately, and create an alias at the
+            // end to ensure the first declaration wins after sorting.
+            let mut values: Vec<_> = (0..len)
+                .map(|i| EnumValueDescriptor {
+                    name: alloc::format!("VALUE_{i:03}"),
+                    number: (len - i) as i32,
+                    options: None,
+                })
+                .collect();
+            if len > 1 {
+                values[0].number = i32::MAX;
+                values[len - 1].number = values[0].number;
+            }
+            if len > 2 {
+                values[1].number = i32::MIN;
+            }
+            let has_options = len == 1 || len == ENUM_INDEX_THRESHOLD;
+            let options = has_options.then(|| Box::new(EnumOptions::default()));
+            let e = EnumDescriptor::new("test.Large".into(), values, EnumType::Open, options);
+            assert_eq!(e.values().len(), len);
+            assert_eq!(e.options().is_some(), has_options);
+            assert_eq!(e.lookup.is_some(), len >= ENUM_INDEX_THRESHOLD);
+            for value in e.values() {
+                let expected = e
+                    .values()
+                    .iter()
+                    .find(|v| v.number == value.number)
+                    .unwrap();
+                assert_eq!(e.value(value.number).unwrap().name(), expected.name());
+                assert_eq!(
+                    e.value_by_name(value.name()).unwrap().number(),
+                    value.number()
+                );
+            }
+            assert!(e.value(-1).is_none());
+            assert!(e.value_by_name("MISSING").is_none());
+            if len > 1 {
+                assert_eq!(e.value(i32::MAX).unwrap().name(), "VALUE_000");
+            }
+            if len > 2 {
+                assert_eq!(e.value(i32::MIN).unwrap().name(), "VALUE_001");
+            }
+        }
     }
 
     #[test]

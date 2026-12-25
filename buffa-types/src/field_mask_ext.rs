@@ -315,9 +315,10 @@ impl serde::Serialize for FieldMask {
     /// # Errors
     ///
     /// Returns an error if any path is not a valid proto3 JSON field mask
-    /// path: an empty component, a character outside `[a-z0-9_.]`, or a path
-    /// that cannot round-trip through camelCase (already camelCase,
-    /// consecutive underscores, a digit immediately after an underscore).
+    /// path: an empty component, a character outside `[a-z0-9_.]` (or `-` after
+    /// the first component), or a path that cannot round-trip through camelCase
+    /// (already camelCase, consecutive underscores, a digit immediately after
+    /// an underscore).
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let camel_paths: Vec<String> = self
             .paths
@@ -870,6 +871,15 @@ mod tests {
                     "path {path:?} must be rejected"
                 );
             }
+        }
+
+        #[test]
+        fn map_key_roundtrip() {
+            let mask = FieldMask::from_paths(["node_labels.us-east1.max_size"]);
+            let json = serde_json::to_string(&mask).unwrap();
+            assert_eq!(json, r#""nodeLabels.us-east1.maxSize""#);
+            let back: FieldMask = serde_json::from_str(&json).unwrap();
+            assert_eq!(back.paths, mask.paths);
         }
 
         #[test]
