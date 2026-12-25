@@ -277,6 +277,9 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
             // methods. Like `register_types`, the default is on, so the
             // accepted spelling is the negation.
             "with_setters" => codegen.generate_with_setters = parse_bool("with_setters", value)?,
+            "deprecated_markers" => {
+                codegen.deprecated_markers = parse_bool("deprecated_markers", value)?
+            }
             // `map_entries_omit_defaults=true` writes maps as prost does,
             // leaving default entry fields out.
             "map_entries_omit_defaults" => {
@@ -1181,6 +1184,12 @@ mod tests {
     fn with_setters_false() {
         let config = parse_config("with_setters=false").unwrap();
         assert!(!config.codegen.generate_with_setters);
+    }
+
+    #[test]
+    fn deprecated_markers_false() {
+        let config = parse_config("deprecated_markers=false").unwrap();
+        assert!(!config.codegen.deprecated_markers);
     }
 
     #[test]
