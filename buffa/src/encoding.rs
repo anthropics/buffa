@@ -571,11 +571,9 @@ pub fn skip_field(tag: Tag, buf: &mut impl Buf) -> Result<(), DecodeError> {
 
 /// Verify a decoded tag carries the expected wire type.
 ///
-/// Generated `merge_field` / view-decode arms call this once per field arm
-/// before reading the payload, replacing an inline comparison + error
-/// construction at every arm. The mismatch path is delegated to the
-/// `#[cold]` [`wire_type_mismatch`] so the hot decode loop carries only the
-/// comparison.
+/// Map-entry decoding calls this before reading a key or value. The mismatch
+/// path is delegated to the `#[cold]` [`wire_type_mismatch`] so the hot decode
+/// loop carries only the comparison.
 ///
 /// # Errors
 ///
@@ -592,9 +590,7 @@ pub fn check_wire_type(tag: Tag, expected: WireType) -> Result<(), DecodeError> 
 /// Construct a [`DecodeError::WireTypeMismatch`] for `tag`.
 ///
 /// Out of line and `#[cold]`: error construction never belongs in the
-/// per-field decode loop's instruction stream. Also called directly by
-/// generated repeated-field arms that accept two wire types (packed +
-/// unpacked) and report the packed `LengthDelimited` form as expected.
+/// per-field decode loop's instruction stream.
 #[cold]
 pub fn wire_type_mismatch(tag: Tag, expected: WireType) -> DecodeError {
     DecodeError::WireTypeMismatch {

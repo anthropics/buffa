@@ -1304,7 +1304,8 @@ for the full list of variants (the enum is `#[non_exhaustive]`). Common cases:
 
 - `UnexpectedEof` — truncated input
 - `VarintTooLong` — malformed varint (≥ 10 bytes)
-- `WireTypeMismatch` — field on wire has a different type than schema expects
+- `WireTypeMismatch` — a map entry's key or value has a different wire type
+  than the schema expects; any other such field is an unknown field
 - `RecursionLimitExceeded` — too-deeply-nested message (attack or bug)
 - `MessageTooLarge` — exceeds configured size limit
 - `UnknownFieldLimitExceeded` — the message contains more unknown fields
@@ -1357,7 +1358,7 @@ repeated field from a much newer schema).
 
 Zero-copy view decoding (`decode_view`) honors the same limit with per-field accounting (one slot per unknown field, including fields nested inside unknown groups), even though views store unknown fields as borrowed byte ranges (coalesced into one span per contiguous run, ~16 bytes each) instead of materializing them. The limit bounds what converting the view to an owned message would materialize, and the conversion replays under exactly the budget decoding charged — so a view that decodes successfully always converts via `to_owned_message` without error.
 
-The element-memory limit bounds what a decode *materializes* rather than what it reads, which an input-size cap cannot do: an empty repeated message element is 2 bytes on the wire and `size_of::<T>()` in the `Vec` it lands in, so a payload well inside any input bound can still expand by two orders of magnitude. Repeated numeric and enum elements are not charged by the owned or view decoders, whether encoded packed or unpacked. For packed fields, charging a 1-byte varint as a 4-byte `i32` would reject columnar payloads that carry millions of elements by design. The reflective `DynamicMessage` codec does charge these elements, because it stores each as a `Value` rather than a native scalar — roughly a 64x ratio instead of 4x — so a large columnar payload decoded reflectively may need `.with_element_memory_limit(n)` raised.
+The element-memory limit bounds what a decode *materializes* rather than what it reads, which an input-size cap cannot do: an empty repeated message element is 2 bytes on the wire and `size_of::<T>()` in the `Vec` it lands in, so a payload well inside any input bound can still expand by two orders of magnitude. The owned and view decoders also charge for each new singular message that the owned type stores behind a pointer. By default these are oneof members and recursive fields. Repeated numeric and enum elements are not charged by the owned or view decoders, whether encoded packed or unpacked. For packed fields, charging a 1-byte varint as a 4-byte `i32` would reject columnar payloads that carry millions of elements by design. The reflective `DynamicMessage` codec does charge these elements, because it stores each as a `Value` rather than a native scalar — roughly a 64x ratio instead of 4x — so a large columnar payload decoded reflectively may need `.with_element_memory_limit(n)` raised. It does not charge singular fields, nested messages included: a message made mostly of those can take about 45 times its encoded size in memory, whatever the limit. To bound that, cap the input with `with_max_message_size`.
 
 Eager view decoding charges repeated message, group, string, and bytes elements and map entries. Each is charged at its size in the view or in the owned message, whichever is larger. So the limit also covers the owned elements that converting the view creates. A view that is only read is charged the same.
 
@@ -2839,9 +2840,10 @@ impl Message for Int64Range {
         buf: &mut impl bytes::Buf,
         _ctx: buffa::DecodeContext<'_>,
     ) -> Result<(), DecodeError> {
-        match tag.field_number() {
-            1 => self.inner.start = buffa::types::decode_int64(buf)?,
-            2 => self.inner.end = buffa::types::decode_int64(buf)?,
+        use buffa::encoding::WireType::Varint;
+        match (tag.field_number(), tag.wire_type()) {
+            (1, Varint) => self.inner.start = buffa::types::decode_int64(buf)?,
+            (2, Varint) => self.inner.end = buffa::types::decode_int64(buf)?,
             _ => buffa::encoding::skip_field(tag, buf)?,
         }
         Ok(())

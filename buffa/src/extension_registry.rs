@@ -661,6 +661,34 @@ pub mod helpers {
         }])
     }
 
+    /// JSON encode for a group-encoded extension. The JSON is the same as for
+    /// a length-delimited message.
+    pub fn group_to_json<M>(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String>
+    where
+        M: crate::Message + Default + serde::Serialize,
+    {
+        let _depth_guard = enter_expansion(n)?;
+        let m = GroupCodec::<M>::decode(n, f).ok_or_else(|| missing(n))?;
+        serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))
+    }
+
+    /// JSON decode for a group-encoded extension.
+    pub fn group_from_json<M>(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String>
+    where
+        M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
+    {
+        let m: M = serde_json::from_value(v).map_err(|e| alloc::format!("field {n}: {e}"))?;
+        let bytes = m
+            .try_encode_to_vec()
+            .map_err(|e| alloc::format!("field {n}: {e}"))?;
+        let fields = UnknownFields::decode_from_slice(&bytes)
+            .map_err(|e| alloc::format!("field {n}: {e}"))?;
+        Ok(alloc::vec![UnknownField {
+            number: n,
+            data: UnknownFieldData::Group(fields),
+        }])
+    }
+
     // ── Repeated: JSON array, per-element conversion respects proto type ────
     //
     // Per-type helpers are required because each proto type has distinct JSON
@@ -915,6 +943,31 @@ pub mod helpers {
         M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
     {
         repeated_from_array(v, n, message_from_json::<M>)
+    }
+
+    /// JSON encode for a repeated group-encoded extension.
+    pub fn repeated_group_to_json<M>(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String>
+    where
+        M: crate::Message + Default + serde::Serialize,
+    {
+        let _depth_guard = enter_expansion(n)?;
+        let ms = Repeated::<GroupCodec<M>>::decode(n, f);
+        let mut arr = Vec::with_capacity(ms.len());
+        for m in ms {
+            arr.push(serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))?);
+        }
+        Ok(serde_json::Value::Array(arr))
+    }
+
+    /// JSON decode for a repeated group-encoded extension.
+    pub fn repeated_group_from_json<M>(
+        v: serde_json::Value,
+        n: u32,
+    ) -> Result<Vec<UnknownField>, String>
+    where
+        M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
+    {
+        repeated_from_array(v, n, group_from_json::<M>)
     }
 }
 

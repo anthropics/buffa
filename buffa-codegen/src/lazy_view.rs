@@ -21,8 +21,8 @@ use quote::{format_ident, quote};
 
 use crate::context::{ancillary_prefix, AncillaryKind, MessageScope};
 use crate::impl_message::{
-    effective_type, is_real_oneof_member, is_supported_field_type, validated_field_number,
-    wire_type_check,
+    effective_type, field_arm_pattern, is_real_oneof_member, is_supported_field_type,
+    validated_field_number,
 };
 use crate::message::{is_map_field, rust_path_to_tokens};
 use crate::view::{
@@ -327,7 +327,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
                 while !cur.is_empty() {
                     #before_tag_capture
                     let tag = ::buffa::encoding::Tag::decode(&mut cur)?;
-                    match tag.field_number() {
+                    match (tag.field_number(), tag.wire_type()) {
                         #(#scalar_arms)*
                         #(#repeated_arms)*
                         #(#oneof_arms)*
@@ -725,13 +725,9 @@ fn lazy_singular_message_arm(
             .ok_or(CodeGenError::MissingField("field.name"))?,
         field.number.unwrap_or(0),
     );
-    let wire_check = wire_type_check(
-        &quote! { tag },
-        &quote! { ::buffa::encoding::WireType::LengthDelimited },
-    );
+    let pattern = field_arm_pattern(field_number, Type::TYPE_MESSAGE);
     Ok(quote! {
-        #field_number => {
-            #wire_check
+        #pattern => {
             let __sub_ctx = ctx.descend()?;
             let sub = ::buffa::types::borrow_bytes(&mut cur)?;
             // Charged for the same reason the repeated arm is. A singular
@@ -759,13 +755,9 @@ fn lazy_repeated_message_arm(
             .ok_or(CodeGenError::MissingField("field.name"))?,
         field.number.unwrap_or(0),
     );
-    let wire_check = wire_type_check(
-        &quote! { tag },
-        &quote! { ::buffa::encoding::WireType::LengthDelimited },
-    );
+    let pattern = field_arm_pattern(field_number, Type::TYPE_MESSAGE);
     Ok(quote! {
-        #field_number => {
-            #wire_check
+        #pattern => {
             let __sub_ctx = ctx.descend()?;
             let sub = ::buffa::types::borrow_bytes(&mut cur)?;
             // A deferred element still occupies a slot in the `Vec` of raw
