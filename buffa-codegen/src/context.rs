@@ -99,6 +99,8 @@ pub struct CodeGenContext<'a> {
     /// [`deconflict_modules`] chooses the names. The ancillary trees under
     /// `__buffa` use the same name as the owned tree.
     nested_module_names: HashMap<String, String>,
+    /// Proto FQNs of owned-view wrappers whose names collide with sibling views.
+    renamed_owned_views: HashSet<String>,
     /// Variant paths (leading-dot form) resolved from
     /// `config.unboxed_oneof_fields` whose oneof variants are stored inline.
     /// Built once by [`resolve_unboxed_variants`](crate::oneof::resolve_unboxed_variants);
@@ -664,6 +666,7 @@ impl<'a> CodeGenContext<'a> {
             deprecated_enum_values: std::cell::OnceCell::new(),
             comment_map,
             nested_module_names,
+            renamed_owned_views: crate::owned_view::plan_renames(files, config, generated_files),
             unboxed_oneof_variants,
             inlined_message_fields,
             table_plan: std::cell::OnceCell::new(),
@@ -674,6 +677,16 @@ impl<'a> CodeGenContext<'a> {
             warnings: std::cell::RefCell::new(plan_warnings),
             imports: std::cell::RefCell::new(crate::imports::ImportsPhase::Off),
         }
+    }
+
+    /// The owned-view wrapper name in both its declaration and re-exports.
+    pub(crate) fn owned_view_ident(&self, proto_fqn: &str, rust_name: &str) -> proc_macro2::Ident {
+        let suffix = if self.renamed_owned_views.contains(proto_fqn) {
+            "OwnedView_"
+        } else {
+            "OwnedView"
+        };
+        quote::format_ident!("{rust_name}{suffix}")
     }
 
     /// The Rust source name for a proto field, before
@@ -978,8 +991,11 @@ impl<'a> CodeGenContext<'a> {
         files_to_generate: &[String],
         config: &'a CodeGenConfig,
     ) -> Self {
-        let paths = crate::effective_extern_paths(files, files_to_generate, config);
-        let file_paths = crate::effective_file_extern_paths(files_to_generate, config);
+        // A malformed entry is an error in `generate()`, and matches no type here.
+        let normalized =
+            crate::normalize_extern_paths(config).unwrap_or(std::borrow::Cow::Borrowed(config));
+        let paths = crate::effective_extern_paths(files, files_to_generate, &normalized);
+        let file_paths = crate::effective_file_extern_paths(files_to_generate, &normalized);
         let generated_files: HashSet<String> = files_to_generate.iter().cloned().collect();
         Self::with_extern_resolution(files, config, &paths, &file_paths, Some(&generated_files))
     }
@@ -1440,8 +1456,8 @@ impl<'a> CodeGenContext<'a> {
     }
 
     /// Whether a [`skip_debug`](crate::CodeGenConfig::skip_debug) rule covers
-    /// the message at `message_fqn`, so that the generated `Debug` impls of
-    /// the message and of its oneof enums are omitted.
+    /// the message at `message_fqn`. Matched owned messages and their oneofs
+    /// omit the generated `Debug` impl; matched views redact their output.
     ///
     /// Rules use the same proto-segment-aware prefix matching as
     /// [`preserve_unknown_fields`](Self::preserve_unknown_fields): a rule
@@ -1635,7 +1651,7 @@ pub(crate) enum AncillaryKind {
     View,
     /// `__buffa::view::oneof::<msg_path>::` — view oneof enums.
     ViewOneof,
-    /// `__buffa::lazy_view::<msg_path>::` — lazy view structs.
+    /// `__buffa::lazy_view::<msg_path>::` — lazy view structs and their oneof enums.
     LazyView,
 }
 
@@ -3465,6 +3481,23 @@ mod tests {
         assert_eq!(
             ctx.rust_type(".pb.lyft.Money.Breakdown"),
             Some("::idl_pb_lyft::pb::lyft::money_::Breakdown")
+        );
+    }
+
+    #[test]
+    fn for_generate_normalizes_extern_paths() {
+        let files = [
+            make_file("common.proto", "my.common", vec![msg("Shared")], vec![]),
+            make_file("app.proto", "my.app", vec![], vec![]),
+        ];
+        let config = CodeGenConfig {
+            extern_paths: vec![("my.common".into(), "::common_protos".into())],
+            ..Default::default()
+        };
+        let ctx = CodeGenContext::for_generate(&files, &["app.proto".to_string()], &config);
+        assert_eq!(
+            ctx.rust_type(".my.common.Shared"),
+            Some("::common_protos::Shared")
         );
     }
 

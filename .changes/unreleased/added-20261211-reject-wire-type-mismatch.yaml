@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+    **`reject_wire_type_mismatch` makes generated code return an error for a field with an unexpected wire type** (#915), rather than treat it as an unknown field. It's for code that doesn't preserve unknown fields, or where the field's default isn't safe.
+time: 2026-12-11T19:30:00-08:00

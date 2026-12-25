@@ -154,7 +154,10 @@ unsafe fn merge_one(
     buf: &mut &[u8],
     ctx: DecodeContext<'_>,
 ) -> Result<(), DecodeError> {
-    let Some(e) = table.find(tag.field_number()) else {
+    // A field sent with another wire type is an unknown field. The checks in
+    // the arms matter only for the key and the value of a map entry.
+    let entry = table.find(tag.field_number());
+    let Some(e) = entry.filter(|e| e.reads(tag.wire_type())) else {
         // SAFETY: forwarded from the caller.
         return unsafe { merge_unknown(table, base, tag, buf, ctx) };
     };
@@ -473,9 +476,11 @@ unsafe fn merge_oneof_msg(
     // field is. Any other member is replaced only by a message that decoded,
     // so a failure leaves the oneof as it was.
     unsafe {
-        oneof.place_with(payload_entry.number(), &mut |child| {
-            vt.child.merge_sub(child, buf, ctx)
-        })
+        let number = payload_entry.number();
+        if vt.boxed_size != 0 && (oneof.group.get)(oneof.slot).0 != number {
+            ctx.register_boxed_message(vt.boxed_size)?;
+        }
+        oneof.place_with(number, &mut |child| vt.child.merge_sub(child, buf, ctx))
     }
 }
 
@@ -615,6 +620,9 @@ unsafe fn merge_msg<const C: u8>(
             decoded
         } else {
             let vt = table.msg_vt(e);
+            if vt.boxed_size != 0 && (vt.get)(slot).is_null() {
+                ctx.register_boxed_message(vt.boxed_size)?;
+            }
             let child = (vt.place)(slot);
             vt.child.merge_sub(child, buf, ctx)
         }
