@@ -50,6 +50,7 @@ pub(crate) mod type_inference;
 pub(crate) mod view;
 
 use crate::generated::descriptor::{DescriptorProto, EnumDescriptorProto, FileDescriptorProto};
+use crate::idents::is_proto_identifier;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
@@ -297,6 +298,9 @@ pub const ALLOW_LINTS: &[&str] = &[
     // A user `message View { message Inner }` produces
     // `__buffa::view::view::InnerView`; harmless but trips this lint.
     "clippy::module_inception",
+    // A link in a proto comment has an explicit target, even if its label
+    // happens to be in scope.
+    "rustdoc::redundant_explicit_links",
 ];
 
 /// Render [`ALLOW_LINTS`] as a `#[allow(…)]` attribute token stream.
@@ -1402,7 +1406,8 @@ pub struct CodeGenConfig {
     /// matches every message in the package and its sub-packages, and `"."`
     /// matches every message. The oneof enums of a matched message lose
     /// their `Debug` with it. An enum loses its `Debug` only when a rule is
-    /// its exact name, such as `".pkg.Level"`. View types keep theirs.
+    /// its exact name, such as `".pkg.Level"`. Matched views and view oneofs
+    /// implement `Debug` with fully redacted output.
     ///
     /// A matched enum does not compile until the crate implements `Debug`
     /// for it, because `buffa::Enumeration` requires `Debug`. A matched
@@ -1618,6 +1623,26 @@ pub struct CodeGenConfig {
     /// When this is `true`, the downstream crate must enable the `buffa/text`
     /// feature for the runtime encoder/decoder.
     pub generate_text: bool,
+    /// Make generated text format parsers also accept the type names that
+    /// buffa 0.9 and earlier wrote for some editions `DELIMITED` fields.
+    ///
+    /// Text format names a `DELIMITED` field by its type (`Payload { ... }`)
+    /// only when the field name is the lowercased type name and the type is
+    /// nested in the field's own message. Earlier versions ignored where the
+    /// type was declared. A field of a type declared elsewhere is now written
+    /// and read as `payload { ... }`. This option makes the parser read both
+    /// names; the output stays the same.
+    ///
+    /// If another field of the message has the type name as its own name, the
+    /// name keeps selecting that field. A `reserved` name that is also the
+    /// type name selects the field instead of being skipped.
+    ///
+    /// With [`generate_text`](Self::generate_text) off the setting changes
+    /// nothing and produces a
+    /// [`CodeGenWarning::TextAcceptDelimitedTypeNamesRequiresText`].
+    ///
+    /// Defaults to `false`.
+    pub text_accept_delimited_type_names: bool,
     /// Whether the per-package `.mod.rs` stitcher emits
     /// `__buffa::register_types(&mut TypeRegistry)`.
     ///
@@ -1777,6 +1802,15 @@ pub struct CodeGenConfig {
     ///
     /// Defaults to `true`.
     pub generate_with_setters: bool,
+    /// Mark fields and enum values that have `[deprecated = true]` with
+    /// `#[deprecated]`.
+    ///
+    /// Turn this off where a build that denies warnings would otherwise fail
+    /// each time a `.proto` file deprecates a field that is still in use. A
+    /// `#[deprecated]` given through `field_attributes` still applies.
+    ///
+    /// Defaults to `true`.
+    pub deprecated_markers: bool,
     /// Encode map entries as prost does: leave an entry's key or value out
     /// when it holds what a missing field decodes to, and a message value when
     /// it encodes to nothing.
@@ -2182,6 +2216,7 @@ impl Default for CodeGenConfig {
             strict_utf8_mapping: false,
             allow_message_set: false,
             generate_text: false,
+            text_accept_delimited_type_names: false,
             emit_register_fn: true,
             file_per_package: false,
             type_attributes: Vec::new(),
@@ -2192,6 +2227,7 @@ impl Default for CodeGenConfig {
             oneof_struct_field_attributes: Vec::new(),
             gate_impls_on_crate_features: false,
             generate_with_setters: true,
+            deprecated_markers: true,
             map_entries_omit_defaults: false,
             generate_reflection: false,
             generate_reflection_vtable: false,
@@ -2479,6 +2515,12 @@ pub enum CodeGenWarning {
         /// sorted and deduplicated for deterministic diagnostics.
         policy_types: Vec<String>,
     },
+    /// [`text_accept_delimited_type_names`](CodeGenConfig::text_accept_delimited_type_names)
+    /// was set with [`generate_text`](CodeGenConfig::generate_text) disabled.
+    /// There are no text format parsers to accept the names, so the setting
+    /// changed nothing. Emitted once per generation run.
+    #[non_exhaustive]
+    TextAcceptDelimitedTypeNamesRequiresText,
     /// `idiomatic_field_names` found two or more members of one message whose
     /// snake_case conversions collide, and adjusted the affected Rust names
     /// deterministically (`_f<number>` suffix for fields, verbatim fallback
@@ -2780,6 +2822,15 @@ impl core::fmt::Display for CodeGenWarning {
                      generated JSON deserializers to make strict); unknown JSON keys \
                      are still ignored — enable generate_json (buffa-build: \
                      `.generate_json(true)`; plugin: `json=true`)"
+                )
+            }
+            Self::TextAcceptDelimitedTypeNamesRequiresText => {
+                write!(
+                    f,
+                    "text_accept_delimited_type_names requires generate_text (there are \
+                     no generated text format parsers to accept the names) — enable \
+                     generate_text (buffa-build: `.generate_text(true)`; plugin: \
+                     `text=true`)"
                 )
             }
             Self::LazyViewsRequireViews => {
@@ -3719,6 +3770,8 @@ fn warn_excluded_refs_msg(
 /// - [`CodeGenError::DuplicateFieldNumber`] if a message of a file in
 ///   `files_to_generate` has two fields with one field number, which protoc
 ///   rejects.
+/// - [`CodeGenError::InvalidName`] if a file in `file_descriptors`, generated
+///   or only imported, has a name that breaks protobuf's grammar.
 /// - Other [`CodeGenError`] variants for a schema that generation does not
 ///   support or a malformed descriptor, such as
 ///   [`CodeGenError::MissingField`].
@@ -3797,6 +3850,11 @@ pub fn generate_with_diagnostics(
 
     config.validate_type_name_prefix()?;
     context::validate_custom_attributes(config)?;
+
+    // Imported files too, because generated code refers to their types by name.
+    for file in file_descriptors {
+        validate_names(file)?;
+    }
 
     // Normalize exclude_packages entries (optional leading dot stripped). The
     // plugin normalizes before it gets here and buffa-build validates in
@@ -3974,6 +4032,10 @@ pub fn generate_with_diagnostics(
                 .any(|(_, enabled)| *enabled))
     {
         ctx.warn(CodeGenWarning::DenyUnknownJsonFieldsRequiresJson);
+    }
+
+    if config.text_accept_delimited_type_names && !config.generate_text {
+        ctx.warn(CodeGenWarning::TextAcceptDelimitedTypeNamesRequiresText);
     }
 
     // Same treatment for `deny_unknown_json_fields_in`: an inert enabling rule
@@ -4269,6 +4331,11 @@ impl OutputNames {
 /// `emit_inner_allow` adds a `#![allow(...)]` inner attribute at the top —
 /// valid when the output is used directly as a module file (`mod.rs`),
 /// invalid when consumed via `include!`.
+///
+/// # Panics
+///
+/// Panics if a segment of a `package` is not an identifier. Every segment that
+/// [`idents::is_proto_identifier`] accepts is one.
 pub fn generate_module_tree<F: AsRef<str>, P: AsRef<str>>(
     entries: &[(F, P)],
     include_mode: IncludeMode<'_>,
@@ -4777,6 +4844,76 @@ fn check_field_numbers(
     Ok(())
 }
 
+/// Returns [`CodeGenError::InvalidName`] if a name in `file` breaks protobuf's
+/// grammar.
+///
+/// Generated code uses the names as identifiers, module names and type paths.
+/// An absent name is reported where it is used.
+fn validate_names(file: &FileDescriptorProto) -> Result<(), CodeGenError> {
+    use crate::generated::descriptor::field_descriptor_proto::Type;
+
+    // For a message or enum, `required_type_name` reports an empty name. An
+    // empty default value means that there is none.
+    fn is_empty_or_ident(name: &str) -> bool {
+        name.is_empty() || is_proto_identifier(name)
+    }
+    // The unnamed package has an empty name.
+    fn is_package(name: &str) -> bool {
+        name.is_empty() || name.split('.').all(is_proto_identifier)
+    }
+    fn is_type_reference(name: &str) -> bool {
+        is_package(name.strip_prefix('.').unwrap_or(name))
+    }
+    let check = |element, name: &Option<String>, valid: fn(&str) -> bool| match name {
+        Some(name) if !valid(name) => Err(CodeGenError::InvalidName {
+            file: file.name.clone().unwrap_or_default(),
+            element,
+            name: name.clone(),
+        }),
+        _ => Ok(()),
+    };
+
+    // A filename is free text, but generated code has it in a line comment.
+    check("file", &file.name, |name| !name.contains(['\n', '\r']))?;
+    check("package", &file.package, is_package)?;
+
+    let mut messages: Vec<_> = file.message_type.iter().collect();
+    let mut enums: Vec<_> = file.enum_type.iter().collect();
+    let mut fields: Vec<_> = file.extension.iter().collect();
+    while let Some(message) = messages.pop() {
+        check("message", &message.name, is_empty_or_ident)?;
+        for oneof in &message.oneof_decl {
+            check("oneof", &oneof.name, is_proto_identifier)?;
+        }
+        messages.extend(&message.nested_type);
+        enums.extend(&message.enum_type);
+        fields.extend(message.field.iter().chain(&message.extension));
+    }
+    for enum_type in enums {
+        check("enum", &enum_type.name, is_empty_or_ident)?;
+        for value in &enum_type.value {
+            check("enum value", &value.name, is_proto_identifier)?;
+        }
+    }
+    for field in fields {
+        check("field", &field.name, is_proto_identifier)?;
+        check("type reference", &field.type_name, is_type_reference)?;
+        check("type reference", &field.extendee, is_type_reference)?;
+        if field.r#type == Some(Type::TYPE_ENUM) {
+            check("default value", &field.default_value, is_empty_or_ident)?;
+        }
+    }
+    for service in &file.service {
+        check("service", &service.name, is_proto_identifier)?;
+        for method in &service.method {
+            check("method", &method.name, is_proto_identifier)?;
+            check("type reference", &method.input_type, is_type_reference)?;
+            check("type reference", &method.output_type, is_type_reference)?;
+        }
+    }
+    Ok(())
+}
+
 /// Validate one input descriptor before generating code for it.
 ///
 /// Checks, in one walk of the message tree:
@@ -4950,12 +5087,17 @@ fn generate_proto_content(
         } else {
             format!("{}.{}", current_package, enum_proto_name)
         };
-        owned.extend(enumeration::generate_enum(
+        let scope = context::MessageScope {
             ctx,
+            current_package,
+            proto_fqn: &enum_fqn,
+            features: &features,
+            nesting: 0,
+        };
+        owned.extend(enumeration::generate_enum(
+            scope,
             enum_type,
             &enum_rust_name,
-            &enum_fqn,
-            &features,
             &resolver,
         )?);
     }
@@ -5001,6 +5143,7 @@ fn generate_proto_content(
         if !owned_mod.is_empty() {
             owned.extend(quote! {
                 #mod_doc
+                #[allow(rustdoc::redundant_explicit_links)]
                 pub mod #mod_ident {
                     #[allow(unused_imports)]
                     use super::*;
@@ -5769,12 +5912,7 @@ pub fn normalize_extern_path_proto_name(value: &str) -> Result<String, String> {
                 "'extern_path' proto name '{given}' has an empty segment; {EXPECTED}"
             ));
         }
-        // protoc's identifier rule: a letter or `_`, then letters, digits or `_`.
-        let mut chars = segment.chars();
-        let starts_ok = chars
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
-        if !(starts_ok && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+        if !is_proto_identifier(segment) {
             return Err(format!(
                 "'extern_path' proto name '{given}': segment '{segment}' is not a \
                  protobuf identifier; {EXPECTED}"
@@ -6019,7 +6157,8 @@ pub fn package_to_filename(package: &str) -> String {
 /// kinds with non-empty content.
 pub fn proto_path_to_stem(proto_path: &str) -> String {
     let without_ext = proto_path.strip_suffix(".proto").unwrap_or(proto_path);
-    without_ext.replace('/', ".")
+    // On Windows, a backslash or a drive letter would leave the output directory.
+    without_ext.replace(['/', '\\', ':'], ".")
 }
 
 /// Merge downstream [`Companion`](GeneratedFileKind::Companion) files into
@@ -6358,6 +6497,22 @@ pub enum CodeGenError {
         /// The number both fields have, as the descriptor gives it. It may be
         /// outside the valid range for a field number.
         number: i32,
+    },
+    /// A name in a descriptor breaks protobuf's grammar, such as a message named
+    /// `two words`. protoc rejects such a name, so the descriptor was built in
+    /// code or changed after protoc wrote it.
+    ///
+    /// Files that are only imported are checked too, because generated code
+    /// refers to their types by name. A filename that contains a line break also
+    /// returns this error.
+    #[error("{file:?}: {element} {name:?} is not a valid protobuf name")]
+    InvalidName {
+        /// The name of the file, as its descriptor gives it.
+        file: String,
+        /// What has the name, such as `message` or `type reference`.
+        element: &'static str,
+        /// The name, as the descriptor gives it.
+        name: String,
     },
 }
 

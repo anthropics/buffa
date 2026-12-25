@@ -66,15 +66,13 @@
 //!
 //! The option covers enum values that the enum does not declare. With the
 //! option set, a generated message type handles such a value as the table
-//! says, in `std` and `no_std` builds alike unless a cell names the build:
+//! says, in `std` and `no_std` builds alike:
 //!
 //! | Field | Unknown name | Undeclared number, closed enum |
 //! |---|---|---|
 //! | implicit presence, or `required` | default value (0 for an open enum) | parse error |
-//! | explicit presence (the Rust type is `Option`) | left unset | left unset |
+//! | explicit presence (the Rust type is `Option`), or `oneof` member | left unset | left unset |
 //! | `repeated` or `map` | element or entry dropped | element or entry dropped |
-//! | `oneof` member, open enum | member set, with value 0 (`std`); parse error (`no_std`) | does not apply |
-//! | `oneof` member, closed enum | parse error | parse error |
 //! | extension | parse error | kept |
 //!
 //! An undeclared number is an integer in the `i32` range that the enum does
@@ -86,9 +84,8 @@
 //! A value that cannot be an enum value is a parse error in every kind of
 //! field, with the option on or off. Such a value is a bool, an object, an
 //! array, a number written with a fraction or an exponent (such as `1.0`), or
-//! an integer outside the `i32` range. A `null` element of a repeated closed
-//! enum field, or a null value in a closed enum map, is a parse error in both
-//! modes. For open enums, it is read as the enum's default value.
+//! an integer outside the `i32` range. So is a `null` element of a repeated
+//! field or a `null` value in a map, except for `google.protobuf.NullValue`.
 //!
 //! The option applies to generated message types. JSON parsing of a
 //! `DynamicMessage` in `buffa-descriptor` does not read the option, and an
@@ -108,9 +105,9 @@
 pub struct JsonParseOptions {
     /// When `true`, an enum name that the enum does not declare is replaced
     /// with the default value, left unset, or dropped, depending on the kind
-    /// of field. In an `optional`, `repeated` or `map` field of a closed
-    /// enum, a number in the `i32` range that the enum does not declare is
-    /// left unset or dropped too. A value that cannot be an enum value, such
+    /// of field. In an `optional`, `oneof`, `repeated` or `map` field of a
+    /// closed enum, a number in the `i32` range that the enum does not declare
+    /// is left unset or dropped too. A value that cannot be an enum value, such
     /// as a bool or `1.5`, is a parse error with the option on or off. See
     /// the [module docs](self) for each kind of field. Default: `false`.
     pub ignore_unknown_enum_values: bool,

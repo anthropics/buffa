@@ -2671,6 +2671,45 @@ fn deny_unknown_json_fields_without_json_warns() {
 }
 
 #[test]
+fn accepted_type_name_replaces_the_arm_of_a_reserved_name() {
+    let proto = r#"
+        edition = "2023";
+        package t;
+        option features.message_encoding = DELIMITED;
+        message Item {}
+        message Outer {
+          reserved Item;
+          Item item = 1;
+        }
+    "#;
+    for (accept, reserved_arms) in [(false, 1), (true, 0)] {
+        let mut config = no_views();
+        config.generate_text = true;
+        config.text_accept_delimited_type_names = accept;
+        let content = generate_proto(proto, &config);
+        assert_eq!(
+            content.matches(r#""Item" => dec.skip_value()"#).count(),
+            reserved_arms,
+            "{content}"
+        );
+        assert_eq!(content.contains(r#""item" | "Item" =>"#), accept);
+    }
+}
+
+#[test]
+fn text_accept_delimited_type_names_without_text_warns() {
+    for generate_text in [false, true] {
+        let mut config = no_views();
+        config.text_accept_delimited_type_names = true;
+        config.generate_text = generate_text;
+        let warned = generate_warnings(STRICT_JSON_PROTO, &config)
+            .iter()
+            .any(|w| w.contains("text_accept_delimited_type_names requires generate_text"));
+        assert_eq!(warned, !generate_text);
+    }
+}
+
+#[test]
 fn deny_unknown_json_fields_in_scopes_to_matching_messages() {
     let mut config = json_no_views();
     config.deny_unknown_json_fields_in = vec![(".t.Choice".to_string(), true)];

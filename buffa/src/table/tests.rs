@@ -582,16 +582,11 @@ fn a_singular_field_takes_the_last_value_and_messages_merge() {
 }
 
 #[test]
-fn a_wire_type_mismatch_is_an_error() {
+fn a_field_with_the_wrong_wire_type_is_unknown() {
     // a (varint) sent as length-delimited; c (string) sent as varint.
-    assert!(matches!(
-        Outer::decode_from_slice(&[0x0a, 0x00]),
-        Err(DecodeError::WireTypeMismatch { .. })
-    ));
-    assert!(matches!(
-        Outer::decode_from_slice(&[0x18, 0x01]),
-        Err(DecodeError::WireTypeMismatch { .. })
-    ));
+    let wire = [0x0a, 0x00, 0x18, 0x01];
+    let msg = Outer::decode_from_slice(&wire).unwrap();
+    assert!(msg.encode_to_vec().ends_with(&wire));
 }
 
 #[test]
@@ -2103,12 +2098,11 @@ fn a_closed_enum_value_the_member_does_not_know_leaves_the_oneof_alone() {
 
 #[test]
 fn a_rejected_member_value_leaves_the_oneof_as_it_was() {
-    // For every member: a value that is cut short, a string that is not UTF-8,
-    // and a wire type the member does not have. Each fails without touching
-    // the member that is set, whichever it is, or setting one.
-    let failing: [&[u8]; 9] = [
+    // For every member: a value that is cut short, and a string that is not
+    // UTF-8. Each fails without touching the member that is set, whichever it
+    // is, or setting one.
+    let failing: [&[u8]; 8] = [
         &[0x10, 0x80],
-        &[0x12, 0x00],
         &[0x22, 0x01, 0xff],
         &[0x22, 0x05, b'a'],
         &[0x2a, 0x05, 0x01],
@@ -2133,14 +2127,12 @@ fn a_rejected_member_value_leaves_the_oneof_as_it_was() {
         }
     }
     // The float member of the other oneof, in the same way.
-    for wire in [&[0x35, 0x00][..], &[0x32, 0x00][..]] {
-        let mut msg = Holder {
-            other: Some(Alt::Y(Inner::default())),
-            ..Holder::default()
-        };
-        assert!(msg.merge_from_slice(wire).is_err(), "{wire:02x?}");
-        assert_eq!(msg.other, Some(Alt::Y(Inner::default())), "{wire:02x?}");
-    }
+    let mut msg = Holder {
+        other: Some(Alt::Y(Inner::default())),
+        ..Holder::default()
+    };
+    assert!(msg.merge_from_slice(&[0x35, 0x00]).is_err());
+    assert_eq!(msg.other, Some(Alt::Y(Inner::default())));
     assert!(matches!(
         Holder::decode_from_slice(&[0x22, 0x01, 0xff]),
         Err(DecodeError::InvalidUtf8)
@@ -2148,14 +2140,15 @@ fn a_rejected_member_value_leaves_the_oneof_as_it_was() {
 }
 
 #[test]
-fn a_member_with_the_wrong_wire_type_is_an_error() {
-    // num (varint) sent as length-delimited; text sent as a varint; a message
-    // sent as a fixed32.
-    for wire in [[0x12, 0x00], [0x20, 0x01], [0x4d, 0x00]] {
-        assert!(matches!(
-            Holder::decode_from_slice(&wire),
-            Err(DecodeError::WireTypeMismatch { .. })
-        ));
+fn a_member_with_the_wrong_wire_type_leaves_the_oneof_as_it_was() {
+    // num (varint) sent as length-delimited; text sent as a varint.
+    for wire in [[0x12, 0x00], [0x20, 0x01]] {
+        let mut msg = Holder {
+            pick: Some(Pick::Num(5)),
+            ..Holder::default()
+        };
+        msg.merge_from_slice(&wire).unwrap();
+        assert_eq!(msg.pick, Some(Pick::Num(5)));
     }
 }
 

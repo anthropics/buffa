@@ -719,14 +719,12 @@ fn editions_file_without_edition_is_rejected_without_mutating_pool() {
 }
 
 #[test]
-fn editions_file_with_an_undefined_edition_number_links_with_2023_defaults() {
+fn editions_file_with_an_undefined_edition_number_is_rejected() {
     use buffa::Message;
-    use buffa_descriptor::generated::descriptor::field_descriptor_proto::Type;
     use buffa_descriptor::generated::descriptor::{
         DescriptorProto, Edition, FileDescriptorProto, FileDescriptorSet,
     };
 
-    // An edition number that `Edition` does not define.
     const UNDEFINED_EDITION: i32 = 5000;
     assert_eq!(
         <Edition as buffa::Enumeration>::from_i32(UNDEFINED_EDITION),
@@ -738,7 +736,6 @@ fn editions_file_with_an_undefined_edition_number_links_with_2023_defaults() {
         syntax: Some("editions".into()),
         message_type: vec![DescriptorProto {
             name: Some("FutureEdition".into()),
-            field: vec![scalar_field("value", 1, Type::TYPE_INT32)],
             ..Default::default()
         }],
         ..Default::default()
@@ -747,23 +744,78 @@ fn editions_file_with_an_undefined_edition_number_links_with_2023_defaults() {
         number: 14,
         data: buffa::UnknownFieldData::Varint(UNDEFINED_EDITION as u64),
     });
-    let bytes = FileDescriptorSet {
+    let set = FileDescriptorSet {
         file: vec![file],
         ..Default::default()
-    }
-    .encode_to_vec();
+    };
+    let bytes = set.encode_to_vec();
 
-    // The wire form carries the number, and decoding keeps it as an unknown
-    // field with `edition` unset.
-    let p = DescriptorPool::decode(&bytes).unwrap();
-    assert_eq!(
-        p.message_by_name("FutureEdition")
-            .unwrap()
-            .field(1)
-            .unwrap()
-            .presence(),
-        FieldPresence::Explicit
+    assert_set_rejected_without_mutating_pool(
+        "future-edition.proto",
+        "FutureEdition",
+        set,
+        |err| {
+            assert!(matches!(
+                err,
+                PoolError::UnsupportedEdition { file, edition }
+                    if file == "future-edition.proto" && *edition == UNDEFINED_EDITION
+            ));
+            assert_eq!(
+                err.to_string(),
+                "file future-edition.proto has unsupported edition 5000 (supported: 998..=1001)"
+            );
+        },
     );
+    assert!(matches!(
+        DescriptorPool::decode(&bytes),
+        Err(PoolError::UnsupportedEdition {
+            edition: UNDEFINED_EDITION,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn editions_file_with_reserved_edition_values_is_rejected() {
+    use buffa_descriptor::generated::descriptor::{
+        DescriptorProto, Edition, FileDescriptorProto, FileDescriptorSet,
+    };
+
+    for edition in [
+        Edition::EDITION_LEGACY,
+        Edition::EDITION_1_TEST_ONLY,
+        Edition::EDITION_2_TEST_ONLY,
+        Edition::EDITION_UNSTABLE,
+        Edition::EDITION_99999_TEST_ONLY,
+        Edition::EDITION_MAX,
+    ] {
+        let set = FileDescriptorSet {
+            file: vec![FileDescriptorProto {
+                name: Some("unsupported-edition.proto".into()),
+                package: Some("invalid.test".into()),
+                syntax: Some("editions".into()),
+                edition: Some(edition),
+                message_type: vec![DescriptorProto {
+                    name: Some("BadEdition".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_set_rejected_without_mutating_pool(
+            "unsupported-edition.proto",
+            "invalid.test.BadEdition",
+            set,
+            |err| {
+                assert!(matches!(
+                    err,
+                    PoolError::UnsupportedEdition { file, edition: number }
+                        if file == "unsupported-edition.proto" && *number == edition as i32
+                ));
+            },
+        );
+    }
 }
 
 #[test]
@@ -1461,6 +1513,171 @@ fn scalar_extensions_with_type_name_are_rejected_transactionally() {
                             && type_name == ".invalid.test.Extendable"
                 ),
                 "unexpected error: {err}"
+            );
+        },
+    );
+}
+
+#[test]
+fn missing_field_type_name_names_the_field() {
+    use buffa_descriptor::generated::descriptor::field_descriptor_proto::Type;
+    use buffa_descriptor::generated::descriptor::DescriptorProto;
+
+    assert_rejected_without_mutating_pool(
+        "missing-field-type-name.proto",
+        "invalid.test.MissingFieldTypeName",
+        DescriptorProto {
+            name: Some("MissingFieldTypeName".into()),
+            field: vec![scalar_field("value", 1, Type::TYPE_MESSAGE)],
+            ..Default::default()
+        },
+        |err| {
+            assert!(
+                matches!(
+                    err,
+                    PoolError::MissingTypeName { field }
+                        if field == "invalid.test.MissingFieldTypeName.value"
+                ),
+                "unexpected error: {err}"
+            );
+            assert_eq!(
+                err.to_string(),
+                "field invalid.test.MissingFieldTypeName.value has no type_name"
+            );
+        },
+    );
+}
+
+#[test]
+fn missing_extension_extendee_names_the_extension() {
+    use buffa_descriptor::generated::descriptor::field_descriptor_proto::Type;
+    use buffa_descriptor::generated::descriptor::{
+        FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet,
+    };
+
+    let set = FileDescriptorSet {
+        file: vec![FileDescriptorProto {
+            name: Some("missing-extendee.proto".into()),
+            package: Some("invalid.test".into()),
+            syntax: Some("proto2".into()),
+            extension: vec![FieldDescriptorProto {
+                ..scalar_field("flag", 100, Type::TYPE_BOOL)
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    assert_set_rejected_without_mutating_pool(
+        "missing-extendee.proto",
+        "invalid.test.flag",
+        set,
+        |err| {
+            assert!(
+                matches!(
+                    err,
+                    PoolError::MissingExtendee { extension }
+                        if extension == "invalid.test.flag"
+                ),
+                "unexpected error: {err}"
+            );
+            assert_eq!(
+                err.to_string(),
+                "extension invalid.test.flag has no extendee"
+            );
+        },
+    );
+}
+
+#[test]
+fn missing_method_input_type_names_the_method() {
+    use buffa_descriptor::generated::descriptor::{
+        FileDescriptorProto, FileDescriptorSet, MethodDescriptorProto, ServiceDescriptorProto,
+    };
+
+    let set = FileDescriptorSet {
+        file: vec![FileDescriptorProto {
+            name: Some("missing-input-type.proto".into()),
+            package: Some("invalid.test".into()),
+            syntax: Some("proto3".into()),
+            dependency: vec!["reflect_test.proto".into()],
+            service: vec![ServiceDescriptorProto {
+                name: Some("Gateway".into()),
+                method: vec![MethodDescriptorProto {
+                    name: Some("Call".into()),
+                    output_type: Some(".reflect.test.Inner".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    assert_set_rejected_without_mutating_pool(
+        "missing-input-type.proto",
+        "invalid.test.Gateway.Call",
+        set,
+        |err| {
+            assert!(
+                matches!(
+                    err,
+                    PoolError::MissingMethodInputType { method }
+                        if method == "invalid.test.Gateway.Call"
+                ),
+                "unexpected error: {err}"
+            );
+            assert_eq!(
+                err.to_string(),
+                "method invalid.test.Gateway.Call has no input_type"
+            );
+        },
+    );
+}
+
+#[test]
+fn missing_method_output_type_names_the_method() {
+    use buffa_descriptor::generated::descriptor::{
+        FileDescriptorProto, FileDescriptorSet, MethodDescriptorProto, ServiceDescriptorProto,
+    };
+
+    let set = FileDescriptorSet {
+        file: vec![FileDescriptorProto {
+            name: Some("missing-output-type.proto".into()),
+            package: Some("invalid.test".into()),
+            syntax: Some("proto3".into()),
+            dependency: vec!["reflect_test.proto".into()],
+            service: vec![ServiceDescriptorProto {
+                name: Some("Gateway".into()),
+                method: vec![MethodDescriptorProto {
+                    name: Some("Call".into()),
+                    input_type: Some(".reflect.test.Inner".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    assert_set_rejected_without_mutating_pool(
+        "missing-output-type.proto",
+        "invalid.test.Gateway.Call",
+        set,
+        |err| {
+            assert!(
+                matches!(
+                    err,
+                    PoolError::MissingMethodOutputType { method }
+                        if method == "invalid.test.Gateway.Call"
+                ),
+                "unexpected error: {err}"
+            );
+            assert_eq!(
+                err.to_string(),
+                "method invalid.test.Gateway.Call has no output_type"
             );
         },
     );
@@ -5108,7 +5325,7 @@ mod extension_field_names {
         let err = DescriptorPool::new(set(None, false, json_name)).unwrap_err();
         assert!(matches!(
             err,
-            PoolError::InvalidJsonName { field, name } if field == "flag" && name == "bad\0name"
+            PoolError::InvalidJsonName { field, name, .. } if field == "flag" && name == "bad\0name"
         ));
     }
 
@@ -5875,6 +6092,37 @@ mod import_visibility {
         let mut pool = DescriptorPool::new(set(vec![leaf("a"), b])).unwrap();
         pool.add_file_descriptor_set(set(vec![referrer("c", &["b.proto"], &[], ".a.Thing")]))
             .expect("public re-export recorded in an earlier set is honoured");
+    }
+
+    #[test]
+    fn public_reexport_of_a_file_from_a_later_set_is_visible() {
+        // b `import public`s a, and is added before it.
+        let b = FileDescriptorProto {
+            name: Some("b.proto".into()),
+            dependency: vec!["a.proto".into()],
+            public_dependency: vec![0],
+            ..Default::default()
+        };
+        let mut pool = DescriptorPool::new(set(vec![b])).unwrap();
+        pool.add_file_descriptor_set(set(vec![
+            leaf("a"),
+            referrer("c", &["b.proto"], &[], ".a.Thing"),
+        ]))
+        .expect("a re-exported file may arrive after the file that re-exports it");
+    }
+
+    #[test]
+    fn a_long_chain_of_public_imports_links_in_linear_time() {
+        let file = |i: usize| FileDescriptorProto {
+            name: Some(i.to_string()),
+            dependency: vec![(i + 1).to_string()],
+            public_dependency: vec![0],
+            ..Default::default()
+        };
+        let start = std::time::Instant::now();
+        DescriptorPool::new(set((0..20_000).map(file).collect())).unwrap();
+        // Under a second, or minutes if each file walks the chain.
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
     }
 
     #[test]

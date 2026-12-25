@@ -38,15 +38,12 @@ pub const RECURSION_LIMIT: u32 = 100;
 /// not counted against the limit because they are already bounded by the
 /// input size, which [`DecodeOptions::with_max_message_size`] governs.
 ///
-/// The `limit × 40` figure prices a *flat* unknown field, and nesting costs
-/// more than that. Each unknown group allocates its own `Vec` of children,
-/// and `Vec`'s minimum non-zero capacity is four elements — so a group
-/// holding a single child occupies ~160 bytes of that `Vec` plus its own
-/// ~40-byte slot, roughly 200 bytes charged as one. A payload of many
-/// shallow groups therefore reaches about five times the flat ceiling,
-/// ~200 MB at the default rather than ~40 MB. Still bounded and still
-/// proportional to the limit, but worth knowing when choosing one: the
-/// count bounds *slots*, and a slot is not a fixed number of bytes.
+/// The `limit × 40` figure is for fields in one `Vec`, with no spare
+/// capacity. Each unknown group keeps its fields in a `Vec` of its own, and
+/// their spare capacity can double the figure, to ~80 MB at the default. Each
+/// message with an unknown field also has its own `Vec`, which starts with
+/// room for four fields (~160 bytes), so many small messages with one unknown
+/// field each can take `limit × 160` bytes, or ~160 MB at the default.
 ///
 /// A million unknown fields is far more than any realistic
 /// forward-compatibility scenario needs. Raise the limit with
@@ -69,6 +66,11 @@ pub const DEFAULT_UNKNOWN_FIELD_LIMIT: usize = 1_000_000;
 /// A map entry is charged for both halves, key and value: an omitted message
 /// value still materializes in the map, and a few bytes of key buy a distinct
 /// slot, so `map<string, Message>` amplifies exactly as a repeated message does.
+///
+/// The generated and view decoders also charge for each new singular message
+/// that the owned type stores behind a pointer. By default these are oneof
+/// members and recursive fields. Other singular messages are stored inline, so
+/// they are part of their parent's size.
 ///
 /// Only the element footprint is counted. The *contents* of a string or bytes
 /// element are not, being already bounded by the input size that
@@ -307,7 +309,8 @@ impl<'a> DecodeContext<'a> {
     /// Charge `bytes` against the shared element-memory budget.
     ///
     /// Call **before** materializing an element of a repeated
-    /// length-delimited field, passing that element's `size_of`. Those are the
+    /// length-delimited field, or a singular message stored behind a pointer,
+    /// passing its `size_of`. Those are the
     /// fields where the wire is far cheaper than what it decodes into: an empty
     /// message element is two bytes and costs `size_of::<T>()`, so a payload
     /// well inside [`DecodeOptions::with_max_message_size`] can still expand by
@@ -317,6 +320,9 @@ impl<'a> DecodeContext<'a> {
     /// columnar payloads. The reflective `DynamicMessage` decoder does charge
     /// them: its store is a `Vec<Value>`, so a 1-byte varint becomes a whole
     /// `Value` slot and the ratio is an order of magnitude worse.
+    ///
+    /// A view decoder passes the `size_of` of the owned element if that is larger,
+    /// because converting the view does not charge.
     ///
     /// No-op when no budget is attached (see
     /// [`with_element_memory`](DecodeContext::with_element_memory)).
@@ -1399,7 +1405,9 @@ impl DecodeOptions {
     /// [`UnknownField`](crate::UnknownField) slot regardless of its wire
     /// size (a minimal field is 2 wire bytes — a ~20× amplification), so an
     /// input-size cap alone does not bound decoder memory; this limit does,
-    /// at roughly `limit × 40` bytes of slot overhead. Unknown
+    /// at roughly `limit × 40` bytes of slot overhead, or a few times that
+    /// for input with many groups or small messages (see
+    /// [`DEFAULT_UNKNOWN_FIELD_LIMIT`]). Unknown
     /// length-delimited *payload* bytes are not counted — they are bounded
     /// by the input size, which
     /// [`with_max_message_size`](Self::with_max_message_size) governs. When
@@ -1423,8 +1431,8 @@ impl DecodeOptions {
 
     /// Set the memory this decode may materialize in the elements of
     /// length-delimited containers — repeated message, string and bytes fields,
-    /// and map entries — shared across the whole decode tree rather than per
-    /// field or per message.
+    /// and map entries — and in singular messages stored behind a pointer. It is
+    /// shared across the whole decode tree rather than per field or per message.
     ///
     /// The lazy view family is the exception: there the budget is replayed
     /// per deferred subtree rather than shared, so a full traversal can
@@ -1440,6 +1448,11 @@ impl DecodeOptions {
     /// bound can still materialize 128x its own size. Charging is by element
     /// footprint, so a budget means the same amount of memory whatever the
     /// element size — which a count limit could not offer.
+    ///
+    /// Zero-copy view decoding ([`decode_view`](Self::decode_view)) charges
+    /// each element at its size in the view or in the owned message, whichever
+    /// is larger. Converting the view does not charge again, so the limit also
+    /// covers the owned elements that the conversion creates.
     ///
     /// Packed scalar fields are not charged by the generated or view
     /// decoders, but are by the reflective `DynamicMessage` codec; see
