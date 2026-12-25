@@ -633,7 +633,7 @@ impl<'de> serde::Deserialize<'de> for Value {
                 }))
             }
         }
-        d.deserialize_any(V)
+        buffa::json_helpers::number::deserialize_any(d, V)
     }
 }
 
@@ -1232,6 +1232,22 @@ mod tests {
             let list = ListValue::from_values([Value::null(), Value::default()]);
             assert!(serde_json::to_string(&list).is_err());
             assert!(serde_json::to_string(&Value::from(list)).is_err());
+        }
+
+        #[test]
+        fn a_number_is_not_read_as_a_struct() {
+            // With `serde_json`'s `arbitrary_precision` feature, each of these
+            // reaches the visitor as an object (#482).
+            for (text, expected) in [("1.5", 1.5), ("-2e3", -2000.0), ("1e20", 1e20)] {
+                let value: Value = serde_json::from_str(text).unwrap();
+                assert_eq!(value.as_number(), Some(expected), "{text}");
+            }
+            let json = r#"{"a":1.5,"b":[2.5,{"c":-3.5}]}"#;
+            let st: Struct = serde_json::from_str(json).unwrap();
+            assert_eq!(st.fields["a"].as_number(), Some(1.5));
+            let reparsed: Struct =
+                serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
+            assert_eq!(reparsed, st);
         }
 
         #[test]

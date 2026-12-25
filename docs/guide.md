@@ -541,7 +541,8 @@ gh attestation verify protoc-gen-buffa-v0.7.0-linux-x86_64 \
 gh attestation verify protoc-gen-buffa-packaging-v0.7.0-linux-x86_64 \
     --repo anthropics/buffa --cert-identity "$identity"
 
-# Or with cosign (standalone, no gh required) — shown for one binary
+# Or with cosign (standalone, no gh required) — shown for one binary.
+# If the release was rebuilt by hand, the identity ends in @refs/heads/main.
 cosign verify-blob \
     --signature protoc-gen-buffa-v0.7.0-linux-x86_64.sig \
     --certificate protoc-gen-buffa-v0.7.0-linux-x86_64.pem \
@@ -1791,13 +1792,12 @@ reflective parser (`DynamicMessage::from_json`) applies an element-memory
 limit of its own; see
 [the limits section](#what-these-limits-do-and-do-not-bound).
 
-buffa does not support `serde_json`'s `arbitrary_precision` feature. When any
-crate in the build enables it, buffa rejects every number that has a fraction
-or an exponent, and every whole number outside the `i64` and `u64` ranges. It
-reads such a number in a `google.protobuf.Value` as a struct. To check your
-build, run `cargo tree -e features -i serde_json` in your workspace, and look
-for `arbitrary_precision` in the output. Tracked in
-[#482](https://github.com/anthropics/buffa/issues/482).
+buffa decodes numbers the same way whether or not a crate in the build enables
+`serde_json`'s `arbitrary_precision` feature, with two exceptions. In a build
+with the feature, an unquoted `-0` decodes to `0.0`, because `serde_json` hands
+it over as an integer. An object with the one key
+`$serde_json::private::Number` and a number in a string as its value is read as
+that number, as `serde_json::Value` reads it.
 
 An unquoted `float` value with a fraction or exponent is parsed as an `f64`
 and then narrowed to `f32`, so it is rounded twice. A quoted one is parsed
