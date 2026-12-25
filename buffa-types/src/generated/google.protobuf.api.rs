@@ -362,19 +362,11 @@ impl ::buffa::Message for Api {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.name, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -382,11 +374,7 @@ impl ::buffa::Message for Api {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.methods.push(elem);
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -394,29 +382,17 @@ impl ::buffa::Message for Api {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.options.push(elem);
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.version, buf)?;
             }
-            5u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (5u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::Message::merge_length_delimited(
                     self.source_context.get_or_insert_default(),
                     buf,
                     ctx,
                 )?;
             }
-            6u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (6u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -424,20 +400,12 @@ impl ::buffa::Message for Api {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.mixins.push(elem);
             }
-            7u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (7u32, ::buffa::encoding::WireType::Varint) => {
                 self.syntax = ::buffa::EnumValue::from(
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
-            8u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (8u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.edition, buf)?;
             }
             _ => {
@@ -893,47 +861,23 @@ impl ::buffa::Message for Method {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.name, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.request_type_url, buf)?;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (3u32, ::buffa::encoding::WireType::Varint) => {
                 self.request_streaming = ::buffa::types::decode_bool(buf)?;
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.response_type_url, buf)?;
             }
-            5u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (5u32, ::buffa::encoding::WireType::Varint) => {
                 self.response_streaming = ::buffa::types::decode_bool(buf)?;
             }
-            6u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (6u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -941,20 +885,12 @@ impl ::buffa::Message for Method {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.options.push(elem);
             }
-            7u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (7u32, ::buffa::encoding::WireType::Varint) => {
                 self.syntax = ::buffa::EnumValue::from(
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
-            8u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (8u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.edition, buf)?;
             }
             _ => {
@@ -1355,19 +1291,11 @@ impl ::buffa::Message for Mixin {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.name, buf)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(&mut self.root, buf)?;
             }
             _ => {

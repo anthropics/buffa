@@ -34,8 +34,8 @@ pub enum DecodeError {
     #[error("message length exceeds the size limit (2 GiB protobuf maximum, or a configured DecodeOptions limit)")]
     MessageTooLarge,
 
-    /// The wire type of an incoming field did not match the type expected for
-    /// that field number.
+    /// The key or value of a map entry did not have the wire type expected for
+    /// it. Any other field with an unexpected wire type is an unknown field.
     ///
     /// Carries the field number and the raw wire type values (as `u8` to keep
     /// this type independent of the encoding module).

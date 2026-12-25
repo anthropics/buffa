@@ -19,9 +19,9 @@ use crate::features::ResolvedFeatures;
 use crate::impl_message::{
     closed_enum_decode, closed_enum_decode_with_unknown, decode_fn_token, effective_type,
     effective_type_in_map_entry, extend_packed_fn_token, extend_packed_varint_fn_token,
-    field_string_repr, find_map_entry_fields, is_explicit_presence_scalar, is_packed_type,
-    is_real_oneof_member, is_required_field, is_supported_field_type, map_string_repr,
-    map_value_bytes_repr, packed_decode_fn_token, validated_field_number, wire_type_check,
+    field_arm_pattern, field_string_repr, find_map_entry_fields, is_explicit_presence_scalar,
+    is_packed_type, is_real_oneof_member, is_required_field, is_supported_field_type,
+    map_string_repr, map_value_bytes_repr, packed_decode_fn_token, validated_field_number,
     wire_type_token,
 };
 use crate::message::{is_closed_enum, is_map_field, make_field_ident, rust_path_to_tokens};
@@ -457,7 +457,7 @@ pub(crate) fn generate_view_with_nesting(
                 #[allow(unused_variables)]
                 let view = self;
                 let mut cur = cur;
-                match tag.field_number() {
+                match (tag.field_number(), tag.wire_type()) {
                     #(#scalar_arms)*
                     #(#repeated_arms)*
                     #(#oneof_arms)*
@@ -1483,9 +1483,7 @@ pub(crate) fn scalar_decode_arm(
     let field_number = validated_field_number(field)?;
     let ty = effective_type(ctx, field, features);
     let ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
-    let wire_type = wire_type_token(ty);
-
-    let wire_check = wire_type_check(&quote! { tag }, &wire_type);
+    let pattern = field_arm_pattern(field_number, ty);
 
     if is_explicit_presence_scalar(field, ty, features) {
         let assign = match ty {
@@ -1514,7 +1512,7 @@ pub(crate) fn scalar_decode_arm(
                 quote! { view.#ident = Some(#dfn(&mut cur)?); }
             }
         };
-        return Ok(quote! { #field_number => { #wire_check #assign } });
+        return Ok(quote! { #pattern => { #assign } });
     }
 
     let bit_stmt = required_bit_stmt.cloned().unwrap_or_default();
@@ -1585,7 +1583,7 @@ pub(crate) fn scalar_decode_arm(
         }
     };
 
-    Ok(quote! { #field_number => { #wire_check #assign } })
+    Ok(quote! { #pattern => { #assign } })
 }
 
 /// Charge the element-memory budget for one element of the view field `ident`,
@@ -1638,17 +1636,13 @@ pub(crate) fn repeated_decode_arm(
     let ty = effective_type(ctx, field, features);
     let ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
     let charge = charge_element(scope, &ident, quote! { view_element_footprint })?;
+    let pattern = field_arm_pattern(field_number, ty);
 
     // Message: always LengthDelimited, unpacked.
     if ty == Type::TYPE_MESSAGE {
-        let ld_check = wire_type_check(
-            &quote! { tag },
-            &quote! { ::buffa::encoding::WireType::LengthDelimited },
-        );
         let vt = resolve_view_decode_tokens(scope, field)?;
         return Ok(quote! {
-            #field_number => {
-                #ld_check
+            #pattern => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                 #charge
@@ -1659,14 +1653,9 @@ pub(crate) fn repeated_decode_arm(
 
     // Group: StartGroup wire type, unpacked.
     if ty == Type::TYPE_GROUP {
-        let sg_check = wire_type_check(
-            &quote! { tag },
-            &quote! { ::buffa::encoding::WireType::StartGroup },
-        );
         let vt = resolve_view_decode_tokens(scope, field)?;
         return Ok(quote! {
-            #field_number => {
-                #sg_check
+            #pattern => {
                 let __sub_ctx = ctx.descend()?;
                 let sub = ::buffa::types::borrow_group(&mut cur, #field_number, __sub_ctx.depth())?;
                 #charge
@@ -1677,10 +1666,6 @@ pub(crate) fn repeated_decode_arm(
 
     // String and bytes: unpacked only (no packed encoding for LD types).
     if !is_packed_type(ty) {
-        let ld_check = wire_type_check(
-            &quote! { tag },
-            &quote! { ::buffa::encoding::WireType::LengthDelimited },
-        );
         let borrow = match ty {
             Type::TYPE_STRING => quote! { ::buffa::types::borrow_str(&mut cur)? },
             Type::TYPE_BYTES => quote! { ::buffa::types::borrow_bytes(&mut cur)? },
@@ -1708,8 +1693,7 @@ pub(crate) fn repeated_decode_arm(
             }
         };
         return Ok(quote! {
-            #field_number => {
-                #ld_check
+            #pattern => {
                 let __elem = #borrow;
                 #charge
                 view.#ident.push(__elem);
@@ -1718,7 +1702,6 @@ pub(crate) fn repeated_decode_arm(
     }
 
     // Packed numeric/enum: accept both packed (LengthDelimited) and unpacked.
-    let elem_wire_type = wire_type_token(ty);
     let closed = is_closed_enum(features);
     let push_known = quote! { view.#ident.push(__v); };
     let packed_elem = if ty == Type::TYPE_ENUM {
@@ -1792,23 +1775,13 @@ pub(crate) fn repeated_decode_arm(
     };
 
     Ok(quote! {
-        #field_number => {
-            if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
-                // Packed: extract payload, decode elements via local cursor.
-                let payload = ::buffa::types::borrow_bytes(&mut cur)?;
-                #packed_body
-            } else if tag.wire_type() == #elem_wire_type {
-                // Unpacked (backward-compat with old encoders).
-                #unpacked_elem
-            } else {
-                // Accepts LengthDelimited (packed) or the element wire type
-                // (unpacked); report the packed wire type as expected.
-                return Err(::buffa::encoding::wire_type_mismatch(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                ));
-            }
+        // Packed: extract payload, decode elements via local cursor.
+        (#field_number, ::buffa::encoding::WireType::LengthDelimited) => {
+            let payload = ::buffa::types::borrow_bytes(&mut cur)?;
+            #packed_body
         }
+        // Unpacked (backward-compat with old encoders).
+        #pattern => { #unpacked_elem }
     })
 }
 
@@ -1827,10 +1800,7 @@ pub(crate) fn map_decode_arm(
     let ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
     let (key_fd, val_fd) = find_map_entry_fields(msg, field)?;
 
-    let ld_check = wire_type_check(
-        &quote! { tag },
-        &quote! { ::buffa::encoding::WireType::LengthDelimited },
-    );
+    let pattern = field_arm_pattern(field_number, Type::TYPE_MESSAGE);
 
     // Default values for key and value when the entry sub-message omits them.
     let key_default = match effective_type_in_map_entry(ctx, key_fd, features) {
@@ -1883,8 +1853,7 @@ pub(crate) fn map_decode_arm(
     };
 
     Ok(quote! {
-        #field_number => {
-            #ld_check
+        #pattern => {
             let entry_bytes = ::buffa::types::borrow_bytes(&mut cur)?;
             let mut entry_cur: &'a [u8] = entry_bytes;
             let mut key = #key_default;
@@ -1922,7 +1891,6 @@ fn map_view_entry_decode(
     let features = &crate::features::resolve_field(ctx, fd, parent_features);
     let ty = effective_type_in_map_entry(ctx, fd, features);
     let wire_type = wire_type_token(ty);
-    let tag_check = wire_type_check(&quote! { entry_tag }, &wire_type);
 
     let assign = match ty {
         Type::TYPE_STRING => quote! { #var = ::buffa::types::borrow_str(&mut entry_cur)?; },
@@ -1960,7 +1928,10 @@ fn map_view_entry_decode(
         }
     };
 
-    Ok(quote! { #tag_check #assign })
+    Ok(quote! {
+        ::buffa::encoding::check_wire_type(entry_tag, #wire_type)?;
+        #assign
+    })
 }
 
 pub(crate) fn oneof_decode_arms(
@@ -1988,8 +1959,7 @@ pub(crate) fn oneof_decode_arms(
             let variant = crate::oneof::oneof_variant_ident(name);
             let variant_fqn = format!(".{}.{oneof_name}.{name}", scope.proto_fqn);
             let owned_is_boxed = crate::oneof::variant_boxed(ctx, ty, &variant_fqn);
-            let wire_type = wire_type_token(ty);
-            let wire_check = wire_type_check(&quote! { tag }, &wire_type);
+            let pattern = field_arm_pattern(field_number, ty);
 
             let value = match ty {
                 Type::TYPE_STRING => quote! { ::buffa::types::borrow_str(&mut cur)? },
@@ -2002,8 +1972,7 @@ pub(crate) fn oneof_decode_arms(
                     // Uses an early `return Ok(...)` since the merge path doesn't
                     // fit the `value` expression shape used by scalar variants.
                     return Ok(quote! {
-                        #field_number => {
-                            #wire_check
+                        #pattern => {
                             let __sub_ctx = ctx.descend()?;
                             let sub = ::buffa::types::borrow_bytes(&mut cur)?;
                             if let Some(#view_enum::#variant(ref mut existing)) = view.#field_ident {
@@ -2027,8 +1996,7 @@ pub(crate) fn oneof_decode_arms(
                     let vt = resolve_view_decode_tokens(scope, field)?;
                     let charge = charge_boxed_view(owned_is_boxed, &vt);
                     return Ok(quote! {
-                        #field_number => {
-                            #wire_check
+                        #pattern => {
                             let __sub_ctx = ctx.descend()?;
                             let sub = ::buffa::types::borrow_group(&mut cur, #field_number, __sub_ctx.depth())?;
                             if let Some(#view_enum::#variant(ref mut existing)) = view.#field_ident {
@@ -2058,8 +2026,7 @@ pub(crate) fn oneof_decode_arms(
                             unknown_route,
                         );
                         return Ok(quote! {
-                            #field_number => {
-                                #wire_check
+                            #pattern => {
                                 #decode
                             }
                         });
@@ -2073,8 +2040,7 @@ pub(crate) fn oneof_decode_arms(
             };
 
             Ok(quote! {
-                #field_number => {
-                    #wire_check
+                #pattern => {
                     view.#field_ident = Some(#view_enum::#variant(#value));
                 }
             })

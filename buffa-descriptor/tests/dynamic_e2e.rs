@@ -272,8 +272,7 @@ fn map_message_values_reject_group_wire_encoding() {
     let idx = p.message_index("reflect.test.Containers").unwrap();
 
     // `children` is map<int32, Inner>. Map values always use the
-    // length-delimited message encoding, even though ordinary message fields
-    // may also use the legacy group encoding.
+    // length-delimited message encoding.
     let mut entry = Vec::new();
     Tag::new(1, WireType::Varint).encode(&mut entry);
     encode_varint(7, &mut entry);
@@ -549,10 +548,9 @@ fn closed_enum_map_entry_wire_types_are_checked() {
     );
 }
 
-/// Negative control for the map wire-type checks: a message-typed field that
-/// is not a map value may still arrive group-encoded, singular or repeated.
+/// A message field that is not declared as a group is not read from one.
 #[test]
-fn group_encoded_message_fields_outside_maps_still_decode() {
+fn group_encoded_message_fields_are_unknown() {
     let p = pool();
     let idx = p.message_index("reflect.test.Containers").unwrap();
 
@@ -566,18 +564,8 @@ fn group_encoded_message_fields_outside_maps_still_decode() {
     }
 
     let msg = DynamicMessage::decode(Arc::clone(&p), idx, &wire).unwrap();
-    let id_of = |m: &DynamicMessage| m.field_by_number(1).cloned();
-    let Some(Value::Message(nested)) = msg.field_by_number(5) else {
-        panic!("nested group not decoded");
-    };
-    assert_eq!(id_of(nested), Some(Value::String("g".into())));
-    let Some(Value::List(inners)) = msg.field_by_number(8) else {
-        panic!("repeated group not decoded");
-    };
-    let [Value::Message(inner)] = inners.as_slice() else {
-        panic!("expected one repeated element, got {inners:?}");
-    };
-    assert_eq!(id_of(inner), Some(Value::String("g".into())));
+    assert_eq!(msg.unknown_fields().iter().count(), 2);
+    assert_eq!(msg.encode_to_vec(), wire);
 }
 
 #[test]

@@ -52,6 +52,14 @@ fn ld_field(field_number: u32, inner: &[u8]) -> Vec<u8> {
     out
 }
 
+/// `pair` (3) and `pairs` (4), which are lazy, sent as varints.
+#[test]
+fn wrong_wire_type_is_an_unknown_field() {
+    let wire = [0x18, 0x01, 0x20, 0x01];
+    let view = PayloadLazyView::decode_lazy(&wire).unwrap();
+    assert_eq!(view.to_owned_message().unwrap().encode_to_vec(), wire);
+}
+
 #[test]
 fn field_parity_with_owned() {
     let owned = sample_holder();
