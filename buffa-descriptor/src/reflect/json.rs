@@ -87,7 +87,7 @@ fn descend<E: serde::ser::Error>(depth: u32) -> Result<u32, E> {
 /// *counted through* `Any` payloads stays within the limit and each `Any`
 /// names a type in the pool that its bytes decode as; decode success alone
 /// does not establish that. A message assembled deeper by other means (via
-/// [`ReflectMessageMut`], a raised [`buffa::DecodeOptions`] recursion limit,
+/// [`ReflectMessageMut`](super::ReflectMessageMut), a raised [`buffa::DecodeOptions`] recursion limit,
 /// or `from_json`, whose only bound is the JSON parser's own) does not
 /// serialize. The cap is not configurable in this release.
 impl Serialize for DynamicMessage {
