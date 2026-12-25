@@ -38,7 +38,8 @@ use buffa::types::{
 };
 use buffa::unknown_fields::UnknownFields;
 use buffa::{
-    DecodeContext, DecodeError, Message, MessageName, SizeCache, UnknownField, UnknownFieldData,
+    message_set, DecodeContext, DecodeError, Message, MessageName, SizeCache, UnknownField,
+    UnknownFieldData,
 };
 
 use super::field_map::FieldMap;
@@ -1015,6 +1016,7 @@ impl DynamicMessage {
     /// put into `cache`. The caller must have checked the total against the
     /// 2 GiB limit.
     fn write_to(&self, cache: &mut SizeCache, buf: &mut impl buffa::EncodeSink) {
+        let message_set = self.is_message_set();
         for (&number, value) in self.fields.iter() {
             // Skip if neither the descriptor nor the extension index
             // recognizes this number anymore (defensive — the fields map
@@ -1023,7 +1025,7 @@ impl DynamicMessage {
                 if should_skip_on_encode(fd, value) {
                     continue;
                 }
-                encode_field(fd, value, &self.pool, cache, buf);
+                encode_field(fd, value, message_set, &self.pool, cache, buf);
             }
         }
         self.unknown.write_to(buf);
@@ -1095,15 +1097,22 @@ impl DynamicMessage {
     /// consumes them in the same order.
     fn compute_size(&self, cache: &mut SizeCache) -> usize {
         let mut len = self.unknown.encoded_len();
+        let message_set = self.is_message_set();
         for (&number, value) in self.fields.iter() {
             if let Some(fd) = self.field_or_extension(number) {
                 if should_skip_on_encode(fd, value) {
                     continue;
                 }
-                len += encoded_field_len(fd, value, &self.pool, cache);
+                len += encoded_field_len(fd, value, message_set, &self.pool, cache);
             }
         }
         len
+    }
+
+    fn is_message_set(&self) -> bool {
+        self.message_descriptor()
+            .options()
+            .is_some_and(|options| options.message_set_wire_format == Some(true))
     }
 
     // ── Bridge ──────────────────────────────────────────────────────────────
@@ -2581,6 +2590,7 @@ fn default_scalar_ref(s: ScalarType) -> ValueRef<'static> {
 fn encode_field(
     fd: &FieldDescriptor,
     value: &Value,
+    message_set: bool,
     pool: &Arc<DescriptorPool>,
     cache: &mut SizeCache,
     buf: &mut impl buffa::EncodeSink,
@@ -2589,6 +2599,16 @@ fn encode_field(
         return;
     }
     match (&fd.kind, value) {
+        // The number of a MessageSet's extension can be too large for a tag.
+        (FieldKind::Singular(_), Value::Message(m)) if message_set => {
+            encode_varint(message_set::ITEM_START_TAG, buf);
+            encode_varint(message_set::TYPE_ID_TAG, buf);
+            encode_uint32(fd.number, buf);
+            encode_varint(message_set::MESSAGE_TAG, buf);
+            encode_varint(u64::from(cache.consume_next()), buf);
+            m.write_to(cache, buf);
+            encode_varint(message_set::ITEM_END_TAG, buf);
+        }
         (FieldKind::Singular(sk), v) => {
             encode_singular_with_tag(fd.number, *sk, fd.delimited, v, cache, buf);
         }
@@ -2632,6 +2652,7 @@ fn encode_field(
 fn encoded_field_len(
     fd: &FieldDescriptor,
     value: &Value,
+    message_set: bool,
     pool: &Arc<DescriptorPool>,
     cache: &mut SizeCache,
 ) -> usize {
@@ -2639,6 +2660,11 @@ fn encoded_field_len(
         return 0;
     }
     match (&fd.kind, value) {
+        (FieldKind::Singular(_), Value::Message(m)) if message_set => {
+            // The item's four tags are 1 byte each.
+            4 + uint32_encoded_len(fd.number)
+                + length_delimited_len(cache, |cache| m.compute_size(cache))
+        }
         (FieldKind::Singular(sk), v) => {
             singular_len_with_tag(fd.number, *sk, fd.delimited, v, cache)
         }

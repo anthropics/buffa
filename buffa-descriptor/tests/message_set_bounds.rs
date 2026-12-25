@@ -1,11 +1,14 @@
 #![cfg(feature = "reflect")]
 
+use std::sync::Arc;
+
 use buffa::Message;
 use buffa_descriptor::generated::descriptor::descriptor_proto::ExtensionRange;
 use buffa_descriptor::generated::descriptor::field_descriptor_proto::{Label, Type};
 use buffa_descriptor::generated::descriptor::{
     DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet, MessageOptions,
 };
+use buffa_descriptor::reflect::{DynamicMessage, ReflectMessageMut, Value};
 use buffa_descriptor::{DescriptorPool, PoolError};
 
 const MAX: i32 = buffa::encoding::MAX_FIELD_NUMBER as i32;
@@ -145,6 +148,24 @@ fn message_set_extensions_keep_reserved_kind_and_duplicate_validation() {
                 ..
             })
         ));
+    }
+}
+
+#[test]
+fn dynamic_messages_write_extensions_as_message_set_items() {
+    for (number, type_id) in [
+        (1000, &[0xe8u8, 0x07][..]),
+        (1_000_000_000, &[0x80, 0x94, 0xeb, 0xdc, 0x03][..]),
+    ] {
+        let pool = Arc::new(DescriptorPool::new(descriptor_set(number, true, false)).unwrap());
+        let payload = DynamicMessage::new_by_name(pool.clone(), "test.Payload").unwrap();
+        let mut container = DynamicMessage::new_by_name(pool.clone(), "test.Container").unwrap();
+        let extension = pool.extension_by_name("test.item").unwrap();
+        container.set(extension.field(), Value::Message(payload));
+
+        let expected = [&[0x0b, 0x10][..], type_id, &[0x1a, 0x00, 0x0c][..]].concat();
+        assert_eq!(container.encode_to_vec(), expected);
+        assert_eq!(container.encoded_len(), expected.len());
     }
 }
 
