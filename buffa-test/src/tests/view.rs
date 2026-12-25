@@ -409,6 +409,34 @@ fn test_map_value_repeat_rules_agree_across_decoders() {
     );
 }
 
+/// A field that arrives with a wire type it isn't read from is an unknown field.
+#[test]
+fn test_wrong_wire_type_is_an_unknown_field() {
+    use buffa_descriptor::reflect::DynamicMessage;
+    let pool = crate::basic::descriptor_pool();
+
+    // No field of either message is read from a fixed32 record.
+    let fixed32_fields = |numbers: core::ops::RangeInclusive<u8>| -> Vec<u8> {
+        numbers.flat_map(|n| [n << 3 | 5, 1, 2, 3, 4]).collect()
+    };
+
+    let wire = fixed32_fields(1..=15);
+    let owned = Person::decode_from_slice(&wire).unwrap();
+    assert_eq!(owned.encode_to_vec(), wire);
+    assert_eq!(owned.__buffa_unknown_fields.len(), 15);
+    let view = PersonView::decode_view(&wire).unwrap();
+    assert_eq!(view.to_owned_message().unwrap(), owned);
+    let idx = pool.message_index("basic.Person").unwrap();
+    let dynamic = DynamicMessage::decode(pool.clone(), idx, &wire).unwrap();
+    assert_eq!(dynamic.encode_to_vec(), wire);
+
+    let wire = fixed32_fields(1..=3);
+    let owned = Inventory::decode_from_slice(&wire).unwrap();
+    assert_eq!(owned.encode_to_vec(), wire);
+    let view = InventoryView::decode_view(&wire).unwrap();
+    assert_eq!(view.to_owned_message().unwrap(), owned);
+}
+
 #[test]
 fn test_compute_size_matches_encode_len() {
     let mut msg = Person::default();

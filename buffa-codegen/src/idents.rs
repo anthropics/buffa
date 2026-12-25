@@ -24,6 +24,7 @@ use quote::{format_ident, quote};
 /// [`make_field_ident`], which suffixes them with `_`.
 ///
 /// Leading `::` (absolute path, e.g. `"::buffa::Message"`) is preserved.
+/// Already-escaped raw identifiers (`r#type`) are preserved as well.
 ///
 /// # Panics
 ///
@@ -48,7 +49,9 @@ pub fn rust_path_to_tokens(path: &str) -> TokenStream {
     let segments: Vec<Ident> = rest
         .split("::")
         .map(|seg| {
-            if is_rust_keyword(seg) && can_be_raw_ident(seg) {
+            if let Some(raw) = seg.strip_prefix("r#") {
+                Ident::new_raw(raw, Span::call_site())
+            } else if is_rust_keyword(seg) && can_be_raw_ident(seg) {
                 Ident::new_raw(seg, Span::call_site())
             } else {
                 Ident::new(seg, Span::call_site())
@@ -206,16 +209,20 @@ pub fn to_shouty_snake_case(s: &str) -> String {
 ///
 /// This is a `String` (not `Ident`) because callers typically emit it into
 /// source text (e.g. `pub mod {name} { ... }` via `format!`), not via `quote!`.
+///
+/// # Panics
+///
+/// Panics if `name` is not an identifier. Every name that
+/// [`is_proto_identifier`] accepts is one.
 pub fn escape_mod_ident(name: &str) -> String {
-    if is_rust_keyword(name) {
-        if can_be_raw_ident(name) {
-            format!("r#{name}")
-        } else {
-            format!("{name}_")
-        }
-    } else {
-        name.to_string()
-    }
+    make_field_ident(name).to_string()
+}
+
+/// Is `name` an identifier by protoc's rule, `[A-Za-z_][A-Za-z0-9_]*`?
+#[must_use]
+pub fn is_proto_identifier(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// Is `name` a Rust keyword (strict, edition-2018+, edition-2024+, or reserved)?
@@ -322,6 +329,18 @@ mod tests {
         assert_eq!(
             rust_path_to_tokens("google::type::LatLng").to_string(),
             "google :: r#type :: LatLng"
+        );
+    }
+
+    #[test]
+    fn rust_path_already_raw_escaped() {
+        assert_eq!(
+            rust_path_to_tokens("::api::r#type::r#async").to_string(),
+            ":: api :: r#type :: r#async"
+        );
+        assert_eq!(
+            rust_path_to_tokens("crate::r#custom::Item").to_string(),
+            "crate :: r#custom :: Item"
         );
     }
 
