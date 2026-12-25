@@ -56,22 +56,7 @@ pub(crate) fn plan_renames(
     // Effective per-message view setting, mirroring
     // `GenerationContext::generate_views` (which needs a context that does
     // not exist yet when this plan runs).
-    let views_enabled = |proto_fqn: &str| {
-        if config.generate_views_in.is_empty() {
-            return config.generate_views;
-        }
-        let dotted = if proto_fqn.starts_with('.') {
-            proto_fqn.to_string()
-        } else {
-            format!(".{proto_fqn}")
-        };
-        config
-            .generate_views_in
-            .iter()
-            .rev()
-            .find(|(prefix, _)| crate::context::matches_proto_prefix(prefix, &dotted))
-            .map_or(config.generate_views, |(_, enabled)| *enabled)
-    };
+    let views_enabled = |proto_fqn: &str| crate::context::generate_views_enabled(config, proto_fqn);
 
     let files = files.iter().filter(|file| {
         generated_files.map_or(true, |names| {

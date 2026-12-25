@@ -126,6 +126,10 @@ impl Config {
     }
 
     /// Enable or disable view type generation (default: true).
+    ///
+    /// To generate views only for selected messages, pair
+    /// `.generate_views(false)` with
+    /// [`generate_views_in`](Self::generate_views_in).
     #[must_use]
     pub fn generate_views(mut self, enabled: bool) -> Self {
         self.codegen_config.generate_views = enabled;

@@ -199,7 +199,7 @@ The macro pulls in `OUT_DIR/<dotted.pkg>.mod.rs`, which in turn includes the per
 | `.includes(&[...])` | — | Include directories for imports |
 | `.out_dir(path)` | `$OUT_DIR` | Output directory for generated files |
 | `.generate_views(bool)` | `true` | Generate zero-copy view types |
-| `.generate_views_in(&[...])` | — | Enable view generation for matching messages and the messages nested in them (proto-path prefixes), on top of the global setting. Pair with `.generate_views(false)` to generate views only for selected (e.g. request-reachable) types; rules can only enable |
+| `.generate_views_in(&[...])` | — | Enable view generation for matching messages and the messages nested in them (proto-path prefixes), on top of the global setting. Pair with `.generate_views(false)` to generate views only for selected (e.g. request-reachable) types; rules can only enable Include every message type reachable from enabled messages. |
 | `.generate_json(bool)` | `false` | Generate serde Serialize/Deserialize for proto3 JSON |
 | `.generate_text(bool)` | `false` | Generate `impl buffa::text::TextFormat` for textproto encoding/decoding |
 | `.text_accept_delimited_type_names(bool)` | `false` | Also parse the type name that buffa 0.9 and earlier wrote for some editions `DELIMITED` fields; the output is unchanged. See [Text format](#text-format-textproto) |
@@ -648,7 +648,7 @@ Passed via `opt:` (works for `remote:` and `local:`):
 | Option | Description |
 |--------|-------------|
 | `views=true` | Generate zero-copy view types (default: true) |
-| `views_in=<path>` | Enable view generation for matching messages and the messages nested in them, on top of the global `views` setting; rules can only enable. Repeatable; same proto-path prefix matching as `unknown_fields_in`. Pair with `views=false` to generate views only for selected types |
+| `views_in=<path>` | Enable view generation for matching messages and the messages nested in them, on top of the global `views` setting; rules can only enable. Repeatable; same proto-path prefix matching as `unknown_fields_in`. Pair with `views=false` to generate views only for selected types Include every message type reachable from enabled messages. |
 | `json=true` | Generate serde Serialize/Deserialize for proto3 JSON |
 | `text=true` | Generate `impl buffa::text::TextFormat` for textproto encoding/decoding |
 | `text_accept_delimited_type_names=true` | Also parse the type name that buffa 0.9 and earlier wrote for some editions `DELIMITED` fields (default: false); without `text=true` it changes nothing and the plugin prints a warning. See [Text format](#text-format-textproto) |

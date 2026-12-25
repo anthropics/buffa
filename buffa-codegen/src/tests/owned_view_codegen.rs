@@ -380,3 +380,82 @@ fn test_owned_view_serialize_impl_gated_on_json() {
         "no wrapper Serialize impl without generate_json: {content}"
     );
 }
+
+#[test]
+fn test_owned_view_no_rename_when_sibling_disabled_by_rule() {
+    // Item's wrapper wants the name ItemOwnedView, colliding with the
+    // ItemOwned message's view. With ItemOwned's views disabled by rule
+    // there is no collision, so the wrapper keeps the plain name.
+    let mut item = simple_msg_file("item.proto");
+    item.package = Some("inventory".to_string());
+    let mut item_owned = proto3_file("item_owned.proto");
+    item_owned.package = item.package.clone();
+    item_owned.message_type.push(DescriptorProto {
+        name: Some("ItemOwned".to_string()),
+        ..Default::default()
+    });
+
+    let descriptors = [item, item_owned];
+    let config = CodeGenConfig {
+        generate_views_in: vec![(".inventory.ItemOwned".to_string(), false)],
+        ..Default::default()
+    };
+    let files = generate(
+        &descriptors,
+        &["item.proto".to_string(), "item_owned.proto".to_string()],
+        &config,
+    )
+    .expect("both files should generate");
+    let content = joined(&files);
+    assert!(
+        content.contains("pub struct ItemOwnedView(::buffa::OwnedView<ItemView<'static>>)"),
+        "wrapper must keep the plain name when the sibling view is disabled: {content}"
+    );
+    assert!(
+        !content.contains("ItemOwnedView_"),
+        "no rename may happen when the sibling view is disabled: {content}"
+    );
+    assert!(
+        !content.contains("pub struct ItemOwnedView<'a>"),
+        "disabled sibling view must not be generated: {content}"
+    );
+}
+
+#[test]
+fn test_owned_view_rename_when_both_enabled_by_rule() {
+    // Globally off, both messages enabled by rule: the collision is real,
+    // so Item's wrapper must still be renamed to ItemOwnedView_.
+    let mut item = simple_msg_file("item.proto");
+    item.package = Some("inventory".to_string());
+    let mut item_owned = proto3_file("item_owned.proto");
+    item_owned.package = item.package.clone();
+    item_owned.message_type.push(DescriptorProto {
+        name: Some("ItemOwned".to_string()),
+        ..Default::default()
+    });
+
+    let descriptors = [item, item_owned];
+    let config = CodeGenConfig {
+        generate_views: false,
+        generate_views_in: vec![
+            (".inventory.Item".to_string(), true),
+            (".inventory.ItemOwned".to_string(), true),
+        ],
+        ..Default::default()
+    };
+    let files = generate(
+        &descriptors,
+        &["item.proto".to_string(), "item_owned.proto".to_string()],
+        &config,
+    )
+    .expect("both files should generate");
+    let content = joined(&files);
+    assert!(
+        content.contains("pub struct ItemOwnedView<'a>"),
+        "rule-enabled sibling view must be generated: {content}"
+    );
+    assert!(
+        content.contains("pub struct ItemOwnedView_(::buffa::OwnedView<ItemView<'static>>)"),
+        "wrapper must be renamed when both views are enabled by rule: {content}"
+    );
+}

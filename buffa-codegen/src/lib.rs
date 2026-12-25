@@ -2464,7 +2464,8 @@ pub enum CodeGenWarning {
         /// The proto field or oneof name whose accessor was suppressed.
         field_name: String,
     },
-    /// `lazy_views` was requested with `generate_views` disabled; the lazy
+    /// `lazy_views` was requested but no generated message gets views,
+    /// globally or by rule; the lazy
     /// family reuses the eager view-oneof enums and eager sub-view types, so
     /// no lazy views were generated. Emitted once per generation run.
     #[non_exhaustive]
@@ -2769,10 +2770,12 @@ impl core::fmt::Display for CodeGenWarning {
             Self::LazyViewsRequireViews => {
                 write!(
                     f,
-                    "lazy_views requires generate_views (the lazy family reuses the \
-                     eager view-oneof enums and sub-view types); no lazy views were \
-                     generated — enable generate_views (buffa-build: \
-                     `.generate_views(true)`, the default; plugin: `views=true`)"
+                    "lazy_views requires views for at least one message (the lazy family \
+                     reuses the eager view-oneof enums and sub-view types); no lazy \
+                     views were generated — enable generate_views globally or for a \
+                     message (buffa-build: `.generate_views(true)`, the default, or \
+                     `.generate_views_in(&[\".pkg.Msg\"])`; plugin: `views=true` or \
+                     `views_in=<path>`)"
                 )
             }
             Self::IdiomaticFieldNamesAdjusted {
@@ -2991,6 +2994,32 @@ fn generated_files<'a>(
         })
 }
 
+/// Whether at least one generated message (map entries excluded) is
+/// effectively view-enabled under `config`'s global setting and rules.
+fn any_generated_message_views_enabled(
+    config: &CodeGenConfig,
+    file_descriptors: &[FileDescriptorProto],
+    files_to_generate: &[String],
+) -> bool {
+    fn walk(config: &CodeGenConfig, parent_fqn: &str, messages: &[DescriptorProto]) -> bool {
+        messages.iter().any(|m| {
+            let is_map_entry = m
+                .options
+                .as_option()
+                .and_then(|o| o.map_entry)
+                .unwrap_or(false);
+            if is_map_entry {
+                return false;
+            }
+            let fqn = format!("{parent_fqn}.{}", m.name.as_deref().unwrap_or(""));
+            context::generate_views_enabled(config, &fqn) || walk(config, &fqn, &m.nested_type)
+        })
+    }
+
+    generated_files(file_descriptors, files_to_generate)
+        .any(|(fd, package_fqn)| walk(config, &package_fqn, &fd.message_type))
+}
+
 /// Whether `rule` (a leading-dot proto path prefix) matches at least one
 /// message, nested messages included, declared in `files_to_generate`.
 fn rule_matches_generated_message(
@@ -3000,6 +3029,16 @@ fn rule_matches_generated_message(
 ) -> bool {
     fn any_message_matches(rule: &str, parent_fqn: &str, messages: &[DescriptorProto]) -> bool {
         messages.iter().any(|m| {
+            // Map entries are not generated as messages; a rule naming only
+            // an entry enables nothing (cf. `rule_matches_field_in`).
+            let is_map_entry = m
+                .options
+                .as_option()
+                .and_then(|o| o.map_entry)
+                .unwrap_or(false);
+            if is_map_entry {
+                return false;
+            }
             let fqn = format!("{parent_fqn}.{}", m.name.as_deref().unwrap_or(""));
             context::matches_proto_prefix(rule, &fqn)
                 || any_message_matches(rule, &fqn, &m.nested_type)
@@ -3919,8 +3958,7 @@ pub fn generate_with_diagnostics(
     // Lazy views need the eager view machinery for at least one message;
     // warn once per run when no message can get views, globally or by rule.
     if config.lazy_views
-        && !config.generate_views
-        && !config.generate_views_in.iter().any(|(_, enabled)| *enabled)
+        && !any_generated_message_views_enabled(config, file_descriptors, files_to_generate)
     {
         ctx.warn(CodeGenWarning::LazyViewsRequireViews);
     }

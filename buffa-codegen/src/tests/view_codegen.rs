@@ -776,6 +776,14 @@ fn test_generate_views_in_can_disable_one_message() {
         !content.contains("pub use self::__buffa::view::DropView"),
         "disabled message view must not be re-exported: {content}"
     );
+    assert!(
+        !content.contains("pub use self::__buffa::view::DropOwnedView"),
+        "disabled message owned-view wrapper must not be re-exported: {content}"
+    );
+    assert!(
+        !content.contains("DropLazyView"),
+        "disabled message lazy view must not be generated: {content}"
+    );
 }
 
 #[test]
@@ -862,5 +870,128 @@ fn test_generate_views_in_nested_message_rules() {
     assert!(
         !content.contains("pub struct InnerView"),
         "a parent rule covers nested messages too: {content}"
+    );
+}
+
+#[test]
+fn test_generate_views_in_enable_only_nested_when_globally_off() {
+    // Parent disabled, nested Inner enabled by rule: the parent gets no
+    // view, but the nested view and its natural re-export are generated
+    // (the `nested_views_enabled` branch in collect_natural_reexports).
+    let mut file = proto3_file("nested_only.proto");
+    file.package = Some("example".to_string());
+    file.message_type = vec![DescriptorProto {
+        name: Some("Parent".to_string()),
+        nested_type: vec![DescriptorProto {
+            name: Some("Inner".to_string()),
+            field: vec![make_field(
+                "value",
+                1,
+                Label::LABEL_OPTIONAL,
+                Type::TYPE_INT32,
+            )],
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+    let config = CodeGenConfig {
+        generate_views: false,
+        generate_views_in: vec![(".example.Parent.Inner".to_string(), true)],
+        ..Default::default()
+    };
+    let files =
+        generate(&[file], &["nested_only.proto".to_string()], &config).expect("should generate");
+    let content = joined(&files);
+    assert!(
+        !content.contains("pub struct ParentView"),
+        "parent view must not be generated when only its nested message is enabled: {content}"
+    );
+    assert!(
+        content.contains("pub struct InnerView"),
+        "rule-enabled nested view must be generated: {content}"
+    );
+    assert!(
+        content
+            .lines()
+            .any(|l| l.contains("pub use") && l.contains("InnerView")),
+        "rule-enabled nested view must be re-exported: {content}"
+    );
+}
+
+#[test]
+fn test_generate_views_in_lazy_and_oneof_selective() {
+    // Globally off + lazy on + only Kind enabled: Kind gets eager view,
+    // lazy view, view-oneof enum and re-exports; Plain gets none of them.
+    let mut file = proto3_file("selective_lazy.proto");
+    file.package = Some("example".to_string());
+    let mut a = make_field("a", 1, Label::LABEL_OPTIONAL, Type::TYPE_STRING);
+    a.oneof_index = Some(0);
+    let mut b = make_field("b", 2, Label::LABEL_OPTIONAL, Type::TYPE_INT32);
+    b.oneof_index = Some(0);
+    file.message_type = vec![
+        DescriptorProto {
+            name: Some("Kind".to_string()),
+            field: vec![a, b],
+            oneof_decl: vec![OneofDescriptorProto {
+                name: Some("kind".to_string()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+        DescriptorProto {
+            name: Some("Plain".to_string()),
+            field: vec![make_field(
+                "value",
+                1,
+                Label::LABEL_OPTIONAL,
+                Type::TYPE_INT32,
+            )],
+            ..Default::default()
+        },
+    ];
+    let config = CodeGenConfig {
+        generate_views: false,
+        lazy_views: true,
+        generate_views_in: vec![(".example.Kind".to_string(), true)],
+        ..Default::default()
+    };
+    let files =
+        generate(&[file], &["selective_lazy.proto".to_string()], &config).expect("should generate");
+    let content = joined(&files);
+    assert!(
+        content.contains("pub struct KindView"),
+        "enabled message view must be generated: {content}"
+    );
+    assert!(
+        content.contains("pub struct KindLazyView"),
+        "enabled message lazy view must be generated: {content}"
+    );
+    assert!(
+        content
+            .lines()
+            .any(|l| l.contains("pub enum") && l.contains("Kind")),
+        "enabled message view-oneof enum must be generated: {content}"
+    );
+    for needle in ["KindView", "KindLazyView"] {
+        assert!(
+            content
+                .lines()
+                .any(|l| l.contains("pub use") && l.contains(needle)),
+            "enabled message {needle} must be re-exported: {content}"
+        );
+    }
+    assert!(
+        !content.contains("pub struct PlainView"),
+        "non-matching message view must not be generated: {content}"
+    );
+    assert!(
+        !content.contains("PlainLazyView"),
+        "non-matching message lazy view must not be generated: {content}"
+    );
+    assert!(
+        !content
+            .lines()
+            .any(|l| l.contains("pub use") && l.contains("PlainView")),
+        "non-matching message view must not be re-exported: {content}"
     );
 }
