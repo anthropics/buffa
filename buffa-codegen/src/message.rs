@@ -781,11 +781,12 @@ fn generate_message_with_nesting(
     // at `view::FooView`, `Foo.Bar`'s at `view::foo::BarView`); oneof and
     // view-oneof enums sit *inside* it (so `Foo`'s oneof `kind` is at
     // `oneof::foo::Kind`).
-    let wrap = |body: TokenStream| -> TokenStream {
+    let wrap = |attr: &TokenStream, body: TokenStream| -> TokenStream {
         if body.is_empty() {
             return TokenStream::new();
         }
         quote! {
+            #attr
             pub mod #mod_ident {
                 #[allow(unused_imports)]
                 use super::*;
@@ -793,14 +794,38 @@ fn generate_message_with_nesting(
             }
         }
     };
-    let oneof_tree = wrap(quote! { #(#oneof_enums)* #nested_oneof_tree });
-    let view_oneof_tree = wrap(quote! { #own_view_oneofs #nested_view_oneof_tree });
+    // The impls and derives beside a oneof enum name its variants. The guard
+    // for a deprecated one goes on the module, because `derive(Arbitrary)` and
+    // a derive the caller attaches take no lint attribute of their own. The
+    // module holds generated code only. (The table codec's `OneofEnum` impl is
+    // emitted beside the message, so `table_codec.rs` guards it there.)
+    let oneof_mod_allow = if has_deprecated_oneof_member(ctx, msg, proto_fqn) {
+        quote! { #[allow(deprecated)] }
+    } else {
+        TokenStream::new()
+    };
+    let no_attr = TokenStream::new();
+    let oneof_tree = wrap(
+        &oneof_mod_allow,
+        quote! { #(#oneof_enums)* #nested_oneof_tree },
+    );
+    let view_oneof_tree = wrap(
+        &oneof_mod_allow,
+        quote! { #own_view_oneofs #nested_view_oneof_tree },
+    );
     let view_tree = {
-        let nested_wrapped = wrap(nested_view_tree);
+        let nested_wrapped = wrap(&no_attr, nested_view_tree);
         quote! { #own_view_top #nested_wrapped }
     };
     let lazy_view_tree = {
-        let nested_wrapped = wrap(quote! { #own_lazy_oneofs #nested_lazy_view_tree });
+        // This module also holds the lazy views of the nested messages, so it
+        // takes the guard only where it has oneof enums of this message.
+        let attr = if own_lazy_oneofs.is_empty() {
+            &no_attr
+        } else {
+            &oneof_mod_allow
+        };
+        let nested_wrapped = wrap(attr, quote! { #own_lazy_oneofs #nested_lazy_view_tree });
         quote! { #own_lazy_top #nested_wrapped }
     };
 
@@ -2207,9 +2232,8 @@ pub(crate) fn is_debug_redacted(
 /// `[deprecated = true]`, or from a `#[deprecated]` that the caller attaches
 /// with `field_attribute`. `field_fqn` is `<message FQN>.<field name>`.
 ///
-/// `field` is a struct field of the message. A member of a real oneof is a
-/// variant of the oneof enum, which the option does not mark and which takes
-/// its `field_attribute` under `<message FQN>.<oneof name>.<field name>`.
+/// `field` is a struct field of the message. For a member of a real oneof, which
+/// is a variant of the oneof enum, use [`oneof_member_is_deprecated`].
 ///
 /// Every other generated way to reach the field carries a bare `#[deprecated]`
 /// when this holds: the `with_*` setter, the field on the view structs, the
@@ -2222,10 +2246,50 @@ pub(crate) fn field_is_deprecated(
     is_deprecated(ctx, field) || caller_deprecated_attr(ctx, field_fqn)
 }
 
+/// [`field_is_deprecated`] for a member of the real oneof `oneof_name`: true when
+/// its variant of the owned oneof enum ends up `#[deprecated]`. The variant
+/// takes its `field_attribute` under `<message FQN>.<oneof name>.<field name>`.
+///
+/// The variant of the view oneof enum, and of the lazy view's own enum where it
+/// has one, carries a bare `#[deprecated]` when this holds.
+pub(crate) fn oneof_member_is_deprecated(
+    ctx: &CodeGenContext,
+    field: &crate::generated::descriptor::FieldDescriptorProto,
+    proto_fqn: &str,
+    oneof_name: &str,
+) -> bool {
+    let name = field.name.as_deref().unwrap_or_default();
+    field_is_deprecated(ctx, field, &format!("{proto_fqn}.{oneof_name}.{name}"))
+}
+
+/// The name of the real oneof that `field` is a member of, if it is one.
+fn real_oneof_name<'a>(
+    msg: &'a DescriptorProto,
+    field: &crate::generated::descriptor::FieldDescriptorProto,
+) -> Option<&'a str> {
+    if !crate::impl_message::is_real_oneof_member(field) {
+        return None;
+    }
+    let idx = usize::try_from(field.oneof_index?).ok()?;
+    msg.oneof_decl.get(idx)?.name.as_deref()
+}
+
+/// Whether a oneof enum of `msg` has a variant that ends up `#[deprecated]`.
+fn has_deprecated_oneof_member(
+    ctx: &CodeGenContext,
+    msg: &DescriptorProto,
+    proto_fqn: &str,
+) -> bool {
+    msg.field.iter().any(|f| {
+        real_oneof_name(msg, f)
+            .is_some_and(|oneof| oneof_member_is_deprecated(ctx, f, proto_fqn, oneof))
+    })
+}
+
 /// True when the field carries `[deprecated = true]` and
 /// [`CodeGenConfig::deprecated_markers`](crate::CodeGenConfig::deprecated_markers)
 /// is on.
-fn is_deprecated(
+pub(crate) fn is_deprecated(
     ctx: &CodeGenContext,
     field: &crate::generated::descriptor::FieldDescriptorProto,
 ) -> bool {
@@ -2360,7 +2424,7 @@ pub(crate) fn default_names_deprecated_value(
 }
 
 /// Whether generated code for `msg` touches anything marked deprecated: one of
-/// its own non-oneof fields (from the option or from a caller's
+/// its own fields or oneof members (from the option or from a caller's
 /// `field_attribute`), a struct field holding a oneof (from a caller's
 /// `oneof_struct_field_attribute`), or an enum variant named by a field's
 /// `[default = …]`.
@@ -2369,13 +2433,10 @@ fn references_deprecated(ctx: &CodeGenContext, msg: &DescriptorProto, proto_fqn:
     msg.field.iter().any(|f| {
         if crate::impl_message::is_real_oneof_member(f) {
             // The member is a variant; the struct field is its oneof's.
-            return !oneof_rules.is_empty()
-                && f.oneof_index
-                    .and_then(|idx| msg.oneof_decl.get(usize::try_from(idx).ok()?))
-                    .and_then(|oneof| oneof.name.as_deref())
-                    .is_some_and(|name| {
-                        rules_deprecate(oneof_rules, &format!("{proto_fqn}.{name}"))
-                    });
+            return real_oneof_name(msg, f).is_some_and(|oneof| {
+                oneof_member_is_deprecated(ctx, f, proto_fqn, oneof)
+                    || rules_deprecate(oneof_rules, &format!("{proto_fqn}.{oneof}"))
+            });
         }
         let field_fqn = format!("{proto_fqn}.{}", f.name.as_deref().unwrap_or_default());
         field_is_deprecated(ctx, f, &field_fqn) || default_names_deprecated_value(ctx, f)
@@ -2399,9 +2460,9 @@ fn references_deprecated(ctx: &CodeGenContext, msg: &DescriptorProto, proto_fqn:
 /// the guard to per-field statements would touch every statement builder in
 /// `impl_message.rs`.
 ///
-/// A deprecated oneof member is neither marked nor guarded here;
-/// `examples/addressbook`, whose variant is marked through `field_attribute`,
-/// needs its module-level `#[allow(deprecated)]` for that reason.
+/// The impls and derives on a oneof enum sit in the oneof's module, which has a
+/// guard of its own (see [`has_deprecated_oneof_member`]). The exception is the
+/// table codec's `OneofEnum` impl, which `table_codec.rs` guards.
 pub(crate) fn deprecated_field_allow(
     ctx: &CodeGenContext,
     msg: &DescriptorProto,

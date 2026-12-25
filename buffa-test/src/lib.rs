@@ -16,12 +16,22 @@ pub mod debug_redact {
     buffa::include_proto!("debug_redact");
 }
 
-/// `[deprecated = true]` — generated fields and enum values carry
-/// `#[deprecated]`, and the impls that must visit them carry
+/// `[deprecated = true]` — generated fields, oneof variants and enum values
+/// carry `#[deprecated]`, and the items that must visit them carry
 /// `#[allow(deprecated)]`, so this module compiles without warnings.
 #[allow(clippy::derivable_impls, clippy::match_single_binding)]
 pub mod deprecated {
     buffa::include_proto!("deprecated");
+}
+
+/// The same file with `deprecated_markers(false)`: only what `build.rs` marks
+/// by hand is `#[deprecated]`.
+#[allow(clippy::derivable_impls, clippy::match_single_binding)]
+pub mod deprecated_unmarked {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/deprecated_unmarked/deprecated.mod.rs"
+    ));
 }
 
 /// `[default = DEPRECATED_VALUE]` in proto2: no field is deprecated, yet the
