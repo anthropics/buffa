@@ -880,9 +880,19 @@ pub(crate) fn build_view_encode_methods(
                     );
                     if lazy_message(field) {
                         let (compute, write) =
-                            lazy_fragment_encode_stmts(field, quote! { x.fragments() })?;
-                        size_arms.push(quote! { #qualified::#variant(x) => { #compute } });
-                        write_arms.push(quote! { #qualified::#variant(x) => { #write } });
+                            lazy_fragment_encode_stmts(field, quote! { __fragments })?;
+                        // A variant set to a default message has no fragment, but
+                        // it's still set.
+                        let fragments = quote! {
+                            let __fragments: &[&[u8]] = match x.fragments() {
+                                [] => &[&[]],
+                                fragments => fragments,
+                            };
+                        };
+                        size_arms
+                            .push(quote! { #qualified::#variant(x) => { #fragments #compute } });
+                        write_arms
+                            .push(quote! { #qualified::#variant(x) => { #fragments #write } });
                         continue;
                     }
                     let tag_len = tag_encoded_len(field_number, wire_type_byte(ty));

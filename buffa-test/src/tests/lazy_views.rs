@@ -295,6 +295,17 @@ fn malformed_oneof_variant_errors_on_access() {
 }
 
 #[test]
+fn default_oneof_variant_is_encoded() {
+    let view = ChoiceLazyView {
+        kind: Some(choice::KindLazyView::Pair(Default::default())),
+        ..Default::default()
+    };
+    let wire = view.encode_to_vec();
+    assert_eq!(wire, ld_field(1, &[]));
+    assert_eq!(view.encoded_len() as usize, wire.len());
+}
+
+#[test]
 fn deep_oneof_recursion_errors() {
     let mut wire = Vec::new();
     for _ in 0..300 {
