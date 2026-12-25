@@ -107,11 +107,34 @@ impl UnknownFields {
     /// Returns [`DecodeError`](crate::DecodeError) if `data` contains a
     /// malformed tag, truncated field, or exceeds the recursion limit or
     /// unknown-field limit.
-    pub fn decode_from_slice(mut data: &[u8]) -> Result<Self, crate::DecodeError> {
+    pub fn decode_from_slice(data: &[u8]) -> Result<Self, crate::DecodeError> {
+        let limit = core::cell::Cell::new(crate::DEFAULT_UNKNOWN_FIELD_LIMIT);
+        Self::decode_with_context(
+            data,
+            crate::DecodeContext::new(crate::RECURSION_LIMIT, &limit),
+        )
+    }
+
+    /// Like [`decode_from_slice`](Self::decode_from_slice), but as the fields
+    /// of a group, which takes a level and a slot of `field_limit` itself.
+    ///
+    /// What this accepts, a default decode of the message around the group
+    /// accepts too, if `field_limit` is the default and the message has no
+    /// other unknown fields.
+    pub(crate) fn decode_in_group(
+        data: &[u8],
+        field_limit: &core::cell::Cell<usize>,
+    ) -> Result<Self, crate::DecodeError> {
+        let ctx = crate::DecodeContext::new(crate::RECURSION_LIMIT, field_limit);
+        ctx.register_unknown_field()?;
+        Self::decode_with_context(data, ctx.descend()?)
+    }
+
+    fn decode_with_context(
+        mut data: &[u8],
+        ctx: crate::DecodeContext<'_>,
+    ) -> Result<Self, crate::DecodeError> {
         use crate::encoding::{decode_unknown_field, Tag};
-        use crate::message::{DecodeContext, DEFAULT_UNKNOWN_FIELD_LIMIT, RECURSION_LIMIT};
-        let limit = core::cell::Cell::new(DEFAULT_UNKNOWN_FIELD_LIMIT);
-        let ctx = DecodeContext::new(RECURSION_LIMIT, &limit);
         let mut out = Self::new();
         while !data.is_empty() {
             let tag = Tag::decode(&mut data)?;
