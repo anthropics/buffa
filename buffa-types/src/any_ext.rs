@@ -275,12 +275,7 @@ pub fn register_wkt_types(reg: &mut buffa::type_registry::TypeRegistry) {
                 use alloc::string::ToString;
                 reg.register_json_any(buffa::type_registry::JsonAnyEntry {
                     type_url: <$type>::TYPE_URL,
-                    to_json: |bytes| {
-                        let (msg, _guard) =
-                            buffa::type_registry::decode_within_expansion_budget::<$type>(bytes)
-                                .map_err(|e| e.to_string())?;
-                        serde_json::to_value(&msg).map_err(|e| e.to_string())
-                    },
+                    to_json: buffa::type_registry::any_to_json::<$type>,
                     from_json: |value| {
                         let msg: $type =
                             serde_json::from_value(value).map_err(|e| e.to_string())?;
@@ -468,22 +463,11 @@ impl serde::Serialize for Any {
                 // holding an `Any` re-enters this impl. See
                 // `MAX_ANY_EXPANSION_DEPTH` for why the decoder's recursion
                 // limit does not bound that.
-                let Some(_depth_guard) = buffa::type_registry::enter_any_expansion() else {
-                    return Err(serde::ser::Error::custom(alloc::format!(
-                        "Any values and extensions nested deeper than {} levels",
-                        buffa::type_registry::MAX_ANY_EXPANSION_DEPTH
-                    )));
-                };
-                let json_val = to_json(&self.value).map_err(|err| {
-                    if err.contains("recursion limit exceeded") {
-                        serde::ser::Error::custom(alloc::format!(
-                            "Any expansion nested deeper than {} levels",
-                            buffa::type_registry::MAX_ANY_EXPANSION_DEPTH
-                        ))
-                    } else {
-                        serde::ser::Error::custom(err)
-                    }
-                })?;
+                let _depth_guard =
+                    buffa::type_registry::enter_any_expansion().ok_or_else(|| {
+                        serde::ser::Error::custom(buffa::type_registry::ANY_EXPANSION_TOO_DEEP)
+                    })?;
+                let json_val = to_json(&self.value).map_err(serde::ser::Error::custom)?;
                 if is_wkt {
                     let mut map = s.serialize_map(Some(2))?;
                     map.serialize_entry("@type", &self.type_url)?;
@@ -574,22 +558,14 @@ impl<'de> serde::Deserialize<'de> for Any {
                         "Any with WKT type {type_url:?} has unexpected field {field:?}"
                     )));
                 }
-                let Some(_depth_guard) = buffa::type_registry::enter_any_expansion() else {
-                    return Err(serde::de::Error::custom(alloc::format!(
-                        "Any expansion nested deeper than {} levels",
-                        buffa::type_registry::MAX_ANY_EXPANSION_DEPTH
-                    )));
-                };
+                let _depth_guard = buffa::type_registry::enter_parse_expansion(&json_val)
+                    .map_err(serde::de::Error::custom)?;
                 from_json(json_val).map_err(serde::de::Error::custom)?
             }
             Some((from_json, false)) => {
-                let Some(_depth_guard) = buffa::type_registry::enter_any_expansion() else {
-                    return Err(serde::de::Error::custom(alloc::format!(
-                        "Any expansion nested deeper than {} levels",
-                        buffa::type_registry::MAX_ANY_EXPANSION_DEPTH
-                    )));
-                };
                 let json_obj = serde_json::Value::Object(obj);
+                let _depth_guard = buffa::type_registry::enter_parse_expansion(&json_obj)
+                    .map_err(serde::de::Error::custom)?;
                 from_json(json_obj).map_err(serde::de::Error::custom)?
             }
             // The opaque form below is for a type URL. An unresolved bare
@@ -2069,6 +2045,67 @@ mod tests {
                     .expect("a rejected serialization must not poison the thread");
                 assert_eq!(json.matches("\"@type\"").count(), 4, "{json}");
             });
+        }
+
+        #[test]
+        fn parsing_refuses_an_any_chain_past_the_cap() {
+            with_registry(|| {
+                let cap = usize::try_from(MAX_ANY_EXPANSION_DEPTH).unwrap();
+                let wrap = |json: alloc::string::String, _| {
+                    alloc::format!(r#"{{"@type":"{}","value":{json}}}"#, Any::TYPE_URL)
+                };
+                let at_cap = (0..cap).fold("{}".to_string(), wrap);
+                assert_eq!(
+                    serde_json::from_str::<Any>(&at_cap).unwrap(),
+                    any_chain(cap)
+                );
+                let err = serde_json::from_str::<Any>(&wrap(at_cap, 0)).unwrap_err();
+                assert!(
+                    err.to_string().contains(&alloc::format!("{cap} levels")),
+                    "{err}"
+                );
+            });
+        }
+
+        #[test]
+        fn the_expansion_depth_is_restored_after_a_panic() {
+            use core::sync::atomic::{AtomicUsize, Ordering};
+
+            const URL: &str = "type.googleapis.com/test.Panics";
+            static LEVELS_LEFT: AtomicUsize = AtomicUsize::new(0);
+            fn record_levels_left_and_panic() -> ! {
+                let guards: alloc::vec::Vec<_> =
+                    core::iter::from_fn(buffa::type_registry::enter_any_expansion).collect();
+                LEVELS_LEFT.store(guards.len(), Ordering::Relaxed);
+                panic!("in the registered function")
+            }
+
+            let _guard = REGISTRY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let mut reg = TypeRegistry::new();
+            reg.register_json_any(buffa::type_registry::JsonAnyEntry {
+                type_url: URL,
+                to_json: |_| record_levels_left_and_panic(),
+                from_json: |_| record_levels_left_and_panic(),
+                is_wkt: false,
+            });
+            set_type_registry(reg);
+
+            let any = Any {
+                type_url: URL.to_string(),
+                ..Default::default()
+            };
+            let json = alloc::format!(r#"{{"@type":"{URL}"}}"#);
+            let mut levels_left = alloc::vec::Vec::new();
+            for _ in 0..2 {
+                std::panic::catch_unwind(|| serde_json::to_string(&any)).unwrap_err();
+                levels_left.push(LEVELS_LEFT.load(Ordering::Relaxed));
+                std::panic::catch_unwind(|| serde_json::from_str::<Any>(&json)).unwrap_err();
+                levels_left.push(LEVELS_LEFT.load(Ordering::Relaxed));
+            }
+            clear_any_registry();
+            clear_text_registry();
+            let all_but_one = usize::try_from(MAX_ANY_EXPANSION_DEPTH).unwrap() - 1;
+            assert_eq!(levels_left, [all_but_one; 4]);
         }
 
         #[test]

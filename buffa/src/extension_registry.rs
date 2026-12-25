@@ -198,12 +198,6 @@ pub fn serialize_extensions<S: serde::Serializer>(
             continue;
         }
         if let Some(entry) = reg.by_number(extendee, uf.number) {
-            let Some(_depth_guard) = crate::type_registry::enter_any_expansion() else {
-                return Err(S::Error::custom(format!(
-                    "extension expansion nested deeper than {} levels",
-                    crate::type_registry::MAX_ANY_EXPANSION_DEPTH
-                )));
-            };
             let json = (entry.to_json)(uf.number, fields).map_err(S::Error::custom)?;
             let key = format!("[{}]", entry.full_name);
             map.serialize_entry(&key, &json)?;
@@ -251,12 +245,6 @@ pub fn deserialize_extension_key(
             entry.extendee
         )));
     }
-    let Some(_depth_guard) = crate::type_registry::enter_any_expansion() else {
-        return Some(Err(format!(
-            "extension expansion nested deeper than {} levels",
-            crate::type_registry::MAX_ANY_EXPANSION_DEPTH
-        )));
-    };
     Some((entry.from_json)(value, entry.number))
 }
 
@@ -313,10 +301,36 @@ pub mod helpers {
     use super::*;
     use crate::extension::codecs::*;
     use crate::extension::ExtensionCodec;
+    use crate::type_registry::{
+        enter_any_expansion, enter_parse_expansion, is_outermost_expansion, AnyExpansionGuard,
+        ANY_EXPANSION_TOO_DEEP,
+    };
     use crate::unknown_fields::{UnknownField, UnknownFieldData};
+    use crate::{DecodeError, DecodeOptions};
 
     fn missing(n: u32) -> String {
         format!("extension field {n}: no value present")
+    }
+
+    /// Decode a message or group extension with `decode`. One that exceeds the
+    /// element-memory limit is an error, so it does not serialize as absent or
+    /// shortened.
+    fn decode_message<T>(
+        n: u32,
+        f: &UnknownFields,
+        decode: impl FnOnce(u32, &UnknownFields, &DecodeOptions) -> Result<T, DecodeError>,
+    ) -> Result<T, String> {
+        let options = stored_options(n, f, is_outermost_expansion());
+        decode(n, f, &options).map_err(|e| {
+            if e == DecodeError::RecursionLimitExceeded {
+                return format!("field {n}: {ANY_EXPANSION_TOO_DEEP}");
+            }
+            let e = options.describe_error(&e);
+            format!(
+                "extension field {n}: {e}; \
+                 `ExtensionSet::extension_with_options` reads it with other limits"
+            )
+        })
     }
 
     /// JSON integer → one encoded `UnknownField`. The decoder is the same
@@ -636,6 +650,12 @@ pub mod helpers {
 
     // ── Message-typed: uses the target type's own Serialize / Deserialize ───
 
+    /// Enter one level of expansion: `M`'s `Serialize` impl expands the
+    /// extensions and `Any` values in `M` in turn.
+    fn enter_expansion(n: u32) -> Result<AnyExpansionGuard, String> {
+        enter_any_expansion().ok_or_else(|| format!("field {n}: {ANY_EXPANSION_TOO_DEEP}"))
+    }
+
     /// JSON encode for a message-typed extension.
     ///
     /// Decodes `M` from the unknown fields (merging all records per proto
@@ -655,15 +675,12 @@ pub mod helpers {
     where
         M: crate::Message + Default + serde::Serialize,
     {
+        let _depth_guard = enter_expansion(n)?;
         let rem = crate::type_registry::remaining_expansion_depth();
-        let (m, used) = MessageCodec::<M>::decode_with_depth_limit(n, f, rem, encoding)
-            .map_err(|_| {
-                alloc::format!(
-                    "field {n}: extension expansion nested deeper than {} levels",
-                    crate::type_registry::MAX_ANY_EXPANSION_DEPTH
-                )
-            })?
-            .ok_or_else(|| missing(n))?;
+        let (m, used) = decode_message(n, f, |n, f, options| {
+            MessageCodec::<M>::decode_with_depth_limit(n, f, options, rem, encoding)
+        })?
+        .ok_or_else(|| missing(n))?;
         let Some(_guard) = crate::type_registry::enter_expansion(used) else {
             return Err(alloc::format!(
                 "field {n}: extension expansion nested deeper than {} levels",
@@ -678,6 +695,7 @@ pub mod helpers {
     where
         M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
     {
+        let _depth_guard = enter_parse_expansion(&v).map_err(|e| format!("field {n}: {e}"))?;
         let m: M = serde_json::from_value(v).map_err(|e| alloc::format!("field {n}: {e}"))?;
         let bytes = m
             .try_encode_to_vec()
@@ -702,16 +720,11 @@ pub mod helpers {
     where
         M: crate::Message + Default + for<'de> serde::Deserialize<'de>,
     {
+        let _depth_guard = enter_parse_expansion(&v).map_err(|e| format!("field {n}: {e}"))?;
         let m: M = serde_json::from_value(v).map_err(|e| alloc::format!("field {n}: {e}"))?;
-        let bytes = m
-            .try_encode_to_vec()
-            .map_err(|e| alloc::format!("field {n}: {e}"))?;
-        let fields = UnknownFields::decode_from_slice(&bytes)
-            .map_err(|e| alloc::format!("field {n}: {e}"))?;
-        Ok(alloc::vec![UnknownField {
-            number: n,
-            data: UnknownFieldData::Group(fields),
-        }])
+        let data =
+            GroupCodec::<M>::try_encode_one(&m).map_err(|e| alloc::format!("field {n}: {e}"))?;
+        Ok(alloc::vec![UnknownField { number: n, data }])
     }
 
     // ── Repeated: JSON array, per-element conversion respects proto type ────
@@ -961,15 +974,11 @@ pub mod helpers {
     where
         M: crate::Message + Default + serde::Serialize,
     {
+        let _depth_guard = enter_expansion(n)?;
         let rem = crate::type_registry::remaining_expansion_depth();
-        let ms = MessageCodec::<M>::decode_repeated_with_depth_limit(n, f, rem, encoding).map_err(
-            |_| {
-                alloc::format!(
-                    "field {n}: extension expansion nested deeper than {} levels",
-                    crate::type_registry::MAX_ANY_EXPANSION_DEPTH
-                )
-            },
-        )?;
+        let ms = decode_message(n, f, |n, f, options| {
+            MessageCodec::<M>::decode_repeated_with_depth_limit(n, f, options, rem, encoding)
+        })?;
         let mut arr = Vec::with_capacity(ms.len());
         for (m, used) in ms {
             let Some(_guard) = crate::type_registry::enter_expansion(used) else {

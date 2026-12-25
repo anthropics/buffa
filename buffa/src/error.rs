@@ -35,7 +35,8 @@ pub enum DecodeError {
     MessageTooLarge,
 
     /// The key or value of a map entry did not have the wire type expected for
-    /// it. Any other field with an unexpected wire type is an unknown field.
+    /// it. Any other field with an unexpected wire type is an unknown field,
+    /// unless the code was generated with `reject_wire_type_mismatch`.
     ///
     /// Carries the field number and the raw wire type values (as `u8` to keep
     /// this type independent of the encoding module).
@@ -111,11 +112,25 @@ pub enum DecodeError {
     Custom(&'static str),
 }
 
+impl DecodeError {
+    /// Whether the input exceeded a limit of the decode, so it can be valid.
+    pub(crate) fn is_limit(&self) -> bool {
+        matches!(
+            self,
+            Self::RecursionLimitExceeded
+                | Self::UnknownFieldLimitExceeded
+                | Self::ElementMemoryLimitExceeded
+        )
+    }
+}
+
 /// An error that occurred while encoding a protobuf message.
 ///
 /// Returned by the `try_encode*` family
-/// ([`Message::try_encode`](crate::Message::try_encode) and friends). The
-/// panicking entry points ([`Message::encode`](crate::Message::encode) and
+/// ([`Message::try_encode`](crate::Message::try_encode) and friends) and by
+/// [`ExtensionSet::try_set_extension`](crate::ExtensionSet::try_set_extension).
+/// The panicking entry points ([`Message::encode`](crate::Message::encode),
+/// [`ExtensionSet::set_extension`](crate::ExtensionSet::set_extension) and
 /// friends) raise the same conditions as panics instead.
 ///
 /// The enum is `#[non_exhaustive]`: further variants may be added without a
@@ -146,4 +161,13 @@ pub enum EncodeError {
         /// The caller-supplied budget that was exceeded.
         max_bytes: u32,
     },
+
+    /// The value of a group-encoded extension cannot be stored as a group,
+    /// because a decoder with the default limits could not read it back. The
+    /// extension's own group counts towards both limits: its groups nest
+    /// deeper than [`RECURSION_LIMIT`](crate::RECURSION_LIMIT), or it has more
+    /// than [`DEFAULT_UNKNOWN_FIELD_LIMIT`](crate::DEFAULT_UNKNOWN_FIELD_LIMIT)
+    /// field records.
+    #[error("group extension value cannot be stored: {0}")]
+    InvalidGroup(#[source] DecodeError),
 }

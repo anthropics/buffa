@@ -1,14 +1,15 @@
 //! `lazy_views(true)` — the additive `FooLazyView` family (`protos/lazy_views.proto`).
 //!
-//! Singular message fields become `LazyMessageFieldView` and repeated message
-//! fields `LazyRepeatedView`; oneof message variants, map message values, and
-//! scalars keep their eager representation.
+//! Singular message fields and oneof message variants become
+//! `LazyMessageFieldView` and repeated message fields `LazyRepeatedView`; map
+//! message values and scalars keep their eager representation.
 
 use buffa::encoding::{encode_varint, Tag, WireType};
 use buffa::{DecodeError, Message};
 
 use crate::lazyviews::{
-    payload, Holder, HolderLazyView, Node, NodeLazyView, Pair, Payload, PayloadLazyView,
+    choice, payload, Choice, ChoiceLazyView, Holder, HolderLazyView, Node, NodeLazyView, Pair,
+    Payload, PayloadLazyView,
 };
 use buffa::view::LazyMessageView;
 
@@ -211,24 +212,110 @@ fn json_surfaces_malformed_deferred_bytes() {
 }
 
 #[test]
-fn oneof_and_map_message_values_stay_eager() {
-    let owned = sample_payload(1);
-    let bytes = owned.encode_to_vec();
+fn map_message_values_stay_eager() {
+    let bytes = sample_payload(1).encode_to_vec();
     let view = PayloadLazyView::decode_lazy(&bytes).unwrap();
-
-    // Oneof message variant: eagerly decoded, boxed view.
-    match view.kind {
-        Some(crate::lazyviews::__buffa::view::oneof::payload::Kind::PairKind(ref p)) => {
-            assert_eq!(p.k, "ok");
-            assert_eq!(p.v, "ov");
-        }
-        ref other => panic!("expected PairKind, got {other:?}"),
-    }
-
-    // Map message value: eagerly decoded PairView.
     let (k, v) = view.by_key.iter().next().expect("one entry");
     assert_eq!(*k, "map-key");
     assert_eq!(v.k, "mk");
+}
+
+#[test]
+fn oneof_message_variant_is_deferred() {
+    let bytes = sample_payload(1).encode_to_vec();
+    let view = PayloadLazyView::decode_lazy(&bytes).unwrap();
+    let Some(payload::KindLazyView::PairKind(p)) = &view.kind else {
+        panic!("expected PairKind, got {:?}", view.kind);
+    };
+    let p = p.get_or_default().unwrap();
+    assert_eq!((p.k, p.v), ("ok", "ov"));
+}
+
+/// Checks that the lazy view agrees with the owned message, and returns it.
+fn check_choice(wire: &[u8]) -> ChoiceLazyView<'_> {
+    let owned = Choice::decode(&mut &*wire).unwrap();
+    let view = ChoiceLazyView::decode_lazy(wire).unwrap();
+    assert_eq!(view.to_owned_message().unwrap(), owned);
+    assert_eq!(Choice::decode(&mut &*view.encode_to_vec()).unwrap(), owned);
+    assert_eq!(
+        serde_json::to_string(&view).unwrap(),
+        serde_json::to_string(&owned).unwrap()
+    );
+    view
+}
+
+#[test]
+fn oneof_variants_match_owned() {
+    let text = ld_field(4, b"t");
+    for (number, inner) in [(1, &[][..]), (2, &[]), (2, &text), (3, &[8, 1]), (4, b"t")] {
+        check_choice(&ld_field(number, inner));
+    }
+}
+
+#[test]
+fn oneof_occurrences_merge_until_another_variant() {
+    let k = ld_field(1, &ld_field(1, b"k"));
+    let v = ld_field(1, &ld_field(2, b"v"));
+    let text = ld_field(4, b"t");
+    for (wire, expected) in [
+        ([&k[..], &v].concat(), ("k", "v")),
+        ([&k[..], &text, &v].concat(), ("", "v")),
+    ] {
+        let view = check_choice(&wire);
+        let Some(choice::KindLazyView::Pair(p)) = &view.kind else {
+            panic!("expected Pair, got {:?}", view.kind);
+        };
+        let p = p.get_or_default().unwrap();
+        assert_eq!((p.k, p.v), expected);
+    }
+}
+
+#[test]
+fn nested_message_keeps_its_name_beside_a_oneof() {
+    use crate::lazyviews::__buffa::lazy_view::feed::Source;
+    use crate::lazyviews::{feed::SourceLazyView, FeedLazyView};
+
+    let wire = ld_field(1, &ld_field(1, b"n"));
+    let view = FeedLazyView::decode_lazy(&wire).unwrap();
+    let Some(Source::Named(source)) = &view.source else {
+        panic!("expected Named, got {:?}", view.source);
+    };
+    let source: SourceLazyView<'_> = source.get_or_default().unwrap();
+    assert_eq!(source.name, "n");
+}
+
+#[test]
+fn malformed_oneof_variant_errors_on_access() {
+    let wire = ld_field(1, &[0xFF, 0xFF, 0xFF]);
+    let view = ChoiceLazyView::decode_lazy(&wire).unwrap();
+    assert!(matches!(&view.kind, Some(choice::KindLazyView::Pair(p)) if p.get().is_err()));
+    assert!(view.to_owned_message().is_err());
+    assert!(serde_json::to_string(&view).is_err());
+    assert_eq!(view.encode_to_vec(), wire);
+}
+
+#[test]
+fn default_oneof_variant_is_encoded() {
+    let view = ChoiceLazyView {
+        kind: Some(choice::KindLazyView::Pair(Default::default())),
+        ..Default::default()
+    };
+    let wire = view.encode_to_vec();
+    assert_eq!(wire, ld_field(1, &[]));
+    assert_eq!(view.encoded_len() as usize, wire.len());
+}
+
+#[test]
+fn deep_oneof_recursion_errors() {
+    let mut wire = Vec::new();
+    for _ in 0..300 {
+        wire = ld_field(2, &wire);
+    }
+    let view = ChoiceLazyView::decode_lazy(&wire).unwrap();
+    assert!(matches!(
+        view.to_owned_message(),
+        Err(DecodeError::RecursionLimitExceeded)
+    ));
 }
 
 #[test]
@@ -467,4 +554,20 @@ fn lean_all_scalar_lazy_struct() {
     let view = CountersLazyView::decode_lazy(&bytes).unwrap();
     assert_eq!((view.hits, view.total, view.live), (-3, u64::MAX, true));
     assert_eq!(view.to_owned_message().unwrap(), owned);
+}
+
+#[test]
+fn lean_recursive_oneof() {
+    use crate::lazyviewslean::{tree, Tree, TreeLazyView};
+
+    let leaf = Tree {
+        node: Some(tree::Node::Leaf(3)),
+    };
+    let owned = Tree {
+        node: Some(tree::Node::Child(Box::new(leaf))),
+    };
+    let bytes = owned.encode_to_vec();
+    let view = TreeLazyView::decode_lazy(&bytes).unwrap();
+    assert_eq!(view.to_owned_message().unwrap(), owned);
+    assert_eq!(view.encode_to_vec(), bytes);
 }

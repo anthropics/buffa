@@ -37,7 +37,7 @@ use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::dynamic::default_scalar_value;
-use super::{DynamicMessage, MapKey, MapValue, ReflectMessage, ReflectMessageMut, Value};
+use super::{DynamicMessage, MapKey, MapValue, ReflectMessage, Value};
 use crate::{
     DescriptorPool, EnumIndex, FieldDescriptor, FieldKind, MessageDescriptor, MessageIndex,
     ScalarType, SingularKind,
@@ -87,7 +87,7 @@ fn descend<E: serde::ser::Error>(depth: u32) -> Result<u32, E> {
 /// *counted through* `Any` payloads stays within the limit and each `Any`
 /// names a type in the pool that its bytes decode as; decode success alone
 /// does not establish that. A message assembled deeper by other means (via
-/// [`ReflectMessageMut`], a raised [`buffa::DecodeOptions`] recursion limit,
+/// [`ReflectMessageMut`](super::ReflectMessageMut), a raised [`buffa::DecodeOptions`] recursion limit,
 /// or `from_json`, whose only bound is the JSON parser's own) does not
 /// serialize. The cap is not configurable in this release.
 impl Serialize for DynamicMessage {
@@ -949,27 +949,7 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
                     }
                     // Clear sibling oneof members so a stale member doesn't
                     // survive in the field map.
-                    let to_clear: Vec<u32> = self
-                        .pool
-                        .message(self.msg_idx)
-                        .oneofs
-                        .get(oi as usize)
-                        .map(|o| {
-                            o.field_indices
-                                .iter()
-                                .filter_map(|&fi| {
-                                    self.pool.message(self.msg_idx).fields.get(fi as usize)
-                                })
-                                .map(|f| f.number)
-                                .filter(|&n| n != number)
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    for n in to_clear {
-                        if let Some(fd) = self.pool.message(self.msg_idx).field(n) {
-                            msg.clear(fd);
-                        }
-                    }
+                    msg.clear_other_oneof_members(oi, number);
                 }
                 // Re-resolve the field by number (the `fd` borrow was
                 // released before `next_value_seed` mutated `msg`). The
@@ -1057,7 +1037,6 @@ impl<'de> DeserializeSeed<'de> for SingularSeed<'_> {
             SingularKind::Scalar(sc) => deserialize_optional_scalar(sc, d),
             SingularKind::Enum(eidx) => deserialize_enum(self.pool, eidx, self.enum_type, d),
             SingularKind::Message(midx) => {
-                let inner_depth = descend_de(self.depth)?;
                 // `google.protobuf.Value` treats JSON `null` as a present
                 // `null_value` member, not "unset" — dispatch straight to the
                 // WKT seed so its visitor sees the unit token.
@@ -1067,7 +1046,7 @@ impl<'de> DeserializeSeed<'de> for SingularSeed<'_> {
                         msg_idx: midx,
                         flags: self.flags,
                         budget: self.budget,
-                        depth: inner_depth,
+                        depth: descend_de(self.depth)?,
                     }
                     .deserialize(d)
                     .map(|m| Some(Value::Message(m)));
@@ -1078,7 +1057,7 @@ impl<'de> DeserializeSeed<'de> for SingularSeed<'_> {
                     midx,
                     flags: self.flags,
                     budget: self.budget,
-                    depth: inner_depth,
+                    depth: self.depth,
                 })
             }
         }
@@ -1138,7 +1117,7 @@ impl<'de> Visitor<'de> for NestedMessageVisitor<'_> {
             msg_idx: self.midx,
             flags: self.flags,
             budget: self.budget,
-            depth: self.depth,
+            depth: descend_de(self.depth)?,
         }
         .deserialize(d)
         .map(|m| Some(Value::Message(m)))
@@ -1461,6 +1440,34 @@ const _: fn(&MessageDescriptor) = |_| {};
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn recursion_budget_is_spent_only_on_present_children() {
+        use super::{Arc, Cell, DescriptorPool, NestedSeed, ParseFlags};
+        use serde::de::DeserializeSeed;
+
+        let pool = Arc::new(
+            DescriptorPool::decode(include_bytes!("../../tests/protos/json_struct_test.fds"))
+                .unwrap(),
+        );
+        let parse = |name: &str, json: serde_json::Value| {
+            NestedSeed {
+                pool: Arc::clone(&pool),
+                msg_idx: pool.message_index(name).unwrap(),
+                flags: ParseFlags::default(),
+                budget: &Cell::new(usize::MAX),
+                depth: 0,
+            }
+            .deserialize(json)
+        };
+        // Value represents null explicitly. An ordinary message treats it as absent.
+        let payload = "reflect.json.Payload";
+        assert!(parse(payload, serde_json::json!({"meta":null})).is_ok());
+        assert!(parse(payload, serde_json::json!({"meta":{}})).is_err());
+        assert!(parse(payload, serde_json::json!({"value":null})).is_err());
+        assert!(parse("google.protobuf.ListValue", serde_json::json!([])).is_ok());
+        assert!(parse("google.protobuf.ListValue", serde_json::json!([null])).is_err());
+    }
+
     use super::{field_mask_to_camel, field_mask_to_snake, SeenValues, SMALL_SEEN_VALUES};
 
     #[test]

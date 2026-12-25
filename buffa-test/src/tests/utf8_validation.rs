@@ -131,6 +131,47 @@ fn user_can_validate_or_trust() {
 }
 
 #[test]
+fn view_to_dynamic_keeps_string_that_is_not_utf8() {
+    use crate::vtable_unvalidated_string::{Name, NameView};
+    use buffa_descriptor::reflect::ReflectMessage;
+
+    let msg = Name {
+        raw: Some(vec![0xFF]),
+        checked: Some("valid".to_string()),
+        ..Default::default()
+    };
+    let wire = msg.encode_to_vec();
+    let dynamic = NameView::decode_view(&wire).unwrap().to_dynamic();
+    assert_eq!(
+        Name::decode_from_slice(&dynamic.encode_to_vec()).unwrap(),
+        msg
+    );
+}
+
+#[test]
+fn to_dynamic_keeps_the_messages_around_an_undecodable_field() {
+    use crate::vtable_unvalidated_string::{Name, NameView};
+    use buffa_descriptor::reflect::ReflectMessage;
+
+    // A `raw` that isn't UTF-8, and an `alias` extension that is cut off.
+    for field in [&[0x0A, 1, 0xFF][..], &[0xA2, 0x06, 1, 0x08]] {
+        let inner = Name::decode_from_slice(field).unwrap();
+        let msg = Name {
+            child: inner.clone().into(),
+            children: vec![inner.clone()],
+            by_key: [("key".to_string(), inner)].into_iter().collect(),
+            ..Default::default()
+        };
+        let wire = msg.encode_to_vec();
+        let view = NameView::decode_view(&wire).unwrap();
+        for dynamic in [msg.to_dynamic(), view.to_dynamic()] {
+            assert!(dynamic.unknown_fields().is_empty());
+            assert_eq!(dynamic.encode_to_vec(), wire);
+        }
+    }
+}
+
+#[test]
 fn json_none_fields_base64_encode() {
     // With strict_utf8_mapping, NONE string fields are Vec<u8> and
     // JSON-serialize as base64 (the proto3 JSON encoding for bytes).

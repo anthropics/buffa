@@ -473,16 +473,25 @@ impl<'de> Visitor<'de> for ListValueVisitor<'_> {
             .message_index("google.protobuf.Value")
             .ok_or_else(|| de::Error::custom("Value not in pool"))?;
         let mut items = Vec::new();
-        let inner_depth = descend_de(self.depth)?;
+        // SeqAccess invokes the seed only when a child exists. An empty
+        // list at the recursion limit is still a valid leaf.
+        struct ListItem<'a>(NestedSeed<'a>);
+        impl<'de> serde::de::DeserializeSeed<'de> for ListItem<'_> {
+            type Value = DynamicMessage;
+            fn deserialize<D: Deserializer<'de>>(mut self, d: D) -> Result<Self::Value, D::Error> {
+                self.0.depth = descend_de(self.0.depth)?;
+                self.0.deserialize(d)
+            }
+        }
         // See `StructVisitor::visit_map` for why the Value seed doesn't
         // carry the parse flags.
-        while let Some(v) = seq.next_element_seed(NestedSeed {
+        while let Some(v) = seq.next_element_seed(ListItem(NestedSeed {
             pool: Arc::clone(&self.pool),
             msg_idx: value_idx,
             flags: ParseFlags::default(),
             budget: self.budget,
-            depth: inner_depth,
-        })? {
+            depth: self.depth,
+        }))? {
             // `ListValue.values` is `repeated Value`.
             charge(self.budget, core::mem::size_of::<Value>())?;
             items.push(Value::Message(v));
@@ -687,6 +696,10 @@ fn deserialize_any<'de, D: Deserializer<'de>>(
 /// the whole string when it has no `/`.
 fn resolve_any_type(pool: &DescriptorPool, type_url: &str) -> Option<MessageIndex> {
     let name = type_url.rsplit('/').next()?;
+    // The pool also takes ".pkg.Type", which a type URL can't hold.
+    if name.starts_with('.') {
+        return None;
+    }
     pool.message_index(name)
 }
 
