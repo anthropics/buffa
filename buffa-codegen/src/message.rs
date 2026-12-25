@@ -1271,8 +1271,8 @@ fn generate_custom_deserialize(
         )?);
     }
     let field_count = arms.len();
-    let accepted_keys: Vec<&String> = arms.iter().flat_map(|(keys, _)| keys).collect();
-    let match_arms = arms.iter().enumerate().map(|(i, (keys, read))| {
+    let accepted_keys: Vec<&String> = arms.iter().flat_map(|(keys, _, _)| keys).collect();
+    let match_arms = arms.iter().enumerate().map(|(i, (keys, read, _))| {
         let name = &keys[0];
         let i = proc_macro2::Literal::usize_unsuffixed(i);
         quote! {
@@ -1350,6 +1350,43 @@ fn generate_custom_deserialize(
         quote! { _ => { map.next_value::<::serde::de::IgnoredAny>()?; } }
     };
 
+    // Positional formats (Postcard, bincode, …) present a struct as a
+    // sequence of its fields instead of a map; the derived impls accepted
+    // both, so offer `visit_seq` reading fields in declaration order.
+    // Messages with oneofs or extension ranges enter through
+    // `deserialize_map` and have no positional arm form, so they stay
+    // map-only. A sequence that ends early leaves the remaining fields
+    // at their cleared defaults, matching a missing map key.
+    let seq_block =
+        if ext_arm.is_empty() && !arms.is_empty() && arms.iter().all(|(_, _, s)| s.is_some()) {
+            let seq_reads: Vec<TokenStream> =
+                arms.iter().map(|(_, _, s)| s.clone().unwrap()).collect();
+            quote! {
+                fn visit_seq<__A: ::serde::de::SeqAccess<'de>>(
+                    self,
+                    mut seq: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    // Human-readable formats (JSON) present a message as
+                    // an object; an array there stays an error, as before
+                    // positional support. Binary formats present a struct
+                    // as a sequence of its fields.
+                    if self.1 {
+                        return ::core::result::Result::Err(
+                            <__A::Error as ::serde::de::Error>::invalid_type(
+                                ::serde::de::Unexpected::Seq,
+                                &self,
+                            ),
+                        );
+                    }
+                    let __r = self.0;
+                    #(#seq_reads)*
+                    ::core::result::Result::Ok(())
+                }
+            }
+        } else {
+            quote! {}
+        };
+
     // `Serialize` writes a message with a flattened field (a oneof, or the
     // extensions) as a map, so read it as one. If a user's type flattens the
     // message, this also passes every key that is left to the terminal arm, and
@@ -1390,7 +1427,7 @@ fn generate_custom_deserialize(
                 d: __D,
                 place: &mut Self,
             ) -> ::core::result::Result<(), __D::Error> {
-                struct __BuffaVisitor<'a>(&'a mut #name_ident);
+                struct __BuffaVisitor<'a>(&'a mut #name_ident, bool);
                 impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
                     type Value = ();
 
@@ -1415,9 +1452,12 @@ fn generate_custom_deserialize(
 
                         Ok(())
                     }
+
+                    #seq_block
                 }
+                let __human_readable = d.is_human_readable();
                 ::buffa::Message::clear(place);
-                let __visitor = __BuffaVisitor(place);
+                let __visitor = __BuffaVisitor(place, __human_readable);
                 d.#deserialize
             }
         }
@@ -1448,8 +1488,11 @@ pub(crate) fn deser_seed_expr(rust_type: &TokenStream, inner: TokenStream) -> To
 }
 
 /// The JSON keys of a field (its JSON name, then its proto name if that
-/// differs), and the statements that read its value from `map` into `__r`.
-type DeserArm = (Vec<String>, TokenStream);
+/// differs), the statement that reads its value from `map` into `__r`, and
+/// the positional (`visit_seq`) counterpart reading from `seq` — `None`
+/// for arms with no positional form (oneof variants), which suppresses
+/// `visit_seq` for the whole message.
+type DeserArm = (Vec<String>, TokenStream, Option<TokenStream>);
 
 /// One regular (non-oneof) field's arm of a generated `Deserialize` impl.
 fn custom_deser_regular_field(
@@ -1475,14 +1518,23 @@ fn custom_deser_regular_field(
     let (with_module, null_deser) = field_deser_modules(field_type, &info, &field_features);
 
     let read_with = |deserialize: TokenStream| {
-        quote! {
-            ::buffa::__next_value_into!(map, __r.#field_ident, #rust_type, #deserialize);
-        }
+        (
+            quote! {
+                ::buffa::__next_value_into!(map, __r.#field_ident, #rust_type, #deserialize);
+            },
+            quote! {
+                match ::buffa::__next_element_into!(seq, __r.#field_ident, #rust_type, #deserialize)? {
+                    ::core::option::Option::Some(())
+                    | ::core::option::Option::None => {}
+                }
+            },
+        )
     };
-    let read = if is_value_field(field, info.is_repeated, info.is_map) {
+    let (read, seq_read) = if is_value_field(field, info.is_repeated, info.is_map) {
         // MessageField<Value> must forward null to Value::deserialize
         // rather than treating it as "field absent".
-        read_with(quote! { ::buffa::json_helpers::message_field_always_present })
+        let (m, s) = read_with(quote! { ::buffa::json_helpers::message_field_always_present });
+        (m, Some(s))
     } else if matches!(info.map_value_type, Some(Type::TYPE_MESSAGE))
         && match with_module {
             // A custom map reads itself, as it writes itself.
@@ -1492,24 +1544,37 @@ fn custom_deser_regular_field(
             Some(module) => module == "::buffa::json_helpers::string_key_map",
         }
     {
-        read_with(quote! { ::buffa::json_helpers::string_key_map::deserialize_messages })
+        let (m, s) =
+            read_with(quote! { ::buffa::json_helpers::string_key_map::deserialize_messages });
+        (m, Some(s))
     } else if let Some(module) = with_module {
         let module_path: syn::Path = syn::parse_str(module)
             .map_err(|_| CodeGenError::InvalidTypePath(module.to_string()))?;
-        read_with(quote! { #module_path::deserialize })
+        let (m, s) = read_with(quote! { #module_path::deserialize });
+        (m, Some(s))
     } else if is_message && info.is_repeated && !info.is_map && !info.is_custom_list {
-        read_with(quote! { ::buffa::json_helpers::repeated_message })
+        let (m, s) = read_with(quote! { ::buffa::json_helpers::repeated_message });
+        (m, Some(s))
     } else if null_deser.is_some() {
         // repeated / map without a specific helper -> null_as_default
-        read_with(quote! { ::buffa::json_helpers::null_as_default })
+        let (m, s) = read_with(quote! { ::buffa::json_helpers::null_as_default });
+        (m, Some(s))
     } else {
-        quote! { ::buffa::json_helpers::next_value_into(&mut map, &mut __r.#field_ident)?; }
+        (
+            quote! { ::buffa::json_helpers::next_value_into(&mut map, &mut __r.#field_ident)?; },
+            Some(quote! {
+                match ::buffa::json_helpers::next_element_into(&mut seq, &mut __r.#field_ident)? {
+                    ::core::option::Option::Some(())
+                    | ::core::option::Option::None => {}
+                }
+            }),
+        )
     };
     let mut keys = vec![json_name.to_string()];
     if json_name != field_name {
         keys.push(field_name.to_string());
     }
-    Ok((keys, read))
+    Ok((keys, read, seq_read))
 }
 
 /// One oneof group's arms of a generated `Deserialize` impl, one per variant.
@@ -1595,6 +1660,7 @@ fn custom_deser_oneof_group(
         arms.push((
             deser_input.accepted_keys(),
             crate::oneof::oneof_variant_deser(&deser_input)?,
+            None,
         ));
     }
 

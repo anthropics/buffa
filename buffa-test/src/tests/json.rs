@@ -847,3 +847,44 @@ fn test_json_message_must_be_an_object_with_distinct_keys() {
     assert!(serde_json::from_str::<MixedOneofAndFields>(r#"{"id":1,"id":1}"#).is_err());
     assert!(serde_json::from_str::<MixedOneofAndFields>(r#"{"num":1,"num":null}"#).is_err());
 }
+
+#[test]
+fn postcard_round_trip_optional_scalars() {
+    use crate::json_types::{Color, OptionalScalars};
+    let value = OptionalScalars {
+        o_i32: Some(-3),
+        o_u32: Some(4),
+        o_i64: Some(-5),
+        o_u64: Some(6),
+        o_f32: Some(1.5),
+        o_f64: Some(-2.5),
+        o_bytes: Some(vec![1, 2, 3]),
+        o_color: Some(buffa::EnumValue::Known(Color::GREEN)),
+        ..Default::default()
+    };
+    let bytes = postcard::to_allocvec(&value).expect("postcard serialize");
+    let decoded: OptionalScalars =
+        postcard::from_bytes(&bytes).expect("positional (seq) decode must succeed");
+    assert_eq!(decoded, value);
+}
+
+#[test]
+fn postcard_round_trip_scalar() {
+    use crate::json_types::Scalar;
+    let value = Scalar {
+        int32_val: -7,
+        int64_val: -8,
+        uint32_val: 9,
+        uint64_val: 10,
+        float_val: 1.25,
+        double_val: -0.5,
+        bool_val: true,
+        string_val: "payload".into(),
+        bytes_val: vec![4, 5, 6],
+        ..Default::default()
+    };
+    let bytes = postcard::to_allocvec(&value).expect("postcard serialize");
+    let decoded: Scalar =
+        postcard::from_bytes(&bytes).expect("positional (seq) decode must succeed");
+    assert_eq!(decoded, value);
+}

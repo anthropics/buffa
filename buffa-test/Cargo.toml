@@ -42,6 +42,7 @@ compact_str = { workspace = true, features = ["serde"] }
 # `src/tests/json_private_key.rs` needs `serde_json::Value` to parse the string under
 # its private `RawValue` key: see `buffa/src/json_helpers/buffered.rs`.
 serde_json = { workspace = true, features = ["raw_value"] }
+postcard = { version = "1.1", features = ["alloc"] }
 
 [build-dependencies]
 buffa-build = { workspace = true }
