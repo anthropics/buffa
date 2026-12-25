@@ -1361,7 +1361,17 @@ fn main() {
             ".buffa.test.strictjson.StrictPlain",
             ".buffa.test.strictjson.StrictOneof",
             ".buffa.test.strictjson.StrictExt",
+            ".buffa.test.strictjson.StrictEmpty",
+            ".buffa.test.strictjson.StrictDerived",
         ])
+        .field_attribute(
+            ".buffa.test.strictjson.StrictDerived.value",
+            "#[serde(alias = \"val\")]",
+        )
+        .field_attribute(
+            ".buffa.test.strictjson.LenientDerived.value",
+            "#[serde(alias = \"val\")]",
+        )
         .compile()
         .expect("buffa_build failed for strict_json.proto");
 

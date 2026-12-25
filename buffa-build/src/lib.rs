@@ -153,7 +153,7 @@ impl Config {
     /// Enable or disable serde JSON generation (default: false).
     ///
     /// When enabled:
-    /// - Generated message structs get `Serialize`/`Deserialize` derives.
+    /// - Generated message structs get `Serialize`/`Deserialize` impls.
     /// - Generated enum types get `Serialize`/`Deserialize` derives.
     /// - Generated view types (when `generate_views` is also enabled) get a
     ///   manual `impl Serialize` for zero-copy JSON serialization, so
@@ -1993,6 +1993,12 @@ impl Config {
     /// or more `#[...]` attributes, an empty one included, makes
     /// [`compile`](Self::compile) fail.
     ///
+    /// With [`generate_json(true)`](Self::generate_json), a message with a serde
+    /// attribute on it or on one of its fields derives `Deserialize`, so that
+    /// the attribute applies, unless it has a oneof or preserves extensions.
+    /// Other messages get a `Deserialize` impl that takes less stack, so that
+    /// deeply nested JSON from an untrusted source can't overflow it.
+    ///
     /// A `#[deprecated]` supplied here wins over the one codegen derives from
     /// the field's `[deprecated = true]` option — rustc permits only one
     /// `deprecated` attribute per item — so this is also how to attach a note
@@ -2043,8 +2049,10 @@ impl Config {
     ///
     /// Same path-matching semantics as [`type_attribute`](Self::type_attribute) —
     /// leading `.` auto-prepended, trailing `.` trimmed, proto-segment-aware
-    /// prefix matching, accumulation in insertion order. Useful for
-    /// struct-only attributes like `#[serde(default)]`.
+    /// prefix matching, accumulation in insertion order.
+    ///
+    /// A serde attribute makes the message derive `Deserialize`, which takes
+    /// more stack: see [`field_attribute`](Self::field_attribute).
     ///
     /// `attribute` follows the rule given for
     /// [`type_attribute`](Self::type_attribute): any string that is not one
@@ -2055,7 +2063,7 @@ impl Config {
     ///
     /// ```rust,ignore
     /// buffa_build::Config::new()
-    ///     .message_attribute(".", "#[serde(default)]")
+    ///     .message_attribute(".", "#[must_use]")
     ///     .files(&["proto/my_service.proto"])
     ///     .includes(&["proto/"])
     ///     .compile()
