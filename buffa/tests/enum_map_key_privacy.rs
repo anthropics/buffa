@@ -28,6 +28,11 @@ struct OpenInt {
     values: Map<i32, EnumValue<Color>>,
 }
 #[derive(Debug, Deserialize)]
+struct NullInt {
+    #[serde(with = "buffa::json_helpers::map_null_value")]
+    values: Map<i32, EnumValue<Color>>,
+}
+#[derive(Debug, Deserialize)]
 struct ClosedInt {
     #[serde(with = "buffa::json_helpers::map_closed_enum")]
     values: Map<i32, Color>,
@@ -48,6 +53,8 @@ fn enum_map_key_conversion_errors_omit_input() {
                     let input = format!(r#"{{"values":{{"{key}":0}}}}"#);
                     let value: serde_json::Value = serde_json::from_str(&input).unwrap();
                     let errors = [
+                        serde_json::from_str::<NullInt>(&input).unwrap_err(),
+                        serde_json::from_value::<NullInt>(value.clone()).unwrap_err(),
                         serde_json::from_str::<OpenInt>(&input).unwrap_err(),
                         serde_json::from_str::<ClosedInt>(&input).unwrap_err(),
                         serde_json::from_value::<OpenInt>(value.clone()).unwrap_err(),
@@ -94,6 +101,8 @@ fn native_key_grammar_and_borrowing_are_preserved() {
             assert_eq!(native.classify(), adapted.classify(), "{input}");
         }
     }
+    let null_map = serde_json::from_str::<NullInt>(r#"{"values":{"-1":0}}"#).unwrap();
+    assert_eq!(null_map.values[&-1], EnumValue::Known(Color::Zero));
     let open = serde_json::from_str::<OpenInt>(r#"{"values":{"-1":0}}"#).unwrap();
     assert_eq!(open.values[&-1], EnumValue::Known(Color::Zero));
     let closed = serde_json::from_str::<ClosedInt>(r#"{"values":{"1":0}}"#).unwrap();

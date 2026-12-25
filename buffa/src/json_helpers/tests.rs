@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(not(feature = "std"))]
+use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -2408,6 +2410,9 @@ fn container_errors_omit_wrong_kind_input() {
     assert_wrong_kinds_redacted!(bytes_key_bytes_val_map::deserialize::<HashMap<Vec<u8>, Vec<u8>>, _>; INT, FLOAT, BOOL, STR, SEQ);
     assert_wrong_kinds_redacted!(string_key_map::deserialize::<HashMap<i32, String>, _>; INT, FLOAT, BOOL, STR, SEQ);
     assert_wrong_kinds_redacted!(repeated_enum::deserialize::<Color, Vec<crate::EnumValue<Color>>, _>; INT, FLOAT, BOOL, STR, MAP);
+    assert_wrong_kinds_redacted!(repeated_null_value::deserialize::<Color, Vec<crate::EnumValue<Color>>, _>; INT, FLOAT, BOOL, STR, MAP);
+    assert_wrong_kinds_redacted!(map_null_value::deserialize::<HashMap<String, crate::EnumValue<Color>>, _>; INT, FLOAT, BOOL, STR, SEQ);
+    assert_wrong_kinds_redacted!(bytes_key_null_value_map::deserialize::<HashMap<Vec<u8>, crate::EnumValue<Color>>, _>; INT, FLOAT, BOOL, STR, SEQ, r#"{"!marker-secret!":null}"#);
     assert_wrong_kinds_redacted!(map_enum::deserialize::<HashMap<String, crate::EnumValue<Color>>, _>; INT, FLOAT, BOOL, STR, SEQ);
     assert_wrong_kinds_redacted!(repeated_closed_enum::deserialize::<Color, Vec<Color>, _>; INT, FLOAT, BOOL, STR, MAP);
     assert_wrong_kinds_redacted!(map_closed_enum::deserialize::<HashMap<String, Color>, _>; INT, FLOAT, BOOL, STR, SEQ);
