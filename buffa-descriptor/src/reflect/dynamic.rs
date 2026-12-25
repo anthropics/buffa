@@ -205,6 +205,11 @@ impl DynamicMessage {
         self.record_unknown(number, UnknownFieldData::Varint(value as u64), ctx)
     }
 
+    /// Whether this is a message of type `msg_idx` in that very `pool`.
+    pub(crate) fn is_type(&self, msg_idx: MessageIndex, pool: &DescriptorPool) -> bool {
+        core::ptr::eq(&*self.pool, pool) && self.msg_idx == msg_idx
+    }
+
     fn field_descriptor_is_member(&self, field: &FieldDescriptor) -> bool {
         self.field_or_extension(field.number())
             .is_some_and(|f| core::ptr::eq(f, field))
@@ -1779,7 +1784,7 @@ impl ReflectMessage for DynamicMessage {
         );
         match self.fields.get(&field.number()) {
             Some(v) => v.as_ref(),
-            None => default_value_ref(field.kind, &self.pool),
+            None => default_field_ref(&self.pool, self.msg_idx, field),
         }
     }
 
@@ -1855,7 +1860,7 @@ impl ReflectMessage for EmptyMessage<'_> {
             "FieldDescriptor passed to get() is not a member of {}",
             self.message_descriptor().full_name,
         );
-        default_value_ref(field.kind, self.pool)
+        default_field_ref(self.pool, self.msg_idx, field)
     }
 
     fn has(&self, field: &FieldDescriptor) -> bool {
@@ -2156,7 +2161,7 @@ fn validate_singular_shape(
         // `field_mut` bypass put it there — omit it rather than encode a
         // value whose descriptors we cannot trust.
         SingularKind::Message(midx) => match value {
-            Value::Message(msg) => Arc::ptr_eq(&msg.pool, pool) && msg.msg_idx == midx,
+            Value::Message(msg) => msg.is_type(midx, pool),
             _ => false,
         },
     };
@@ -2467,6 +2472,26 @@ pub(super) fn default_scalar_value(s: ScalarType) -> Value {
         ScalarType::String => Value::String(String::new()),
         ScalarType::Bytes => Value::Bytes(Vec::new()),
     }
+}
+
+/// What an unset `field` of the message type `msg_idx` reads as.
+///
+/// The enum or message type comes from `pool`'s own descriptor of the field:
+/// only a debug build rejects a descriptor from another pool, and its type is
+/// an index into that pool.
+fn default_field_ref<'a>(
+    pool: &'a Arc<DescriptorPool>,
+    msg_idx: MessageIndex,
+    field: &FieldDescriptor,
+) -> ValueRef<'a> {
+    let kind = match field.kind {
+        FieldKind::Singular(SingularKind::Enum(_) | SingularKind::Message(_)) => {
+            resolve_field_or_extension(pool, msg_idx, field.number())
+                .map_or(field.kind, |own| own.kind)
+        }
+        kind => kind,
+    };
+    default_value_ref(kind, pool)
 }
 
 /// Build a default `ValueRef` for an absent field. Containers borrow
@@ -2848,6 +2873,35 @@ mod tests {
         assert_eq!(
             DynamicMessage::checked_encode_size(u32::MAX as usize + 1),
             Err(buffa::EncodeError::MessageTooLarge)
+        );
+    }
+
+    /// Through the helper, because `get` rejects the descriptor in debug builds.
+    #[test]
+    fn unset_field_of_another_pools_descriptor_has_this_pools_type() {
+        use crate::reflect::ValueRef;
+        use crate::DescriptorPool;
+        use alloc::sync::Arc;
+        use buffa::Message;
+
+        let fds = include_bytes!("../../tests/protos/reflect_test.fds");
+        let other = DescriptorPool::decode(fds).unwrap();
+        let field = other.message_by_name("reflect.test.Containers").unwrap();
+        let field = field.field_by_name("nested").unwrap();
+
+        // The same types at other indices.
+        let first = include_bytes!("../../tests/protos/json_struct_test.fds");
+        let mut pool = DescriptorPool::decode(first).unwrap();
+        pool.add_file_descriptor_set(Message::decode_from_slice(fds).unwrap())
+            .unwrap();
+        let idx = pool.message_index("reflect.test.Containers").unwrap();
+        let pool = Arc::new(pool);
+        let ValueRef::Message(nested) = super::default_field_ref(&pool, idx, field) else {
+            panic!("not a message");
+        };
+        assert_eq!(
+            nested.message_descriptor().full_name(),
+            "reflect.test.Inner"
         );
     }
 
