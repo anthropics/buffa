@@ -707,11 +707,11 @@ fn positive_unknown_limits_only_charge_preserved_entries_in_both_codecs() {
     let reject = DecodeOptions::new().reject_unknown_fields();
     assert_eq!(
         outcome_with::<crate::tclt::ClosedMaps>(&reject, &wire),
-        Err(DecodeError::UnknownFieldLimitExceeded)
+        Err(DecodeError::UnknownFieldRejected)
     );
     assert_eq!(
         outcome_with::<crate::tclu::ClosedMaps>(&reject, &wire),
-        Err(DecodeError::UnknownFieldLimitExceeded)
+        Err(DecodeError::UnknownFieldRejected)
     );
 }
 

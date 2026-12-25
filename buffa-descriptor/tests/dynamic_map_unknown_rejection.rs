@@ -130,7 +130,7 @@ fn reject_unknown_fields_covers_dynamic_map_entries() {
     let reject = DecodeOptions::new().reject_unknown_fields();
     let accepted: Vec<_> = CASES
         .iter()
-        .filter(|(_, wire)| decode(wire, &reject) != Err(DecodeError::UnknownFieldLimitExceeded))
+        .filter(|(_, wire)| decode(wire, &reject) != Err(DecodeError::UnknownFieldRejected))
         .map(|(name, _)| *name)
         .collect();
     assert!(accepted.is_empty(), "not rejected: {accepted:?}");
@@ -176,7 +176,7 @@ fn exhausted_positive_allowances_still_discard_entry_metadata_and_validate_group
     assert_eq!(decode(&wire, &positive), Ok(()));
     assert_eq!(
         decode(&wire, &DecodeOptions::new().reject_unknown_fields()),
-        Err(DecodeError::UnknownFieldLimitExceeded)
+        Err(DecodeError::UnknownFieldRejected)
     );
     for (wire, error) in [
         (&[0x0a, 2, 0x1b, 0x24][..], DecodeError::InvalidEndGroup(4)),
@@ -226,7 +226,7 @@ fn rejecting_an_entry_preserves_prior_values_and_restores_map_order() {
     ];
     assert_eq!(
         msg.merge_with_options(&wire, &DecodeOptions::new().reject_unknown_fields()),
-        Err(DecodeError::UnknownFieldLimitExceeded)
+        Err(DecodeError::UnknownFieldRejected)
     );
     let Some(Value::Map(map)) = msg.field_by_number(1) else {
         panic!("expected int map");

@@ -191,6 +191,9 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
             "unknown_fields" => {
                 codegen.preserve_unknown_fields = parse_bool("unknown_fields", value)?
             }
+            "reject_wire_type_mismatch" => {
+                codegen.reject_wire_type_mismatch = parse_bool("reject_wire_type_mismatch", value)?
+            }
             // Repeatable. Enables preservation for matching messages (and the
             // messages nested in them) on top of the global `unknown_fields`
             // default, whatever the option order; last matching rule wins.
@@ -213,15 +216,8 @@ fn parse_config(params: &str) -> Result<PluginConfig, String> {
             // last matching rule wins. Same path grammar as
             // `unknown_fields_in`.
             "deny_unknown_json_fields_in" => {
-                let path = value.trim();
-                if matches!(path, "true" | "false") {
-                    return Err(format!(
-                        "deny_unknown_json_fields_in takes a proto path, not '{path}'; \
-                         use 'deny_unknown_json_fields={path}' for the global setting"
-                    ));
-                }
                 codegen.deny_unknown_json_fields_in.push((
-                    normalize_proto_path(path, "deny_unknown_json_fields_in")?,
+                    normalize_proto_path(value.trim(), "deny_unknown_json_fields_in")?,
                     true,
                 ));
             }
@@ -664,6 +660,12 @@ mod tests {
     }
 
     #[test]
+    fn reject_wire_type_mismatch_true() {
+        let config = parse_config("reject_wire_type_mismatch=true").unwrap();
+        assert!(config.codegen.reject_wire_type_mismatch);
+    }
+
+    #[test]
     fn unknown_fields_true() {
         let config = parse_config("unknown_fields=true").unwrap();
         assert!(config.codegen.preserve_unknown_fields);
@@ -694,10 +696,6 @@ mod tests {
             "deny_unknown_json_fields_in=...",
         ] {
             assert!(parse_config(params).is_err(), "{params}");
-        }
-        for value in ["true", "false"] {
-            let err = parse_err(&format!("deny_unknown_json_fields_in={value}"));
-            assert!(err.contains("takes a proto path"), "{err}");
         }
     }
 

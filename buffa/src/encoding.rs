@@ -571,7 +571,7 @@ pub fn skip_field(tag: Tag, buf: &mut impl Buf) -> Result<(), DecodeError> {
 
 /// Skip an unknown wire field while enforcing explicit unknown-field rejection.
 ///
-/// A decode started with a zero allowance rejects before reading the payload.
+/// Explicit rejection stops decoding before reading the payload.
 /// Discarded fields do not materialize records and therefore do not consume a
 /// positive storage allowance. Default decoding remains unchanged.
 /// Hand-written decoders should use this instead of [`skip_field_depth`] for
@@ -580,7 +580,7 @@ pub fn skip_field(tag: Tag, buf: &mut impl Buf) -> Result<(), DecodeError> {
 ///
 /// # Errors
 ///
-/// Returns [`DecodeError::UnknownFieldLimitExceeded`] when unknown fields are
+/// Returns [`DecodeError::UnknownFieldRejected`] when unknown fields are
 /// explicitly rejected, or a wire-format or recursion error for malformed input.
 pub fn skip_unknown_field(
     tag: Tag,
@@ -852,11 +852,13 @@ mod tests {
         use core::cell::Cell;
         let allowance = Cell::new(0);
         let ctx = crate::DecodeContext::new(8, &allowance);
+        assert_eq!(ctx.check_unknown_field(), Ok(()));
+        let ctx = ctx.with_unknown_field_rejection(true);
         let tag = Tag::new(1, WireType::Varint);
         let mut payload = &[1][..];
         assert_eq!(
             skip_unknown_field(tag, &mut payload, ctx),
-            Err(DecodeError::UnknownFieldLimitExceeded)
+            Err(DecodeError::UnknownFieldRejected)
         );
         assert_eq!(payload, &[1]);
         for (wire, budget, expected) in [

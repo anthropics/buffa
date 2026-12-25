@@ -126,16 +126,8 @@ fn unknown_map_entry_fields_have_the_same_policy_in_each_decoder() {
         let closed = map_field(4, &entry);
         check_ordinary(&ordinary, &DecodeOptions::new(), Ok(()));
         check_closed(&closed, &DecodeOptions::new(), Ok(()));
-        check_ordinary(
-            &ordinary,
-            &reject,
-            Err(DecodeError::UnknownFieldLimitExceeded),
-        );
-        check_closed(
-            &closed,
-            &reject,
-            Err(DecodeError::UnknownFieldLimitExceeded),
-        );
+        check_ordinary(&ordinary, &reject, Err(DecodeError::UnknownFieldRejected));
+        check_closed(&closed, &reject, Err(DecodeError::UnknownFieldRejected));
     }
 }
 
@@ -151,7 +143,7 @@ fn unknown_closed_enum_occurrences_cannot_be_hidden_by_a_later_known_value() {
         check_closed(
             &map_field(4, &values),
             &reject,
-            Err(DecodeError::UnknownFieldLimitExceeded),
+            Err(DecodeError::UnknownFieldRejected),
         );
         // The same numbers are valid values of Inventory's open Status enum.
         check_ordinary(&map_field(3, &values), &reject, Ok(()));
@@ -170,6 +162,6 @@ fn exhausting_a_positive_storage_budget_does_not_turn_discarding_into_rejection(
     check_closed(
         &wire,
         &DecodeOptions::new().reject_unknown_fields(),
-        Err(DecodeError::UnknownFieldLimitExceeded),
+        Err(DecodeError::UnknownFieldRejected),
     );
 }

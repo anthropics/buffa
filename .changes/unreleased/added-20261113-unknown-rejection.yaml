@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+    `DecodeOptions::reject_unknown_fields()` rejects unknown wire occurrences with `DecodeError::UnknownFieldRejected`, even when generated messages discard unknown fields. Storage limits retain their existing meaning, including zero. Regenerate bindings before relying on rejection in discard paths. Lazy children are checked on materialization.
+time: 2026-11-13T09:04:51+01:00

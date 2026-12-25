@@ -11,10 +11,10 @@ fn struct_map_entry_unknowns_are_rejected_by_owned_and_view_decoders() {
     let options = DecodeOptions::new().reject_unknown_fields();
     assert!(matches!(
         options.decode_from_slice::<Struct>(&wire),
-        Err(DecodeError::UnknownFieldLimitExceeded)
+        Err(DecodeError::UnknownFieldRejected)
     ));
     assert!(matches!(
         options.decode_view::<StructView<'_>>(&wire),
-        Err(DecodeError::UnknownFieldLimitExceeded)
+        Err(DecodeError::UnknownFieldRejected)
     ));
 }

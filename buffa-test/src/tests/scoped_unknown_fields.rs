@@ -214,6 +214,25 @@ fn rejection_covers_fields_a_non_preserving_message_discards() {
         // An unknown field inside a nested message.
         child_with_unknown.clone(),
     ];
+    let zero = DecodeOptions::new().with_unknown_field_limit(0);
+    let wire = &cases[0];
+    assert!(zero.decode_from_slice::<Lossy>(wire).is_ok());
+    assert!(zero.decode_view::<DropView<'_>>(wire).is_ok());
+    assert!(zero.decode_lazy_view::<DropLazyView<'_>>(wire).is_ok());
+    for opts in [
+        DecodeOptions::new()
+            .reject_unknown_fields()
+            .with_unknown_field_limit(7),
+        DecodeOptions::new()
+            .with_unknown_field_limit(7)
+            .reject_unknown_fields(),
+    ] {
+        assert_eq!(opts.unknown_field_limit(), 7);
+        assert_eq!(
+            opts.decode_from_slice::<Lossy>(wire).map(|_| ()),
+            Err(DecodeError::UnknownFieldRejected)
+        );
+    }
     let reject = DecodeOptions::new().reject_unknown_fields();
     for wire in &cases {
         // Without rejection, the message discards them as before.
@@ -221,11 +240,11 @@ fn rejection_covers_fields_a_non_preserving_message_discards() {
         assert!(DropView::decode_view(wire).is_ok());
         assert_eq!(
             reject.decode_from_slice::<Lossy>(wire).map(|_| ()),
-            Err(DecodeError::UnknownFieldLimitExceeded)
+            Err(DecodeError::UnknownFieldRejected)
         );
         assert!(matches!(
             reject.decode_view::<DropView<'_>>(wire),
-            Err(DecodeError::UnknownFieldLimitExceeded)
+            Err(DecodeError::UnknownFieldRejected)
         ));
     }
     // A lazy view rejects what it reads itself; a deferred child is checked
@@ -233,7 +252,7 @@ fn rejection_covers_fields_a_non_preserving_message_discards() {
     for wire in &cases[..5] {
         assert!(matches!(
             reject.decode_lazy_view::<DropLazyView<'_>>(wire),
-            Err(DecodeError::UnknownFieldLimitExceeded)
+            Err(DecodeError::UnknownFieldRejected)
         ));
     }
 }

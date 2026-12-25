@@ -4969,15 +4969,15 @@ mod tests {
         assert!(repeated.clone().iter().next().unwrap().is_ok());
 
         let allowance = core::cell::Cell::new(0);
-        let strict = crate::DecodeContext::new(8, &allowance);
+        let strict = crate::DecodeContext::new(8, &allowance).with_unknown_field_rejection(true);
         let mut singular = LazyMessageFieldView::<SimpleLazyView<'_>>::unset();
         singular.push_fragment(wire, strict);
-        assert_eq!(singular.get(), Err(DecodeError::UnknownFieldLimitExceeded));
+        assert_eq!(singular.get(), Err(DecodeError::UnknownFieldRejected));
         let mut repeated = LazyRepeatedView::<SimpleLazyView<'_>>::new();
         repeated.push_bytes(wire, strict);
         assert_eq!(
             repeated.get(0).unwrap(),
-            Err(DecodeError::UnknownFieldLimitExceeded)
+            Err(DecodeError::UnknownFieldRejected)
         );
     }
 

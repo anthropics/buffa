@@ -479,14 +479,14 @@ fn unknown_map_enum_occurrences_are_rejected_but_only_preserved_entries_are_char
     use buffa::{DecodeError, DecodeOptions, MessageView};
     for values in [&[99, 2][..], &[99, 98][..]] {
         let (_, wire) = priority_map_entry_wire("key", values);
-        let zero = DecodeOptions::new().reject_unknown_fields();
+        let reject = DecodeOptions::new().reject_unknown_fields();
         assert_eq!(
-            zero.decode_from_slice::<ViewCoverage>(&wire),
-            Err(DecodeError::UnknownFieldLimitExceeded)
+            reject.decode_from_slice::<ViewCoverage>(&wire),
+            Err(DecodeError::UnknownFieldRejected)
         );
         assert!(matches!(
-            zero.decode_view::<ViewCoverageView<'_>>(&wire),
-            Err(DecodeError::UnknownFieldLimitExceeded)
+            reject.decode_view::<ViewCoverageView<'_>>(&wire),
+            Err(DecodeError::UnknownFieldRejected)
         ));
         // A positive allowance budgets stored records, not the intermediate
         // values overwritten while decoding one map entry.

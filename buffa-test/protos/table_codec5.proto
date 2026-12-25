@@ -40,3 +40,9 @@ message Names {
     Leaf theLeaf = 6;
   }
 }
+
+// Holds messages with a oneof as map values and list elements.
+message HoldsHeld {
+  map<int32, Held> by_id = 1;
+  repeated Held list = 2;
+}
