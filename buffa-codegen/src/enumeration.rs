@@ -164,7 +164,10 @@ pub fn generate_enum(
     // a CamelCase alias must not duplicate, and which keys `deprecated_idents`)
     // and `alias_target` is the variant a generated `const` would point at.
     let mut value_records: Vec<(String, Ident, String)> = Vec::new();
-    let item_deprecated = deprecated_items(enum_desc);
+    let item_deprecated: Vec<bool> = deprecated_items(enum_desc)
+        .into_iter()
+        .map(|deprecated| deprecated && ctx.config.deprecated_markers)
+        .collect();
     // Drives the `#[allow(deprecated)]` on the items that name variants. The
     // generated code names an alias const nowhere, so a deprecated alias of a
     // live variant needs no guard.
