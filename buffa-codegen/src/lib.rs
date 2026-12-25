@@ -4590,12 +4590,11 @@ fn validate_names(file: &FileDescriptorProto) -> Result<(), CodeGenError> {
     check("file", &file.name, |name| !name.contains(['\n', '\r']))?;
     check("package", &file.package, is_package)?;
 
-    let mut messages: Vec<_> = file.message_type.iter().collect();
+    let mut messages: Vec<_> = file.message_type.iter().map(|m| (m, false)).collect();
     let mut enums: Vec<_> = file.enum_type.iter().collect();
     let mut fields: Vec<_> = file.extension.iter().collect();
-    while let Some(message) = messages.pop() {
-        let map_entry = message.options.map_entry == Some(true);
-        let valid = if map_entry {
+    while let Some((message, nested)) = messages.pop() {
+        let valid = if nested && message.options.map_entry == Some(true) {
             is_map_entry
         } else {
             is_empty_or_ident
@@ -4604,11 +4603,12 @@ fn validate_names(file: &FileDescriptorProto) -> Result<(), CodeGenError> {
         for oneof in &message.oneof_decl {
             check("oneof", &oneof.name, is_proto_identifier)?;
         }
-        messages.extend(&message.nested_type);
+        messages.extend(message.nested_type.iter().map(|m| (m, true)));
         enums.extend(&message.enum_type);
         fields.extend(&message.extension);
         for field in &message.field {
             if field.label == Some(Label::LABEL_REPEATED)
+                && matches!(field.r#type, None | Some(Type::TYPE_MESSAGE))
                 && message::find_map_entry(message, field).is_some()
             {
                 check("field", &field.name, is_proto_identifier)?;

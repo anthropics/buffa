@@ -181,6 +181,17 @@ fn invalid_map_entry_name_returns_error() {
     file.message_type[0].nested_type[0].options = Default::default();
     let error = generate(&[file], &["a.proto".into()], &config()).unwrap_err();
     assert!(matches!(error, CodeGenError::InvalidName { .. }), "{error}");
+    for ty in [Type::TYPE_GROUP, Type::TYPE_ENUM] {
+        let mut file = map_file();
+        file.message_type[0].field[0].r#type = Some(ty);
+        let error = generate(&[file], &["a.proto".into()], &config()).unwrap_err();
+        assert!(matches!(error, CodeGenError::InvalidName { .. }), "{error}");
+    }
+    let mut file = map_file();
+    let entry = file.message_type[0].nested_type[0].clone();
+    file.message_type.push(entry);
+    let error = generate(&[file], &["a.proto".into()], &config()).unwrap_err();
+    assert!(matches!(error, CodeGenError::InvalidName { .. }), "{error}");
     let mut file = map_file();
     file.message_type[0].field[0].label = Some(Label::LABEL_OPTIONAL);
     let error = generate(&[file], &["a.proto".into()], &config()).unwrap_err();
