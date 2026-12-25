@@ -1350,6 +1350,17 @@ fn string_key_map_deserializes_string_keys() {
 }
 
 #[test]
+fn string_key_map_reads_values_without_a_default() {
+    #[derive(serde::Deserialize)]
+    struct NoDefault(i32);
+
+    let mut d = serde_json::Deserializer::from_str(r#"{"1":2}"#);
+    let map: std::collections::HashMap<i32, NoDefault> =
+        string_key_map::deserialize(&mut d).unwrap();
+    assert_eq!(map[&1].0, 2);
+}
+
+#[test]
 fn string_key_map_null_returns_empty() {
     let v: SerdeStringKeyMap = serde_json::from_str("null").unwrap();
     assert!(v.0.is_empty());

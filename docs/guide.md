@@ -1406,10 +1406,14 @@ If you accept untrusted JSON into a *generated* message, impose your own bound b
 
 Serializing a generated message as JSON or textproto expands the `google.protobuf.Any` payloads and registered message extensions in it: each is decoded and then serialized in turn. The decode limits cannot see that nesting, because both are stored as encoded bytes and a chain of any length costs the decoder a single recursion level. (The reflective `DynamicMessage` JSON codec bounds the same nesting with the serialization budget described above.)
 
-Expansion depth is capped at `buffa::type_registry::MAX_ANY_EXPANSION_DEPTH` (10, or 100 without the `std` feature), with `Any` payloads and extensions counted together. The cap is a constant and `DecodeOptions::with_recursion_limit` does not move it, because it bounds serialization rather than decoding. Past the cap:
+Expansion depth is capped at `buffa::type_registry::MAX_ANY_EXPANSION_DEPTH` (10), with `Any` payloads and extensions counted together. The cap is a constant and `DecodeOptions::with_recursion_limit` does not move it, because that bounds the binary decoder. Without the `std` feature, the constant is 100 and applies only to JSON serialization, because all threads share one count for that; text format and JSON parsing keep a cap of 10. Past the cap:
 
-- **JSON** serialization returns an error.
-- **Textproto** writes an `Any` in the unexpanded `type_url: "..." value: "..."` form, and an extension with an empty body, so the text can omit data. There is no error channel in that path beyond a writer failure.
+- **JSON** serialization returns an error. Parsing JSON into a generated message has a cap of 10 and also returns an error, and so does any other serde format, such as YAML through `buffa-yaml`. Without `std`, a parse counts from the JSON alone, so it also counts what looks like a registered `Any` or extension inside a `google.protobuf.Struct`, in the keys of a map field or under a key that it ignores.
+- **Textproto** writes an `Any` in the unexpanded `type_url: "..." value: "..."` form, and an extension as a bytes literal that holds its records in wire format, `[pkg.ext]: "..."`. There is no error channel in that path beyond a writer failure. The literal keeps the extension's data, but a parser refuses it. Parsing text has a cap of 10 too, so buffa's parser returns `ParseErrorKind::RecursionLimitExceeded` for anything nested deeper, that literal included.
+
+Some output of buffa nests deeper than a parse into a generated message accepts: JSON from a `DynamicMessage` (whose own limit is 100 levels of messages, `Any` payloads and extensions together), JSON from a build without `std`, and JSON and text from release 0.9.2. Read such JSON with `DynamicMessage::from_json` and convert the result with `to_message`. The descriptor pool must have the type of every nested `Any`, and unknown fields are an error unless you use `from_json_ignoring_unknown`. Text format has no such way.
+
+If your own data nests deeper, flatten it. Ordinary message fields don't count towards the cap, but they take stack too: JSON parsing reads each one by value, and the only limit on their nesting is the parser's, 128 levels for JSON and 100 for text. With large structs, that many levels can overflow a 2 MiB stack. So for untrusted input, moving the nesting from `Any` values or extensions to ordinary fields is not a fix. Limit its depth before you parse it, or parse it on a thread with a larger stack.
 
 ## Zero-copy views
 
@@ -1775,7 +1779,7 @@ cargo add serde --features derive
 cargo add serde_json
 ```
 
-The direct `serde` dependency is required: the generated `#[derive(::serde::Serialize, ::serde::Deserialize)]` expands to `extern crate serde as _serde;`, so the consuming crate must depend on `serde` itself. `serde_json` is *not* required by generated code (buffa re-exports it where it needs `Value`); add it only if you call `serde_json::to_string` / `from_str` directly, as below.
+The direct `serde` dependency is required: the generated `#[derive(::serde::Serialize)]` expands to `extern crate serde as _serde;`, so the consuming crate must depend on `serde` itself. `serde_json` is *not* required by generated code (buffa re-exports it where it needs `Value`); add it only if you call `serde_json::to_string` / `from_str` directly, as below.
 
 ```rust,ignore
 // build.rs
@@ -1813,7 +1817,11 @@ too, so `serde_json::to_string(&owned_view)` works the same way. Two limitations
 relative to the owned form: extension fields are not included in view JSON output
 (serialize the owned form to include them), and the view impl uses
 `serialize_map(None)`, which `serde_json` accepts but length-prefixed formats like
-`bincode` reject — use the owned form for those serializers.
+`bincode` reject.
+
+The serde impls are for JSON and formats like it, such as YAML. A format that
+stores a struct as a plain sequence of values, such as `bincode`, can't read a
+generated message back. Use the protobuf binary format there.
 
 Because JSON parsing goes straight from `serde_json` into the generated
 `Deserialize` impls, buffa is never handed a `DecodeOptions` on this path, so
@@ -1895,26 +1903,20 @@ unknown field `maxItemsTypo`, expected one of `maxItems`, `max_items`, `name`, `
 ```
 
 Both spellings of every field stay accepted — the option rejects keys that
-match *no* field, not the proto-name spelling. Messages whose `Deserialize` is
-hand-written (those with a oneof, or with extension ranges under preservation)
-report through the same serde constructor as the derived ones, so the
-diagnostic does not depend on a message's shape.
+match *no* field, not the proto-name spelling. Messages that derive
+`Deserialize` (those to which you add serde attributes) report through the same
+serde constructor as the others, so the diagnostic does not depend on how the
+impl is generated.
 
 The option is a codegen-time switch rather than a
-[`JsonParseOptions`](#json-parse-options) flag, because serde's derive has no
-runtime hook. A runtime flag has two possible designs. The first leaves
-derive-path messages lenient, which makes strictness depend on whether a
-message happens to declare a oneof. The second emits the hand-written visitor
-for the messages a rule names, so their terminal arm can consult the ambient
-state. The codegen-time switch costs nothing when off and needs no ambient
-state on `no_std`.
+[`JsonParseOptions`](#json-parse-options) flag, so it costs nothing when off and
+needs no ambient state on `no_std`.
 
 A codegen-time switch fixes strictness in the generated type. A library crate
 that publishes those types decides for its consumers, who have no override
 short of regenerating, and one process cannot hold both behaviours for the
 same type. A caller that must be lenient for some inputs and strict for others
-needs a runtime override, which buffa does not have yet. The second design
-would provide one, and only opted-in messages would pay for it;
+needs a runtime override, which buffa does not have yet;
 [#444](https://github.com/anthropics/buffa/issues/444) tracks it.
 
 Weigh these consequences before you enable the option for every message:

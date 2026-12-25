@@ -1335,7 +1335,7 @@ pub struct CodeGenConfig {
     /// A rule that matches no generated message produces a
     /// [`CodeGenWarning::DenyUnknownJsonFieldsRuleMatchedNothing`].
     pub deny_unknown_json_fields_in: Vec<(String, bool)>,
-    /// Whether to derive `serde::Serialize` / `serde::Deserialize` on
+    /// Whether to implement `serde::Serialize` / `serde::Deserialize` for
     /// generated message structs and enum types, and emit `#[serde(with = "...")]`
     /// attributes for proto3 JSON's special scalar encodings (int64 as quoted
     /// string, bytes as base64, etc.).

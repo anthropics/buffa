@@ -48,9 +48,9 @@ fn any_type_name(type_url: &str) -> Option<&str> {
     (!type_name.is_empty()).then_some(type_name)
 }
 
-/// Maximum nesting depth of expansions in one JSON or text serialization. An
-/// expansion is a `google.protobuf.Any` payload or the value of a message
-/// extension.
+/// Maximum nesting depth of expansions in one JSON or text serialization, and
+/// in one parse into a generated message. An expansion is a
+/// `google.protobuf.Any` payload or the value of a message extension.
 ///
 /// Both are stored as encoded bytes, so a decoder spends one
 /// [`RECURSION_LIMIT`](crate::RECURSION_LIMIT) level on a chain of any length.
@@ -62,11 +62,29 @@ fn any_type_name(type_url: &str) -> Option<&str> {
 /// expansion, so the stack that a serialization needs grows with the product
 /// of the two limits.
 ///
-/// The cap is 10, or 100 without the `std` feature, because all threads then
-/// share one count of JSON expansions.
+/// A parse reads each expanded message by value, which takes stack in
+/// proportion to the size of the message's struct.
+///
+/// The cap is 10. Without the `std` feature, this constant is 100, but it then
+/// applies only to JSON serialization, because all threads share one count for
+/// that. Text format and JSON parsing have a cap of 10 with or without `std`.
 /// [`DecodeOptions::with_recursion_limit`](crate::DecodeOptions::with_recursion_limit)
-/// does not move it, since it bounds serialization rather than decoding.
+/// does not move it, since that bounds the binary decoder.
+///
+/// Past the cap, JSON serialization and all parsing return an error. Text output
+/// has an `Any` unexpanded and an extension as a bytes literal of its records,
+/// which a parser refuses.
+///
+/// Some output of buffa nests deeper than a parse accepts: JSON written without
+/// `std`, the JSON of a `DynamicMessage`, and what releases before 0.10.0 wrote.
+/// For JSON, `DynamicMessage::from_json` in `buffa-descriptor` does not have
+/// this cap, but its descriptor pool must have the type of every nested `Any`.
 pub const MAX_ANY_EXPANSION_DEPTH: u32 = if cfg!(feature = "std") { 10 } else { 100 };
+
+/// [`MAX_ANY_EXPANSION_DEPTH`] for a conversion that counts only its own
+/// expansions, with or without `std`: text format and JSON parsing.
+#[cfg(any(feature = "text", all(feature = "json", not(feature = "std"))))]
+pub(crate) const MAX_OWN_EXPANSION_DEPTH: u32 = 10;
 
 // ── Any-expansion depth tracking ───────────────────────────────────────────
 //
@@ -75,6 +93,8 @@ pub const MAX_ANY_EXPANSION_DEPTH: u32 = if cfg!(feature = "std") { 10 } else { 
 // user state, and the registry hop is a bare `fn(&[u8]) -> Value` pointer. So
 // JSON needs ambient depth, scoped the same way `json::with_json_parse_options`
 // scopes its own: thread-local under `std`, a single global under `no_std`.
+// A JSON parse under `no_std` does not use the global: see
+// `enter_parse_expansion`.
 
 #[cfg(all(feature = "json", feature = "std"))]
 mod any_depth {
@@ -141,7 +161,7 @@ mod any_depth {
 }
 
 /// Scope guard that releases one level of `Any` expansion depth on drop,
-/// including when the serializer returns early with an error.
+/// including when the conversion returns early with an error.
 #[cfg(feature = "json")]
 #[doc(hidden)]
 #[derive(Debug)]
@@ -156,7 +176,7 @@ impl Drop for AnyExpansionGuard {
 
 /// Enter one level of JSON expansion, or return `None` at the cap.
 ///
-/// Hold the returned guard for the duration of the nested serialization. A
+/// Hold the returned guard for the duration of the nested conversion. A
 /// `None` return means the caller should refuse rather than recurse — see
 /// [`MAX_ANY_EXPANSION_DEPTH`] for why the decoder's recursion limit does not
 /// already cover this.
@@ -170,11 +190,109 @@ pub fn enter_any_expansion() -> Option<AnyExpansionGuard> {
     any_depth::enter(MAX_ANY_EXPANSION_DEPTH).then(|| AnyExpansionGuard(()))
 }
 
+/// Enter one level of expansion to parse `value`, the JSON of an `Any` payload
+/// or of a message extension, or return the error for nesting past the cap.
+///
+/// Hold the returned guard for the duration of the nested conversion.
+///
+/// Without `std`, all threads share the count behind [`enter_any_expansion`],
+/// and whether a document parses must not depend on what they do. So this
+/// counts the expansions nested in `value` instead, and returns no guard. At
+/// most 10 expansions nest in a document that passes, so the count visits each
+/// JSON value at most 10 times.
+///
+/// `#[doc(hidden)]` — support for the hand-written `Any` impls in
+/// `buffa-types`, not public API.
+#[cfg(feature = "json")]
+#[doc(hidden)]
+pub fn enter_parse_expansion(
+    value: &serde_json::Value,
+) -> Result<Option<AnyExpansionGuard>, &'static str> {
+    #[cfg(feature = "std")]
+    {
+        let _ = value;
+        enter_any_expansion()
+            .map(Some)
+            .ok_or(ANY_EXPANSION_TOO_DEEP)
+    }
+    #[cfg(not(feature = "std"))]
+    if expansions_fit(value, MAX_OWN_EXPANSION_DEPTH - 1) {
+        Ok(None)
+    } else {
+        Err("Any values and extensions nested deeper than 10 levels")
+    }
+}
+
+/// Whether at most `levels` expansions nest in `value`.
+///
+/// This knows the JSON but not the message it is for, so it also counts what
+/// looks like an expansion in a `google.protobuf.Struct`, in the keys of a map
+/// field or under a key that the parse ignores. It does not count a message extension whose JSON holds no
+/// object, such as a `Timestamp`: nothing can nest in that, and it looks like a
+/// scalar extension, which is not an expansion.
+#[cfg(all(feature = "json", not(feature = "std")))]
+fn expansions_fit(value: &serde_json::Value, levels: u32) -> bool {
+    use serde_json::Value;
+    let members = match value {
+        Value::Array(items) => return items.iter().all(|item| expansions_fit(item, levels)),
+        Value::Object(members) => members,
+        _ => return true,
+    };
+    let is_any = members
+        .get("@type")
+        .and_then(Value::as_str)
+        .is_some_and(|url| {
+            crate::any_registry::with_any_registry(|reg| {
+                reg.is_some_and(|reg| reg.lookup(url).is_some())
+            })
+        });
+    let Some(levels) = levels.checked_sub(u32::from(is_any)) else {
+        return false;
+    };
+    members.iter().all(|(key, member)| {
+        levels
+            .checked_sub(u32::from(is_message_extension(key, member)))
+            .is_some_and(|levels| expansions_fit(member, levels))
+    })
+}
+
+/// Whether a JSON member is a registered extension that holds an object.
+#[cfg(all(feature = "json", not(feature = "std")))]
+fn is_message_extension(key: &str, value: &serde_json::Value) -> bool {
+    let Some(name) = key.strip_prefix('[').and_then(|key| key.strip_suffix(']')) else {
+        return false;
+    };
+    holds_object(value)
+        && crate::extension_registry::extension_registry()
+            .is_some_and(|reg| reg.by_name(name).is_some())
+}
+
+/// Whether `value` is an object, or has one in its arrays at any depth. A
+/// derived `Deserialize` also reads a message from an array of its fields, so
+/// the object can be several arrays down.
+#[cfg(all(feature = "json", not(feature = "std")))]
+fn holds_object(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Array(items) => items.iter().any(holds_object),
+        value => value.is_object(),
+    }
+}
+
 /// Whether the JSON expansion in progress is known to be inside no other one.
 #[cfg(feature = "json")]
 pub(crate) fn is_outermost_expansion() -> bool {
     any_depth::is_outermost()
 }
+
+/// The error where [`enter_any_expansion`] returns `None`.
+#[cfg(feature = "json")]
+#[doc(hidden)]
+pub const ANY_EXPANSION_TOO_DEEP: &str = if cfg!(feature = "std") {
+    "Any values and extensions nested deeper than 10 levels (MAX_ANY_EXPANSION_DEPTH)"
+} else {
+    "Any values and extensions nested deeper than 100 levels (MAX_ANY_EXPANSION_DEPTH), \
+     which all threads share without the `std` feature"
+};
 
 // ── JSON re-exports ────────────────────────────────────────────────────────
 
@@ -751,11 +869,7 @@ fn extension_encode_text<T>(
     if let Ok(value) = decode(n, f, &options) {
         return write(value, enc);
     }
-    let mut records = alloc::vec::Vec::new();
-    for record in f.iter().filter(|record| record.number == n) {
-        record.write_to(&mut records);
-    }
-    enc.write_bytes(&records)
+    enc.write_extension_records(n, f)
 }
 
 // ── Text extension converters (codegen points TextExtEntry fields here) ────
