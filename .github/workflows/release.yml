@@ -141,7 +141,8 @@ jobs:
 
       # GitHub-native signed SLSA provenance. Stored in the GitHub
       # attestation API, verifiable without downloading sig/pem:
-      #   gh attestation verify <binary> --repo <owner>/buffa
+      #   gh attestation verify <binary> --repo <owner>/buffa \
+      #     --cert-identity https://github.com/<owner>/buffa/.github/workflows/release.yml@refs/tags/<tag>
       #
       # Runs before cosign so the glob matches only the binaries.
       - name: Attest build provenance
