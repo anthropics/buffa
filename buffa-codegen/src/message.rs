@@ -153,11 +153,9 @@ fn generate_message_with_nesting(
             let enum_fqn = format!("{}.{}", proto_fqn, enum_name);
             let enum_rust_name = ctx.config.prefixed_type_name(enum_name);
             crate::enumeration::generate_enum(
-                ctx,
+                scope.nested(&enum_fqn, features),
                 e,
                 &enum_rust_name,
-                &enum_fqn,
-                features,
                 resolver,
             )
         })
@@ -842,8 +840,7 @@ fn generate_message_with_nesting(
         }
     };
 
-    let message_doc =
-        crate::comments::doc_attrs_resolved(ctx.comment(proto_fqn), proto_fqn, &ctx.type_map);
+    let message_doc = crate::comments::doc_attrs_resolved(ctx.comment(proto_fqn), scope);
 
     // Scoped #[allow(non_snake_case)] for messages whose emitted member
     // names are non-snake (verbatim camelCase protos, or the collision
@@ -882,8 +879,15 @@ fn generate_message_with_nesting(
         #custom_default_impl
 
         impl #name_ident {
-            /// Protobuf type URL for this message, for use with `Any::pack` and
-            /// `Any::unpack_if`.
+            /// Protobuf type URL for this message, the same as
+            /// [`::buffa::MessageName::TYPE_URL`].
+            ///
+            /// Most callers want `Any::pack_message`, which packs under this URL,
+            /// and `Any::unpack_message`, which matches the message's full name
+            /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+            /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+            /// whole URL, prefix included, so it returns `Ok(None)` for this
+            /// message packed under another prefix.
             ///
             /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
             pub const TYPE_URL: &'static str = #type_url;
@@ -1404,7 +1408,7 @@ fn generate_custom_deserialize(
 /// ```
 /// where the body of `deserialize` is `inner`, which should return
 /// `Result<rust_type, __D::Error>` using `d` as the deserializer binding.
-fn deser_seed_expr(rust_type: &TokenStream, inner: TokenStream) -> TokenStream {
+pub(crate) fn deser_seed_expr(rust_type: &TokenStream, inner: TokenStream) -> TokenStream {
     quote! {{
         struct _S;
         impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
@@ -1601,6 +1605,7 @@ fn custom_deser_oneof_group(
             proto_name,
             field_type,
             custom_string: !variant_string_repr.is_default(),
+            is_closed_enum: is_closed_enum(&crate::features::resolve_field(ctx, field, features)),
             null_forward: crate::oneof::null_is_valid_value(field),
             is_boxed: crate::oneof::variant_boxed(ctx, field_type, &variant_fqn),
             pointer_repr: &variant_pointer_repr,
@@ -2105,12 +2110,8 @@ fn generate_field(
 
     let field_fqn = format!("{}.{}", proto_fqn, field_name);
     let tag_line = format!("Field {field_number}: `{field_name}`");
-    let doc = crate::comments::doc_attrs_with_tag_resolved(
-        ctx.comment(&field_fqn),
-        &tag_line,
-        proto_fqn,
-        &ctx.type_map,
-    );
+    let doc =
+        crate::comments::doc_attrs_with_tag_resolved(ctx.comment(&field_fqn), &tag_line, scope);
     let serde_attr = if ctx.config.generate_json {
         serde_field_attr(ctx, field, field_name, &info, features)
     } else {
@@ -2126,7 +2127,7 @@ fn generate_field(
     // wins. Either source marks the field and its `with_*` setter, and either
     // one makes the generated items that visit this message's fields need a
     // guard, so neither the field nor the setter can be reached quietly.
-    let option_deprecated = is_deprecated(field);
+    let option_deprecated = is_deprecated(ctx, field);
     let caller_deprecated = caller_deprecated_attr(ctx, &field_fqn);
     let deprecated_attr =
         (option_deprecated && !caller_deprecated).then(|| quote! { #[deprecated] });
@@ -2189,7 +2190,7 @@ fn generate_field(
         tokens,
         ident: rust_name,
         setter,
-        debug_redact: is_debug_redacted(field),
+        debug_redact: is_hidden_in_debug(scope, field),
         deprecated: option_deprecated || caller_deprecated,
     }))
 }
@@ -2205,6 +2206,17 @@ pub(crate) fn is_map_field(
 /// annotated `[debug_redact = true]`. Interpolated into `format_args!` as the
 /// format string, so it must not contain `{` or `}`.
 pub(crate) const DEBUG_REDACT_PLACEHOLDER: &str = "[REDACTED]";
+
+/// True when generated `Debug` output must hide this field of `scope`'s
+/// message. That includes the payload of an `Any`, which can hold
+/// `debug_redact` fields in encoded form.
+pub(crate) fn is_hidden_in_debug(
+    scope: MessageScope<'_>,
+    field: &crate::generated::descriptor::FieldDescriptorProto,
+) -> bool {
+    is_debug_redacted(field)
+        || (scope.proto_fqn == "google.protobuf.Any" && field.number == Some(2))
+}
 
 /// True when the field carries `[debug_redact = true]`, i.e. its value must
 /// not appear in generated `Debug` output.
@@ -2234,16 +2246,22 @@ pub(crate) fn field_is_deprecated(
     field: &crate::generated::descriptor::FieldDescriptorProto,
     field_fqn: &str,
 ) -> bool {
-    is_deprecated(field) || caller_deprecated_attr(ctx, field_fqn)
+    is_deprecated(ctx, field) || caller_deprecated_attr(ctx, field_fqn)
 }
 
-/// True when the field carries `[deprecated = true]`.
-pub(crate) fn is_deprecated(field: &crate::generated::descriptor::FieldDescriptorProto) -> bool {
-    field
-        .options
-        .as_option()
-        .and_then(|o| o.deprecated)
-        .unwrap_or(false)
+/// True when the field carries `[deprecated = true]` and
+/// [`CodeGenConfig::deprecated_markers`](crate::CodeGenConfig::deprecated_markers)
+/// is on.
+fn is_deprecated(
+    ctx: &CodeGenContext,
+    field: &crate::generated::descriptor::FieldDescriptorProto,
+) -> bool {
+    ctx.config.deprecated_markers
+        && field
+            .options
+            .as_option()
+            .and_then(|o| o.deprecated)
+            .unwrap_or(false)
 }
 
 /// True when a caller-supplied `field_attribute` that matches `fqn` already

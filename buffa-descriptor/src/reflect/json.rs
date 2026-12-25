@@ -247,7 +247,7 @@ impl Serialize for SingularRef<'_> {
             (SingularKind::Enum(eidx), Value::EnumNumber(n)) => {
                 serialize_enum(self.pool, eidx, *n, s)
             }
-            (SingularKind::Message(_), Value::Message(m)) => {
+            (SingularKind::Message(idx), Value::Message(m)) if m.is_type(idx, self.pool) => {
                 Nested::charge(m, self.depth)?.serialize(s)
             }
             _ => s.serialize_none(),
@@ -871,9 +871,10 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
         let mut seen_fields = SeenValues::new();
         while let Some(key) = map.next_key_seed(buffa::json_helpers::StringKeySeed)? {
             // The proto3 JSON spec says parsers must accept both the camelCase
-            // json_name and the original proto field name. `field_by_name`
-            // indexes both. A `"[pkg.ext]"` key names an extension of this
-            // message, registered in the pool by its bracketed full name.
+            // json_name and the original proto field name. `field_by_json_key`
+            // resolves both, JSON name first. A `"[pkg.ext]"` key names an
+            // extension of this message, registered in the pool by its
+            // bracketed full name.
             let md = self.pool.message(self.msg_idx);
             let fd = if let Some(ext_name) = key.strip_prefix('[').and_then(|k| k.strip_suffix(']'))
             {
@@ -892,7 +893,7 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
                     None => None,
                 }
             } else {
-                md.field_by_name(&key)
+                md.field_by_json_key(&key)
             };
             let Some(fd) = fd else {
                 if key == buffa::json_helpers::SERDE_JSON_NUMBER_KEY {
@@ -1038,7 +1039,7 @@ impl<'de> DeserializeSeed<'de> for FieldSeed<'_> {
                     budget: self.budget,
                 };
                 if d.is_human_readable() {
-                    d.deserialize_any(visitor)
+                    json_helpers::number::deserialize_any(d, visitor)
                 } else {
                     d.deserialize_map(visitor)
                 }
@@ -1195,7 +1196,7 @@ fn deserialize_scalar<'de, D: Deserializer<'de>>(sc: ScalarType, d: D) -> Result
 
         buffa::json_helpers::reject_other_json_kinds!(i128, u128, bytes);
     }
-    d.deserialize_any(ScalarVisitor(sc))
+    json_helpers::number::deserialize_any(d, ScalarVisitor(sc))
 }
 
 fn scalar_from_i64(sc: ScalarType, v: i64) -> Option<Value> {
@@ -1367,7 +1368,7 @@ fn deserialize_enum<'de, D: Deserializer<'de>>(
             self.visit_unit()
         }
         fn visit_some<D2: Deserializer<'de>>(self, d: D2) -> Result<Self::Value, D2::Error> {
-            d.deserialize_any(self)
+            json_helpers::number::deserialize_enum_number(d, self)
         }
         fn visit_enum<A: serde::de::EnumAccess<'de>>(
             self,

@@ -31,15 +31,18 @@ fn assert_redacted(input: &str, text: &str) {
     }
 }
 
-/// Feed each JSON input, and `u128::MAX` through serde's `U128Deserializer`,
-/// to `T` and assert that every error omits the input.
-fn assert_wrong_kinds_redacted<T: DeserializeOwned>(inputs: &[&str]) {
+fn assert_invalid_json<T: DeserializeOwned>(inputs: &[&str]) {
     let name = core::any::type_name::<T>();
     for input in inputs {
         let err = serde_json::from_str::<T>(input).err();
         let text = err.map_or_else(|| panic!("{input} decoded as {name}"), |e| e.to_string());
         assert_redacted(input, &text);
     }
+}
+
+fn assert_wrong_kinds_redacted<T: DeserializeOwned>(inputs: &[&str]) {
+    assert_invalid_json::<T>(inputs);
+    let name = core::any::type_name::<T>();
     let de = IntoDeserializer::<serde::de::value::Error>::into_deserializer(u128::MAX);
     let err = <T as serde::Deserialize>::deserialize(de).err();
     let text = err.map_or_else(|| panic!("u128::MAX decoded as {name}"), |e| e.to_string());
@@ -61,8 +64,29 @@ fn structural_forms_omit_wrong_kind_input() {
     assert_wrong_kinds_redacted::<wkt::Any>(&[INT, FLOAT, BOOL, STR, SEQ]);
     assert_wrong_kinds_redacted::<wkt::Empty>(&[INT, FLOAT, BOOL, STR, SEQ]);
     assert_wrong_kinds_redacted::<wkt::ListValue>(&[INT, FLOAT, BOOL, STR, MAP]);
-    // `Value` accepts every JSON kind; only the 128-bit integer is foreign.
-    assert_wrong_kinds_redacted::<wkt::Value>(&[]);
+}
+
+#[test]
+fn wide_numbers_follow_the_json_number_representation() {
+    // With arbitrary precision, serde_json can buffer a wide integer and
+    // forward it to floating-point fields as a number.
+    if "1.00".parse::<serde_json::Number>().unwrap().to_string() == "1.00" {
+        use serde::de::value::{Error, U128Deserializer};
+        use serde::Deserialize;
+        let input = || U128Deserializer::<Error>::new(u128::MAX);
+        let expected = u128::MAX.to_string().parse::<f64>().unwrap();
+        assert_eq!(
+            wkt::Value::deserialize(input()).unwrap(),
+            wkt::Value::from(expected)
+        );
+        assert_eq!(
+            wkt::DoubleValue::deserialize(input()).unwrap().value,
+            expected
+        );
+    } else {
+        assert_wrong_kinds_redacted::<wkt::Value>(&[]);
+        assert_wrong_kinds_redacted::<wkt::DoubleValue>(&[]);
+    }
 }
 
 #[test]
@@ -70,7 +94,7 @@ fn scalar_wrappers_omit_wrong_kind_input() {
     assert_wrong_kinds_redacted::<wkt::BoolValue>(&[INT, FLOAT, STR, SEQ, MAP]);
     assert_wrong_kinds_redacted::<wkt::Int32Value>(&[BOOL, STR, SEQ, MAP]);
     assert_wrong_kinds_redacted::<wkt::UInt64Value>(&[BOOL, STR, SEQ, MAP]);
-    assert_wrong_kinds_redacted::<wkt::DoubleValue>(&[BOOL, STR, SEQ, MAP]);
+    assert_invalid_json::<wkt::DoubleValue>(&[BOOL, STR, SEQ, MAP]);
     assert_wrong_kinds_redacted::<wkt::BytesValue>(&[INT, FLOAT, BOOL, STR, SEQ, MAP]);
 }
 

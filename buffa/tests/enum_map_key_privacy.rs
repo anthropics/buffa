@@ -358,3 +358,19 @@ fn native_key_type_errors_do_not_format_consumer_expectations() {
     // expose consumer context to an allocation, side effect, or panic.
     assert_eq!(EXPECTED_CALLS.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn malformed_number_markers_do_not_disclose_their_payload() {
+    use buffa::json_helpers::buffered::BufferedValue;
+    if "1.00".parse::<serde_json::Number>().unwrap().to_string() != "1.00" {
+        return;
+    }
+    for input in [
+        r#"{"$serde_json::private::Number":874123}"#,
+        r#"{"$serde_json::private::Number":"874123-invalid"}"#,
+    ] {
+        let result = serde_json::from_str::<BufferedValue>(input);
+        let error = result.expect_err("malformed private number");
+        assert!(!error.to_string().contains("874123"));
+    }
+}

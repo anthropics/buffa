@@ -2451,20 +2451,25 @@ fn key_seeds_omit_non_string_key_values() {
 }
 
 #[test]
-fn buffered_value_redacts_wide_integers() {
+fn buffered_value_preserves_supported_wide_integers_and_redacts_errors() {
     use serde::de::value::{Error, I128Deserializer, U128Deserializer};
-    let err = <buffered::BufferedValue as serde::Deserialize>::deserialize(
-        I128Deserializer::<Error>::new(i128::MIN),
-    )
-    .unwrap_err()
-    .to_string();
-    assert!(!err.contains(&i128::MIN.to_string()), "{err}");
-    let err = <buffered::BufferedValue as serde::Deserialize>::deserialize(
-        U128Deserializer::<Error>::new(u128::MAX),
-    )
-    .unwrap_err()
-    .to_string();
-    assert_no_marker("u128::MAX", Some(err));
+    use serde::Deserialize;
+    let signed = buffered::BufferedValue::deserialize(I128Deserializer::<Error>::new(i128::MIN));
+    let unsigned = buffered::BufferedValue::deserialize(U128Deserializer::<Error>::new(u128::MAX));
+    if number::numbers_are_objects() {
+        assert_eq!(
+            signed.unwrap().0.as_number().unwrap().as_i128(),
+            Some(i128::MIN)
+        );
+        assert_eq!(
+            unsigned.unwrap().0.as_number().unwrap().as_u128(),
+            Some(u128::MAX)
+        );
+    } else {
+        let error = signed.unwrap_err().to_string();
+        assert!(!error.contains(&i128::MIN.to_string()), "{error}");
+        assert_no_marker("u128::MAX", Some(unsigned.unwrap_err().to_string()));
+    }
 }
 
 #[test]
@@ -2528,4 +2533,21 @@ fn bool_and_string_null_elements_keep_the_native_diagnostic() {
             .starts_with("invalid type: null, expected a string"),
         "{ours}"
     );
+}
+
+#[test]
+fn wide_enum_numbers_retain_the_range_error() {
+    if !number::numbers_are_objects() {
+        return;
+    }
+    for integer in [i128::MIN.to_string(), u128::MAX.to_string()] {
+        let number: serde_json::Value = serde_json::from_str(&integer).unwrap();
+        for error in [
+            proto_enum::deserialize::<Color, _>(number.clone()).unwrap_err(),
+            closed_enum::deserialize_strict::<Color, _>(number.clone()).unwrap_err(),
+            serde_json::from_value::<crate::EnumValue<Color>>(number).unwrap_err(),
+        ] {
+            assert_eq!(error.to_string(), "enum number out of i32 range");
+        }
+    }
 }

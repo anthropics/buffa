@@ -1115,6 +1115,7 @@ fn main() {
         .files(&["protos/skip_debug.proto"])
         .includes(&["protos/"])
         .generate_views(true)
+        .lazy_views(true)
         .skip_debug(&[".skip_debug.Token", ".skip_debug.Level"])
         .compile()
         .expect("buffa_build failed for skip_debug.proto");
@@ -1396,9 +1397,41 @@ fn main() {
         .files(&["protos/group_ext.proto"])
         .includes(&["protos/"])
         .generate_views(false)
+        .generate_json(true)
         .generate_text(true)
         .compile()
         .expect("buffa_build failed for group_ext.proto");
+
+    // Text-format names of editions DELIMITED fields: only a field whose
+    // type is nested in its own message is group-like. Assertions live in
+    // `src/tests/textproto.rs`.
+    buffa_build::Config::new()
+        .files(&[
+            "protos/group_like_text.proto",
+            "protos/group_like_text_dep.proto",
+        ])
+        .includes(&["protos/"])
+        .generate_views(false)
+        .generate_text(true)
+        .compile()
+        .expect("buffa_build failed for group_like_text.proto");
+
+    // The same protos with a parser that also accepts the type names.
+    let type_names_out =
+        std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("text_type_names_variant");
+    std::fs::create_dir_all(&type_names_out).expect("create text_type_names_variant dir");
+    buffa_build::Config::new()
+        .files(&[
+            "protos/group_like_text.proto",
+            "protos/group_like_text_dep.proto",
+        ])
+        .includes(&["protos/"])
+        .generate_views(false)
+        .generate_text(true)
+        .text_accept_delimited_type_names(true)
+        .out_dir(type_names_out)
+        .compile()
+        .expect("buffa_build failed for group_like_text.proto with type names accepted");
 
     // MessageSet wire format — legacy group-wrapped extension encoding.
     // Gated behind `allow_message_set(true)`; default is a codegen error.

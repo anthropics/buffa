@@ -37,6 +37,8 @@ mod map_key;
 #[doc(hidden)]
 pub use ignored_key::IgnoredObjectKey;
 #[doc(hidden)]
+pub mod number;
+#[doc(hidden)]
 pub mod wkt;
 
 use buffered::BufferedValue;
@@ -865,7 +867,7 @@ pub mod proto_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(Vis::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, Vis::<C>(core::marker::PhantomData))
     }
 }
 
@@ -934,7 +936,11 @@ pub mod proto_str_key_map {
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
                 let mut out = C::default();
-                while let Some(k) = map.next_key_seed(super::map_key::KeySeed::<C::Key>::new())? {
+                let mut first = true;
+                while let Some(k) =
+                    map.next_key_seed(super::map_key::KeySeed::<C::Key>::new(first))?
+                {
+                    first = false;
                     let v =
                         map.next_value_seed(ProtoElemSeed::<C::Value>(core::marker::PhantomData))?;
                     out.storage_insert(k, v);
@@ -1213,7 +1219,7 @@ pub mod proto_enum {
                 }
             }
         }
-        d.deserialize_any(V(core::marker::PhantomData))
+        super::number::deserialize_enum_number(d, V(core::marker::PhantomData))
     }
 }
 
@@ -1406,8 +1412,7 @@ pub mod repeated_enum {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<E>(core::marker::PhantomData))
-            .map(C::from)
+        super::number::deserialize_any(d, V::<E>(core::marker::PhantomData)).map(C::from)
     }
 }
 
@@ -1455,7 +1460,7 @@ pub mod map_enum {
     // parsing. Only the key decoder differs for base64-encoded byte keys.
     pub(super) fn deserialize_with_keys<'de, C, D, K>(
         d: D,
-        key_seed: fn() -> K,
+        key_seed: fn(bool) -> K,
     ) -> Result<C, D::Error>
     where
         C: MapStorage + Default,
@@ -1463,7 +1468,7 @@ pub mod map_enum {
         D: Deserializer<'de>,
         K: serde::de::DeserializeSeed<'de, Value = C::Key>,
     {
-        struct V<C, K>(fn() -> K, core::marker::PhantomData<C>);
+        struct V<C, K>(fn(bool) -> K, core::marker::PhantomData<C>);
         impl<'de, C, K> serde::de::Visitor<'de> for V<C, K>
         where
             C: MapStorage + Default,
@@ -1494,7 +1499,9 @@ pub mod map_enum {
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
                 let mut out = C::default();
-                while let Some(key) = map.next_key_seed((self.0)())? {
+                let mut first = true;
+                while let Some(key) = map.next_key_seed((self.0)(first))? {
+                    first = false;
                     let super::BufferedValue(raw) = map.next_value()?;
                     match super::try_deserialize_enum::<C::Value>(raw) {
                         Ok(Some(v)) => {
@@ -1644,7 +1651,7 @@ pub mod bytes_key_null_value_map {
         C::Value: serde::de::DeserializeOwned,
         D: Deserializer<'de>,
     {
-        super::map_enum::deserialize_with_keys(d, || super::Base64KeySeed)
+        super::map_enum::deserialize_with_keys(d, |_| super::Base64KeySeed)
     }
 }
 
@@ -1853,7 +1860,7 @@ macro_rules! int_serde_module {
                     visit_wide_ints!(JsonValueError::$reason);
                     crate::__buffa_reject_other_json_kinds!(bytes);
                 }
-                d.deserialize_any(Vis)
+                number::deserialize_any(d, Vis)
             }
         }
     };
@@ -2025,7 +2032,7 @@ pub mod float {
                 Ok(v as f32)
             }
         }
-        d.deserialize_any(V)
+        super::number::deserialize_any(d, V)
     }
 }
 
@@ -2105,7 +2112,7 @@ pub mod double {
                 Ok(v as f64)
             }
         }
-        d.deserialize_any(V)
+        super::number::deserialize_any(d, V)
     }
 }
 
@@ -2305,7 +2312,7 @@ pub mod bytes_key_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(Vis::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, Vis::<C>(core::marker::PhantomData))
     }
 }
 
@@ -2370,7 +2377,7 @@ pub mod bytes_key_bytes_val_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, V::<C>(core::marker::PhantomData))
     }
 }
 
@@ -2446,7 +2453,7 @@ pub mod string_key_map {
                 Ok(out)
             }
         }
-        d.deserialize_any(MapVisitor::<C>(core::marker::PhantomData))
+        super::number::deserialize_any(d, MapVisitor::<C>(core::marker::PhantomData))
     }
 }
 
@@ -2952,10 +2959,13 @@ pub mod closed_enum {
                 }
             }
         }
-        d.deserialize_any(V {
-            allow_lenient,
-            marker: core::marker::PhantomData,
-        })
+        super::number::deserialize_enum_number(
+            d,
+            V {
+                allow_lenient,
+                marker: core::marker::PhantomData,
+            },
+        )
     }
 }
 
@@ -3064,8 +3074,7 @@ pub mod repeated_closed_enum {
                 Ok(out)
             }
         }
-        d.deserialize_any(V::<E>(core::marker::PhantomData))
-            .map(C::from)
+        super::number::deserialize_any(d, V::<E>(core::marker::PhantomData)).map(C::from)
     }
 }
 
@@ -3135,7 +3144,11 @@ pub mod map_closed_enum {
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
                 let mut out = C::default();
-                while let Some(key) = map.next_key_seed(super::map_key::KeySeed::<C::Key>::new())? {
+                let mut first = true;
+                while let Some(key) =
+                    map.next_key_seed(super::map_key::KeySeed::<C::Key>::new(first))?
+                {
+                    first = false;
                     let super::BufferedValue(raw) = map.next_value()?;
                     match super::try_deserialize_closed_enum::<C::Value>(&raw) {
                         Ok(Some(v)) => {

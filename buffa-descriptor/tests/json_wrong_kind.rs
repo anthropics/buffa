@@ -106,9 +106,19 @@ fn u128_input_is_not_echoed() {
     ] {
         let idx = pool.message_index(name).unwrap();
         let de = IntoDeserializer::<serde::de::value::Error>::into_deserializer(u128::MAX);
-        let err = DynamicMessageSeed::new(Arc::clone(&pool), idx)
-            .deserialize(de)
-            .err();
+        let result = DynamicMessageSeed::new(Arc::clone(&pool), idx).deserialize(de);
+        if name == "google.protobuf.Value"
+            && "1.00".parse::<serde_json::Number>().unwrap().to_string() == "1.00"
+        {
+            // A buffered wide number is valid for Value's double arm.
+            let expected = u128::MAX.to_string().parse::<f64>().unwrap();
+            assert_eq!(
+                serde_json::to_value(result.unwrap()).unwrap().as_f64(),
+                Some(expected)
+            );
+            continue;
+        }
+        let err = result.err();
         let text = err.map_or_else(|| panic!("{name} decoded"), |e| e.to_string());
         assert_redacted(name, &text);
     }
