@@ -1813,7 +1813,11 @@ too, so `serde_json::to_string(&owned_view)` works the same way. Two limitations
 relative to the owned form: extension fields are not included in view JSON output
 (serialize the owned form to include them), and the view impl uses
 `serialize_map(None)`, which `serde_json` accepts but length-prefixed formats like
-`bincode` reject — use the owned form for those serializers.
+`bincode` reject.
+
+The serde impls are for JSON and formats like it, such as YAML. A format that
+stores a struct as a plain sequence of values, such as `bincode`, can't read a
+generated message back. Use the protobuf binary format there.
 
 Because JSON parsing goes straight from `serde_json` into the generated
 `Deserialize` impls, buffa is never handed a `DecodeOptions` on this path, so
