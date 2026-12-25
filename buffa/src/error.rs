@@ -35,7 +35,8 @@ pub enum DecodeError {
     MessageTooLarge,
 
     /// The key or value of a map entry did not have the wire type expected for
-    /// it. Any other field with an unexpected wire type is an unknown field.
+    /// it. Any other field with an unexpected wire type is an unknown field,
+    /// unless the code was generated with `reject_wire_type_mismatch`.
     ///
     /// Carries the field number and the raw wire type values (as `u8` to keep
     /// this type independent of the encoding module).
@@ -109,6 +110,18 @@ pub enum DecodeError {
     /// [`InvalidMessageSet`]: DecodeError::InvalidMessageSet
     #[error("custom representation rejected the field value: {0}")]
     Custom(&'static str),
+}
+
+impl DecodeError {
+    /// Whether the input exceeded a limit of the decode, so it can be valid.
+    pub(crate) fn is_limit(&self) -> bool {
+        matches!(
+            self,
+            Self::RecursionLimitExceeded
+                | Self::UnknownFieldLimitExceeded
+                | Self::ElementMemoryLimitExceeded
+        )
+    }
 }
 
 /// An error that occurred while encoding a protobuf message.

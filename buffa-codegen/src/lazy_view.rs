@@ -276,6 +276,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
     // camelCase protos or collision fallbacks); empty otherwise. Applied to
     // the inherent impl too, which holds the `has_<name>` methods.
     let non_snake_attr = ctx.message_non_snake_attr(msg);
+    let wire_type_mismatch_arms = crate::impl_message::wire_type_mismatch_arms(ctx, msg, features)?;
 
     Ok(quote! {
         #[doc = #doc]
@@ -331,6 +332,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
                         #(#scalar_arms)*
                         #(#repeated_arms)*
                         #(#oneof_arms)*
+                        #wire_type_mismatch_arms
                         _ => {
                             ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                             #unknown_field_handling
