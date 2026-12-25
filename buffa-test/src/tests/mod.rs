@@ -67,6 +67,7 @@ pub(super) fn install_type_registry() {
     ONCE.call_once(|| {
         let mut reg = TypeRegistry::new();
         crate::extjson::__buffa::register_types(&mut reg);
+        crate::groupext::__buffa::register_types(&mut reg);
         crate::strictjson::__buffa::register_types(&mut reg);
         set_type_registry(reg);
     });
@@ -106,6 +107,7 @@ mod message_set;
 mod mod_collision;
 mod nesting;
 mod nestpkg;
+mod null_value_json;
 mod oneof_struct_field_attr;
 mod open_enums;
 mod owned_view;

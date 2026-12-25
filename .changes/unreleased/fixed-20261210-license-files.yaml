@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **The `buffa-descriptor`, `buffa-remote-derive` and `protoc-gen-buffa-packaging` packages include the license** (#905).
+time: 2026-12-10T17:15:00Z

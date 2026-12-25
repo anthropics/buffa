@@ -818,6 +818,36 @@ pub mod view_json_p2 {
 #[allow(
     clippy::derivable_impls,
     clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod null_json {
+    buffa::include_proto!("test.nulljson");
+}
+
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod null_json_ed {
+    buffa::include_proto!("test.nulljson.ed");
+}
+
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod null_json_p2 {
+    buffa::include_proto!("test.nulljson.p2");
+}
+
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
     non_camel_case_types
 )]
 pub mod p2json {
@@ -889,6 +919,17 @@ pub mod extjson {
     buffa::include_proto!("buffa.test.extjson");
 }
 
+/// Lists of messages with a oneof, for tests of the element-memory limit.
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod stored_bytes {
+    buffa::include_proto!("test.storedbytes");
+}
+
 #[allow(
     clippy::derivable_impls,
     clippy::match_single_binding,
@@ -897,6 +938,30 @@ pub mod extjson {
 )]
 pub mod groupext {
     buffa::include_proto!("buffa.test.groupext");
+}
+
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod grouplike {
+    buffa::include_proto!("buffa.test.grouplike");
+}
+
+// The same package compiled with `text_accept_delimited_type_names(true)`.
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types,
+    dead_code
+)]
+pub mod grouplike_type_names {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/text_type_names_variant/buffa.test.grouplike.mod.rs"
+    ));
 }
 
 #[allow(

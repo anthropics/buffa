@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+  **The guide's `gh attestation verify` commands now name the release workflow and the tag** (#919). Before, they accepted a binary built by any workflow on any branch of the repository.
+time: 2026-12-14T08:25:00+00:00

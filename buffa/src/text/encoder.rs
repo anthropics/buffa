@@ -53,10 +53,10 @@ enum Last {
 pub struct TextEncoder<'a> {
     w: &'a mut dyn Write,
     depth: u32,
-    /// Nesting depth of `Any` expansions on the current path, bounded by
-    /// [`MAX_ANY_EXPANSION_DEPTH`]. Separate from `depth`, which counts
+    /// Nesting depth of `Any` and extension expansions on the current path,
+    /// bounded by [`MAX_ANY_EXPANSION_DEPTH`]. Separate from `depth`, which counts
     /// textproto braces for indentation and is not a bound.
-    any_depth: u32,
+    expansion_depth: u32,
     pretty: bool,
     emit_unknown: bool,
     last: Last,
@@ -76,7 +76,7 @@ impl<'a> TextEncoder<'a> {
         Self {
             w,
             depth: 0,
-            any_depth: 0,
+            expansion_depth: 0,
             pretty: false,
             emit_unknown: false,
             last: Last::Open,
@@ -90,7 +90,7 @@ impl<'a> TextEncoder<'a> {
         Self {
             w,
             depth: 0,
-            any_depth: 0,
+            expansion_depth: 0,
             pretty: true,
             emit_unknown: false,
             last: Last::Open,
@@ -316,13 +316,13 @@ impl<'a> TextEncoder<'a> {
         // An `Any` whose payload is another `Any` re-enters here through the
         // registered encoder. Past the cap, fall back to the vanilla
         // `type_url`/`value` form: still valid textproto, and finite.
-        if self.any_depth >= MAX_ANY_EXPANSION_DEPTH {
+        if self.expansion_depth >= MAX_ANY_EXPANSION_DEPTH {
             return Ok(false);
         }
         self.write_extension_name(type_url)?;
-        self.any_depth += 1;
+        self.expansion_depth += 1;
         let r = (entry.text_encode)(value, self);
-        self.any_depth -= 1;
+        self.expansion_depth -= 1;
         r?;
         Ok(true)
     }
@@ -332,7 +332,8 @@ impl<'a> TextEncoder<'a> {
     /// message or group extension.
     /// Unregistered field numbers are left for the caller's
     /// [`write_unknown_fields`](Self::write_unknown_fields) (debug-only,
-    /// default off).
+    /// default off). An extension nested past [`MAX_ANY_EXPANSION_DEPTH`] is
+    /// written with an empty body.
     ///
     /// Called by generated `encode_text` on messages with extension ranges.
     /// Never a no-op in the way `write_unknown_fields` is — extensions in
@@ -365,8 +366,15 @@ impl<'a> TextEncoder<'a> {
                 continue;
             };
             self.write_extension_name(entry.full_name)?;
+            if self.expansion_depth >= MAX_ANY_EXPANSION_DEPTH {
+                self.write_map_entry(|_| Ok(()))?;
+                continue;
+            }
             self.ext_name = Some(entry.full_name);
-            (entry.text_encode)(uf.number, fields, self)?;
+            self.expansion_depth += 1;
+            let r = (entry.text_encode)(uf.number, fields, self);
+            self.expansion_depth -= 1;
+            r?;
             self.ext_name = None;
         }
         Ok(())
