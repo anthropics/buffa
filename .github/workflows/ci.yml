@@ -25,10 +25,11 @@ jobs:
   # ── Fast feedback: lint + test on stable ─────────────────────────────────
   lint-and-test:
     runs-on: ubuntu-latest
-    # 15 rather than 10: documenting the workspace (buffa-test's generated
+    # 25 rather than 10: documenting the workspace (buffa-test's generated
     # modules are large) and building buffa-test a second time with its
-    # `arbitrary` feature each add a few minutes on top of a cold-cache build.
-    timeout-minutes: 15
+    # `arbitrary` feature each add a few minutes on top of a cold-cache build,
+    # which took 10 to 15 minutes on hosted runners in December 2026.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
 
@@ -39,8 +40,9 @@ jobs:
       # overrides — so the file is what actually selects the toolchain for
       # cargo. The pin here must NAME THE SAME VERSION as the file so the
       # components installed by this step belong to the toolchain cargo uses.
-      - uses: dtolnay/rust-toolchain@46817827a5bfabe028bf34e1cce71fd40e2ff697 # 1.95.0 (sha-pinned)
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master (sha-pinned)
         with:
+          toolchain: 1.95.0
           components: clippy, rustfmt
 
       - name: Install protoc
@@ -80,6 +82,16 @@ jobs:
 
       - name: Tests (buffa-test, arbitrary)
         run: cargo test -p buffa-test --features arbitrary --lib --tests
+
+      # Any crate in a user's build can turn this serde_json feature on, and it
+      # changes how numbers reach buffa's visitors. A separate step because
+      # features unify: with it on, the workspace tests above would not cover
+      # a build without it. (#482) Local equivalent:
+      # `task test-arbitrary-precision`.
+      - name: Tests (serde_json arbitrary_precision)
+        run: >-
+          cargo test -p buffa -p buffa-types -p buffa-descriptor --lib --tests
+          --features buffa/json,buffa-types/json,buffa-descriptor/json,buffa-descriptor/reflect,serde_json/arbitrary_precision
 
       # Rustdoc warnings are errors, in generated docs too: buffa-test's
       # build include!s codegen output (views, lazy views, json, reflect), so
@@ -159,6 +171,8 @@ jobs:
         run: actionlint -color
       - name: Require SHA-pinned actions
         run: ./scripts/check-action-pins.sh
+      - name: Test the action pin checker
+        run: ./scripts/test-action-pins.sh
 
   # ── Publish list ─────────────────────────────────────────────────────────
   # Adding a publishable crate to the workspace without adding it to
@@ -172,7 +186,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable (sha-pinned)
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master (sha-pinned)
+        with:
+          toolchain: stable
       # cargo metadata only reads manifests, so the pinned dev toolchain is not
       # needed; stable avoids downloading it just for this check.
       - name: Check publish coverage
@@ -227,7 +243,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
 
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable (sha-pinned)
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master (sha-pinned)
+        with:
+          toolchain: stable
 
       # The checked-in Cargo.lock is written by the pinned dev toolchain and
       # may resolve transitive deps (e.g. getrandom, clap_lex) to versions
@@ -358,9 +376,10 @@ jobs:
       # toolchain cargo uses) so the cross-targets installed here belong to
       # that toolchain. With @stable, the targets land on a toolchain the
       # file then bypasses, and the bare-metal check fails with E0463.
-      - uses: dtolnay/rust-toolchain@46817827a5bfabe028bf34e1cce71fd40e2ff697 # 1.95.0 (sha-pinned)
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master (sha-pinned)
         with:
-          targets: i686-unknown-linux-gnu, thumbv7em-none-eabihf
+          toolchain: 1.95.0
+          targets: i686-unknown-linux-gnu, thumbv7em-none-eabihf, wasm32-unknown-unknown
 
       - name: Install protoc
         run: |
@@ -401,6 +420,19 @@ jobs:
       - name: Check buffa-proto-options no_std + json/text/views
         run: cargo check -p buffa-proto-options --no-default-features --features json,text,views
 
+      - name: Check ordinary generated crates remain no_std (bare-metal ARM)
+        run: |
+          cargo check --manifest-path buffa-types/Cargo.toml --no-default-features --target thumbv7em-none-eabihf
+          cargo check --manifest-path buffa-descriptor/Cargo.toml --no-default-features --target thumbv7em-none-eabihf
+
+      # Check crates separately: workspace feature unification would hide a
+      # missing std dependency in an arbitrary-only consumer.
+      - name: Check isolated arbitrary features (host and Wasm)
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$GITHUB_WORKSPACE/scripts/check-arbitrary-features.sh"
+          "$GITHUB_WORKSPACE/scripts/check-arbitrary-features.sh" wasm32-unknown-unknown
+
       - name: Check workspace 32-bit
         run: cargo check --workspace --target i686-unknown-linux-gnu
 
@@ -411,7 +443,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
 
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable (sha-pinned)
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master (sha-pinned)
+        with:
+          toolchain: stable
 
       - name: Install protoc
         run: |
@@ -470,7 +504,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (sha-pinned)
 
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable (sha-pinned)
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master (sha-pinned)
+        with:
+          toolchain: stable
 
       - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1 (sha-pinned)
         with:

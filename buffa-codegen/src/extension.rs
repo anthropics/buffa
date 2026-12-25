@@ -12,7 +12,7 @@
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
 
-use crate::context::CodeGenContext;
+use crate::context::{CodeGenContext, MessageScope};
 use crate::features::ResolvedFeatures;
 use crate::generated::descriptor::field_descriptor_proto::{Label, Type};
 use crate::generated::descriptor::FieldDescriptorProto;
@@ -29,8 +29,8 @@ use crate::CodeGenError;
 /// (the package for file-level, `<package>.<Message>` for message-nested).
 ///
 /// Returns the generated tokens plus two lists of registry const identifiers
-/// emitted in the same scope: JSON entries (all types except `TYPE_GROUP`)
-/// and text entries (message/group only).
+/// emitted in the same scope: JSON entries (all types) and text entries
+/// (message/group only).
 pub(crate) fn generate_extensions(
     ctx: &CodeGenContext,
     extensions: &[FieldDescriptorProto],
@@ -101,6 +101,8 @@ fn generate_one(
     // Proto2 `[default = ...]`. The proto spec only allows defaults on singular
     // scalar/enum fields; protoc rejects message/group/repeated at parse time.
     // We check defensively because a hand-crafted descriptor could slip through.
+    // A singular closed-enum extension without one defaults to the enum's
+    // first declared value, as a field of that enum does.
     let default_fn = if field
         .default_value
         .as_deref()
@@ -127,6 +129,17 @@ fn generate_one(
             nesting,
             features,
         )?)
+    } else if !repeated
+        && ty == Type::TYPE_ENUM
+        && crate::message::is_closed_enum(&crate::features::resolve_field(ctx, field, features))
+    {
+        Some(closed_enum_default_fn_tokens(
+            ctx,
+            field,
+            &const_ident,
+            current_package,
+            nesting,
+        )?)
     } else {
         None
     };
@@ -152,60 +165,60 @@ fn generate_one(
     let doc = crate::comments::doc_attrs_with_tag_resolved(
         ctx.comment(&full_name),
         &doc,
-        scope_fqn,
-        &ctx.type_map,
+        MessageScope {
+            ctx,
+            current_package,
+            proto_fqn: scope_fqn,
+            features,
+            nesting,
+        },
     );
 
     // Registry entries are feature-split into two separate consts. JSON
-    // entries cover every type except TYPE_GROUP (proto3 JSON form
-    // undefined — groups are a proto2-only legacy construct). Text entries
-    // cover message/group only (the conformance-exercised `[pkg.ext] { ... }`
-    // form). The two consts are independent: a group gets a text entry but
-    // no JSON entry; a scalar gets a JSON entry but no text entry.
+    // entries cover every type. Text entries cover message/group only (the
+    // conformance-exercised `[pkg.ext] { ... }` form), so a scalar gets a JSON
+    // entry but no text entry.
     let gates = ctx.config.feature_gates();
     let (json_const, json_ident) = if ctx.config.generate_json {
-        match json_helper_tokens(ctx, field, ty, repeated, current_package, nesting)? {
-            Some((to_fn, from_fn)) => {
-                let ident = format_ident!("__{}_JSON_EXT", const_ident);
-                let from_json_expr = if !repeated && crate::oneof::null_is_valid_value(field) {
-                    from_fn
-                } else {
-                    quote! {{
-                        fn __from_json(
-                            value: ::buffa::serde_json::Value,
-                            number: u32,
-                        ) -> ::core::result::Result<
-                            ::buffa::alloc::vec::Vec<::buffa::UnknownField>,
-                            ::buffa::alloc::string::String,
-                        > {
-                            if value.is_null() {
-                                return ::core::result::Result::Ok(
-                                    ::buffa::alloc::vec::Vec::new()
-                                );
-                            }
-                            #from_fn(value, number)
-                        }
-                        __from_json
-                    }}
-                };
-                let tokens = crate::feature_gates::cfg_block(
-                    quote! {
-                        #[doc(hidden)]
-                        pub const #ident: ::buffa::type_registry::JsonExtEntry
-                            = ::buffa::type_registry::JsonExtEntry {
-                                number: #number,
-                                full_name: #full_name,
-                                extendee: #extendee_no_dot,
-                                to_json: #to_fn,
-                                from_json: #from_json_expr,
-                            };
-                    },
-                    gates.json,
-                );
-                (tokens, Some(ident))
-            }
-            None => (quote! {}, None),
-        }
+        let (to_fn, from_fn) =
+            json_helper_tokens(ctx, field, ty, repeated, current_package, nesting)?;
+        let ident = format_ident!("__{}_JSON_EXT", const_ident);
+        let from_json_expr = if !repeated && crate::oneof::null_is_valid_value(field) {
+            from_fn
+        } else {
+            quote! {{
+                fn __from_json(
+                    value: ::buffa::serde_json::Value,
+                    number: u32,
+                ) -> ::core::result::Result<
+                    ::buffa::alloc::vec::Vec<::buffa::UnknownField>,
+                    ::buffa::alloc::string::String,
+                > {
+                    if value.is_null() {
+                        return ::core::result::Result::Ok(
+                            ::buffa::alloc::vec::Vec::new()
+                        );
+                    }
+                    #from_fn(value, number)
+                }
+                __from_json
+            }}
+        };
+        let tokens = crate::feature_gates::cfg_block(
+            quote! {
+                #[doc(hidden)]
+                pub const #ident: ::buffa::type_registry::JsonExtEntry
+                    = ::buffa::type_registry::JsonExtEntry {
+                        number: #number,
+                        full_name: #full_name,
+                        extendee: #extendee_no_dot,
+                        to_json: #to_fn,
+                        from_json: #from_json_expr,
+                    };
+            },
+            gates.json,
+        );
+        (tokens, Some(ident))
     } else {
         (quote! {}, None)
     };
@@ -361,6 +374,35 @@ fn default_fn_tokens(
     ))
 }
 
+/// Build the default fn of a singular closed-enum extension that declares no
+/// `[default = ...]`: the enum's first declared value, which is what an unset
+/// field of that enum reads as. Without it `extension_or_default` would return
+/// `i32::default()`, and 0 need not be a value of a closed enum
+/// (`enum Level { LOW = 1; HIGH = 2; }`). An open enum's first value is
+/// always 0, so it needs none.
+///
+/// The fn is not `const`: it goes through the enum's `Default` impl, which
+/// also covers an `extern_path` enum whose values this build cannot see.
+fn closed_enum_default_fn_tokens(
+    ctx: &CodeGenContext,
+    field: &FieldDescriptorProto,
+    const_ident: &Ident,
+    current_package: &str,
+    nesting: usize,
+) -> Result<(Ident, TokenStream), CodeGenError> {
+    let fn_ident = format_ident!("__{}_default", const_ident.to_string().to_lowercase());
+    let first = crate::reflect_view::enum_default_number(ctx, field, current_package, nesting)?;
+    Ok((
+        fn_ident.clone(),
+        quote! {
+            #[doc(hidden)]
+            fn #fn_ident() -> i32 {
+                #first
+            }
+        },
+    ))
+}
+
 /// Map a proto scalar/enum type to its `ExtensionCodec::Value` Rust type.
 ///
 /// Only called for types that can carry a `[default = ...]` — message/group
@@ -386,10 +428,8 @@ fn codec_value_type(ty: Type) -> TokenStream {
 /// Map a `(proto type, repeated)` pair to its
 /// `::buffa::extension_registry::helpers::*` function-path token pair.
 ///
-/// Returns `None` for `TYPE_GROUP` (JSON form undefined; groups are a
-/// proto2-only legacy construct that doesn't appear in real custom options).
-/// For `TYPE_ENUM` / `TYPE_MESSAGE`, resolves the Rust type path so the
-/// generic helper can be monomorphized to a concrete `fn` pointer.
+/// For `TYPE_ENUM` / `TYPE_MESSAGE` / `TYPE_GROUP`, resolves the Rust type
+/// path so the generic helper can be monomorphized to a concrete `fn` pointer.
 fn json_helper_tokens(
     ctx: &CodeGenContext,
     field: &FieldDescriptorProto,
@@ -397,7 +437,7 @@ fn json_helper_tokens(
     repeated: bool,
     current_package: &str,
     nesting: usize,
-) -> Result<Option<(TokenStream, TokenStream)>, CodeGenError> {
+) -> Result<(TokenStream, TokenStream), CodeGenError> {
     let h = |name: &str| {
         let ident = format_ident!("{}", name);
         quote! { ::buffa::extension_registry::helpers::#ident }
@@ -431,7 +471,7 @@ fn json_helper_tokens(
                 } else {
                     (h("null_value_to_json"), h("null_value_from_json"))
                 };
-                return Ok(Some((to, from)));
+                return Ok((to, from));
             }
             // The enum helper is generic: resolve the Rust enum type so the
             // monomorphized `enum_to_json::<E>` coerces to a concrete fn ptr.
@@ -441,10 +481,7 @@ fn json_helper_tokens(
             } else {
                 (h("enum_to_json"), h("enum_from_json"))
             };
-            return Ok(Some((
-                quote! { #to::<#enum_ty> },
-                quote! { #from::<#enum_ty> },
-            )));
+            return Ok((quote! { #to::<#enum_ty> }, quote! { #from::<#enum_ty> }));
         }
         Type::TYPE_MESSAGE => {
             let msg_ty = resolve_type_path(ctx, field, current_package, nesting, "message")?;
@@ -456,18 +493,23 @@ fn json_helper_tokens(
             } else {
                 (h("message_to_json"), h("message_from_json"))
             };
-            return Ok(Some((
-                quote! { #to::<#msg_ty> },
-                quote! { #from::<#msg_ty> },
-            )));
+            return Ok((quote! { #to::<#msg_ty> }, quote! { #from::<#msg_ty> }));
         }
-        Type::TYPE_GROUP => return Ok(None),
+        Type::TYPE_GROUP => {
+            let msg_ty = resolve_type_path(ctx, field, current_package, nesting, "group")?;
+            let (to, from) = if repeated {
+                (h("repeated_group_to_json"), h("repeated_group_from_json"))
+            } else {
+                (h("group_to_json"), h("group_from_json"))
+            };
+            return Ok((quote! { #to::<#msg_ty> }, quote! { #from::<#msg_ty> }));
+        }
     };
-    Ok(Some(if repeated {
+    Ok(if repeated {
         (h(&format!("repeated_{to}")), h(&format!("repeated_{from}")))
     } else {
         (h(to), h(from))
-    }))
+    })
 }
 
 /// Map a message/group extension to its `type_registry` text helper pair, the
@@ -748,29 +790,12 @@ mod tests {
     }
 
     #[test]
-    fn group_extension_no_json_helper() {
-        // TYPE_GROUP extensions share TYPE_MESSAGE's codec resolution path
-        // (integration test `group_extension_codec_type` in buffa-test covers
-        // that). Here verify the JSON-registry exclusion: no helper for groups
-        // — their JSON form is undefined and they don't appear in real custom
-        // options (groups are proto2-only legacy).
-        let files: [FileDescriptorProto; 0] = [];
-        let config = CodeGenConfig::default();
-        let ctx = CodeGenContext::new(&files, &config, &[]);
-        let field = ext_field("g", 1, Type::TYPE_GROUP);
-        let got = json_helper_tokens(&ctx, &field, Type::TYPE_GROUP, false, "", 0).unwrap();
-        assert!(got.is_none());
-        let got = json_helper_tokens(&ctx, &field, Type::TYPE_GROUP, true, "", 0).unwrap();
-        assert!(got.is_none());
-    }
-
-    #[test]
     fn enum_extension_doc_mentions_type() {
         let mut field = ext_field("level", 50006, Type::TYPE_ENUM);
-        field.type_name = Some(".my.pkg.LogLevel".to_string());
-        let tokens = gen(&field).unwrap();
+        field.type_name = Some(".my.pkg.Color".to_string());
+        let (tokens, _) = gen_in_pkg(&field).unwrap();
         assert!(tokens.contains("EnumI32"), "{tokens}");
-        assert!(tokens.contains("my.pkg.LogLevel"), "{tokens}");
+        assert!(tokens.contains("my.pkg.Color"), "{tokens}");
     }
 
     #[test]
@@ -1110,6 +1135,103 @@ mod tests {
         assert!(tokens.contains("const fn __color_default"), "{tokens}");
         assert!(tokens.contains("-> i32"), "{tokens}");
         assert!(tokens.contains("Color :: RED as i32"), "{tokens}");
+    }
+
+    /// Run `generate_one` for extension `level` of enum `.my.pkg.Level`,
+    /// declared in `file` (package `my.pkg`), under the file's features.
+    fn gen_enum_ext(file: FileDescriptorProto, label: Label) -> String {
+        let files = [file];
+        let config = CodeGenConfig::default();
+        let ctx = CodeGenContext::new(&files, &config, &[]);
+        let features = crate::features::for_file(&files[0]);
+        let mut field = ext_field("level", 50040, Type::TYPE_ENUM);
+        field.type_name = Some(".my.pkg.Level".into());
+        field.label = Some(label);
+        generate_one(&ctx, &field, "my.pkg", 0, &features, "my.pkg")
+            .unwrap()
+            .unwrap()
+            .0
+            .to_string()
+    }
+
+    fn level_file(syntax: &str, level: EnumDescriptorProto) -> FileDescriptorProto {
+        FileDescriptorProto {
+            name: Some("level.proto".into()),
+            package: Some("my.pkg".into()),
+            syntax: Some(syntax.into()),
+            edition: (syntax == "editions")
+                .then_some(crate::generated::descriptor::Edition::EDITION_2023),
+            enum_type: vec![level],
+            ..Default::default()
+        }
+    }
+
+    fn level_enum(
+        enum_type: Option<crate::generated::descriptor::feature_set::EnumType>,
+    ) -> EnumDescriptorProto {
+        use crate::generated::descriptor::{EnumOptions, FeatureSet};
+        EnumDescriptorProto {
+            name: Some("Level".into()),
+            options: match enum_type {
+                Some(t) => buffa::MessageField::some(EnumOptions {
+                    features: buffa::MessageField::some(FeatureSet {
+                        enum_type: Some(t),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                None => buffa::MessageField::none(),
+            },
+            ..Default::default()
+        }
+    }
+
+    const FIRST_VALUE: &str =
+        ":: buffa :: Enumeration :: to_i32 (& < Level as :: core :: default :: Default > :: default ())";
+
+    /// A closed enum need not declare 0, so a singular extension of one with no
+    /// `[default]` reads absent as the enum's first value, through a non-const
+    /// fn, in proto2 and under editions `enum_type = CLOSED`.
+    #[test]
+    fn closed_enum_without_default_uses_first_value() {
+        use crate::generated::descriptor::feature_set::EnumType;
+        let files = [
+            level_file("proto2", level_enum(None)),
+            level_file("editions", level_enum(Some(EnumType::CLOSED))),
+        ];
+        for file in files {
+            let tokens = gen_enum_ext(file, Label::LABEL_OPTIONAL);
+            assert!(tokens.contains(":: with_default"), "{tokens}");
+            assert!(tokens.contains("fn __level_default () -> i32"), "{tokens}");
+            assert!(!tokens.contains("const fn __level_default"), "{tokens}");
+            assert!(tokens.contains(FIRST_VALUE), "{tokens}");
+        }
+    }
+
+    /// An open enum's first value is 0, which `i32::default()` already gives,
+    /// and a repeated extension has no default, so neither gets a fn.
+    #[test]
+    fn open_or_repeated_enum_without_default_emits_plain_new() {
+        let cases = [
+            (
+                level_file("proto3", level_enum(None)),
+                Label::LABEL_OPTIONAL,
+            ),
+            (
+                level_file("editions", level_enum(None)),
+                Label::LABEL_OPTIONAL,
+            ),
+            (
+                level_file("proto2", level_enum(None)),
+                Label::LABEL_REPEATED,
+            ),
+        ];
+        for (file, label) in cases {
+            let tokens = gen_enum_ext(file, label);
+            assert!(tokens.contains(":: new"), "{tokens}");
+            assert!(!tokens.contains("with_default"), "{tokens}");
+            assert!(!tokens.contains("__level_default"), "{tokens}");
+        }
     }
 
     #[test]
