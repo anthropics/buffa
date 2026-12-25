@@ -2809,7 +2809,11 @@ impl DescriptorPool {
                 }
             }
         }
-        let idx = self.enum_index(&fqn).expect("enum registered in pass 1");
+        // Not through `enum_index`, which drops a leading dot and so could find
+        // another enum.
+        let Some(&Definition::Enum(idx)) = self.by_name.get(&fqn) else {
+            unreachable!("enum registered in pass 1");
+        };
         let mut reserved_names = BTreeSet::new();
         for name in &e.reserved_name {
             if !reserved_names.insert(name.as_str()) {

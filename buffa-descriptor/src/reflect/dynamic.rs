@@ -349,7 +349,7 @@ impl DynamicMessage {
         let limit = core::cell::Cell::new(options.unknown_field_limit());
         let elem_budget = core::cell::Cell::new(options.element_memory_limit());
         let mut buf = bytes;
-        let result = self.merge_buf(
+        let result = self.merge_buf::<false>(
             &mut buf,
             DecodeContext::new(options.recursion_limit(), &limit).with_element_memory(&elem_budget),
         );
@@ -404,16 +404,20 @@ impl DynamicMessage {
         }
     }
 
-    fn merge_buf(&mut self, buf: &mut impl Buf, ctx: DecodeContext<'_>) -> Result<(), DecodeError> {
+    fn merge_buf<const LENIENT: bool>(
+        &mut self,
+        buf: &mut impl Buf,
+        ctx: DecodeContext<'_>,
+    ) -> Result<(), DecodeError> {
         while buf.has_remaining() {
             let tag = Tag::decode(buf)?;
-            self.merge_one_field(tag, buf, ctx)?;
+            self.merge_or_keep_field::<LENIENT>(tag, buf, ctx)?;
         }
         Ok(())
     }
 
     /// Merge wire bytes that are bracketed by a `StartGroup`/`EndGroup` pair.
-    fn merge_group(
+    fn merge_group<const LENIENT: bool>(
         &mut self,
         buf: &mut impl Buf,
         group_field_number: u32,
@@ -427,11 +431,37 @@ impl DynamicMessage {
                 }
                 return Ok(());
             }
-            self.merge_one_field(tag, buf, ctx)?;
+            self.merge_or_keep_field::<LENIENT>(tag, buf, ctx)?;
         }
     }
 
-    fn merge_one_field(
+    /// Merge one field. With `LENIENT`, one that doesn't decode stays as an
+    /// unknown field.
+    fn merge_or_keep_field<const LENIENT: bool>(
+        &mut self,
+        tag: Tag,
+        buf: &mut impl Buf,
+        ctx: DecodeContext<'_>,
+    ) -> Result<(), DecodeError> {
+        if !LENIENT {
+            return self.merge_one_field::<LENIENT>(tag, buf, ctx);
+        }
+        // Not what's left in `ctx`, because a generated message decodes each
+        // extension with the whole limit.
+        let depth = buffa::RECURSION_LIMIT;
+        let mut rest = buf.chunk();
+        skip_field_depth(tag, &mut rest, depth)?;
+        let mut field = buf.copy_to_bytes(buf.chunk().len() - rest.len());
+        let merged = self.merge_one_field::<LENIENT>(tag, &mut field.clone(), ctx);
+        if merged.is_err() {
+            let limit = core::cell::Cell::new(usize::MAX);
+            let unknown = decode_unknown_field(tag, &mut field, DecodeContext::new(depth, &limit))?;
+            self.unknown.push(unknown);
+        }
+        Ok(())
+    }
+
+    fn merge_one_field<const LENIENT: bool>(
         &mut self,
         tag: Tag,
         buf: &mut impl Buf,
@@ -495,12 +525,13 @@ impl DynamicMessage {
                             self.clear_other_oneof_members(oi, number);
                         }
                         // Decode the new bytes into the existing message.
-                        return self.merge_into_existing_message(number, midx, tag, buf, ctx);
+                        return self
+                            .merge_into_existing_message::<LENIENT>(number, midx, tag, buf, ctx);
                     }
                 }
                 // Decode before clearing: a replacement that fails to decode
                 // must leave the oneof member that is currently set intact.
-                let v = self.decode_element(sk, tag, buf, ctx)?;
+                let v = self.decode_element::<LENIENT>(sk, tag, buf, ctx)?;
                 self.unsorted_maps |= matches!(&v, Value::Message(m) if m.unsorted_maps);
                 // Oneof semantics: setting any member clears all other members
                 // of the same oneof. Synthetic oneofs (proto3 `optional`) have
@@ -511,10 +542,10 @@ impl DynamicMessage {
                 self.fields.insert(number, v);
             }
             FieldKind::List(sk) => {
-                self.merge_list_field(number, sk, enum_type, tag, buf, ctx)?;
+                self.merge_list_field::<LENIENT>(number, sk, enum_type, tag, buf, ctx)?;
             }
             FieldKind::Map { key, value } => {
-                self.merge_map_field(number, key, value, tag, buf, ctx)?;
+                self.merge_map_field::<LENIENT>(number, key, value, tag, buf, ctx)?;
             }
         }
         Ok(())
@@ -550,7 +581,7 @@ impl DynamicMessage {
 
     /// Merge new wire bytes for a singular message field into the existing
     /// `Value::Message` at `number`, instead of replacing it.
-    fn merge_into_existing_message(
+    fn merge_into_existing_message<const LENIENT: bool>(
         &mut self,
         number: u32,
         midx: MessageIndex,
@@ -574,9 +605,9 @@ impl DynamicMessage {
                     return Err(DecodeError::UnexpectedEof);
                 }
                 let mut sub = buf.copy_to_bytes(len);
-                existing.merge_buf(&mut sub, ctx)
+                existing.merge_buf::<LENIENT>(&mut sub, ctx)
             }
-            WireType::StartGroup => existing.merge_group(buf, tag.field_number(), ctx),
+            WireType::StartGroup => existing.merge_group::<LENIENT>(buf, tag.field_number(), ctx),
             wt => Err(DecodeError::WireTypeMismatch {
                 field_number: number,
                 expected: WireType::LengthDelimited as u8,
@@ -590,7 +621,7 @@ impl DynamicMessage {
         result
     }
 
-    fn merge_list_field(
+    fn merge_list_field<const LENIENT: bool>(
         &mut self,
         number: u32,
         elem: SingularKind,
@@ -658,7 +689,7 @@ impl DynamicMessage {
         // we need first.
         // SAFETY: re-borrow `self.fields` after the descriptor look-up. Since
         // we already extracted `elem` as a Copy, no aliasing occurs.
-        let mut v = self.decode_element_no_alias(elem, tag, buf, ctx)?;
+        let mut v = self.decode_element_no_alias::<LENIENT>(elem, tag, buf, ctx)?;
         if let Value::Message(m) = &mut v {
             m.sort_maps();
         }
@@ -722,7 +753,7 @@ impl DynamicMessage {
         }
     }
 
-    fn merge_map_field(
+    fn merge_map_field<const LENIENT: bool>(
         &mut self,
         number: u32,
         key_ty: ScalarType,
@@ -784,7 +815,7 @@ impl DynamicMessage {
                         // one inside `decode_element_no_alias`, so every
                         // occurrence decodes at the same depth.
                         Some(Value::Message(existing)) => {
-                            Self::merge_message_wire(
+                            Self::merge_message_wire::<LENIENT>(
                                 existing,
                                 entry_tag,
                                 &mut entry,
@@ -793,10 +824,9 @@ impl DynamicMessage {
                         }
                         // First occurrence, or any scalar/enum value (last wins).
                         _ => {
-                            value =
-                                Some(self.decode_element_no_alias(
-                                    value_kind, entry_tag, &mut entry, ctx,
-                                )?);
+                            value = Some(self.decode_element_no_alias::<LENIENT>(
+                                value_kind, entry_tag, &mut entry, ctx,
+                            )?);
                         }
                     }
                 }
@@ -902,19 +932,19 @@ impl DynamicMessage {
 
     /// Decode one singular element. Borrows `self` immutably so the caller
     /// can hold a mutable borrow on `self.fields`.
-    fn decode_element(
+    fn decode_element<const LENIENT: bool>(
         &self,
         kind: SingularKind,
         tag: Tag,
         buf: &mut impl Buf,
         ctx: DecodeContext<'_>,
     ) -> Result<Value, DecodeError> {
-        self.decode_element_no_alias(kind, tag, buf, ctx)
+        self.decode_element_no_alias::<LENIENT>(kind, tag, buf, ctx)
     }
 
     /// Decode one singular element. Named to distinguish call sites where
     /// the borrow checker can't see that no aliasing occurs.
-    fn decode_element_no_alias(
+    fn decode_element_no_alias<const LENIENT: bool>(
         &self,
         kind: SingularKind,
         tag: Tag,
@@ -929,7 +959,7 @@ impl DynamicMessage {
             }
             SingularKind::Message(midx) => {
                 let mut nested = DynamicMessage::new(Arc::clone(&self.pool), midx);
-                Self::merge_message_wire(&mut nested, tag, buf, ctx.descend()?)?;
+                Self::merge_message_wire::<LENIENT>(&mut nested, tag, buf, ctx.descend()?)?;
                 Ok(Value::Message(nested))
             }
         }
@@ -938,7 +968,7 @@ impl DynamicMessage {
     /// Merge one length-delimited or group-encoded occurrence of a message
     /// field from `buf` into `nested`. `ctx` is the nested message's own
     /// (already descended) context.
-    fn merge_message_wire(
+    fn merge_message_wire<const LENIENT: bool>(
         nested: &mut DynamicMessage,
         tag: Tag,
         buf: &mut impl Buf,
@@ -952,9 +982,9 @@ impl DynamicMessage {
                     return Err(DecodeError::UnexpectedEof);
                 }
                 let mut sub = buf.copy_to_bytes(len);
-                nested.merge_buf(&mut sub, ctx)
+                nested.merge_buf::<LENIENT>(&mut sub, ctx)
             }
-            WireType::StartGroup => nested.merge_group(buf, tag.field_number(), ctx),
+            WireType::StartGroup => nested.merge_group::<LENIENT>(buf, tag.field_number(), ctx),
             _ => Err(DecodeError::WireTypeMismatch {
                 field_number: tag.field_number(),
                 expected: WireType::LengthDelimited as u8,
@@ -1212,22 +1242,19 @@ impl DynamicMessage {
 
     /// Build a dynamic snapshot of a generated message via wire round-trip.
     ///
-    /// This is the panicking form of
-    /// [`try_from_message_with_index`](Self::try_from_message_with_index)
-    /// and shares its decode step. Generated reflection bridges use it
-    /// because their descriptor and `Message` impl come from the same codegen
-    /// run; reach for [`try_from_message`](Self::try_from_message) when the
-    /// pool is loaded at runtime and may not match the generated code.
+    /// A field that doesn't decode against the descriptor stays as an unknown
+    /// field of the message that directly contains it. A received message can
+    /// have one: a `string` that isn't UTF-8 under `strict_utf8_mapping`, a
+    /// malformed extension, or a field that nests deeper than the default
+    /// recursion limit. Generated reflection bridges use this method; reach for
+    /// [`try_from_message`](Self::try_from_message) when the pool is loaded at
+    /// runtime and may not match the generated code.
     ///
     /// # Panics
     ///
-    /// Panics if `msg.encode_to_vec()` produces bytes that fail to decode
-    /// against `msg_idx`'s descriptor — a mismatch between the descriptor in
-    /// the pool and the generated `Message` impl, or nesting deeper than the
-    /// default recursion limit. Also panics (inside `encode_to_vec`) if
-    /// `msg`'s encoded size exceeds the 2 GiB protobuf limit
-    /// ([`buffa::MAX_MESSAGE_BYTES`]). It is also subject to the cross-pool
-    /// hazard described by
+    /// Panics (inside `encode_to_vec`) if `msg`'s encoded size exceeds the 2 GiB
+    /// protobuf limit ([`buffa::MAX_MESSAGE_BYTES`]). It is also subject to the
+    /// cross-pool hazard described by
     /// [`try_from_message_with_index`](Self::try_from_message_with_index):
     /// `msg_idx` must come from `pool`.
     #[must_use]
@@ -1237,8 +1264,37 @@ impl DynamicMessage {
         msg_idx: MessageIndex,
     ) -> Self {
         let bytes = msg.encode_to_vec();
-        Self::bridge_decode(pool, msg_idx, &bytes)
-            .expect("generated message must round-trip through its own descriptor")
+        Self::bridge_decode(Arc::clone(&pool), msg_idx, &bytes)
+            .unwrap_or_else(|_| Self::bridge_decode_by_field(&pool, msg_idx, &bytes))
+    }
+
+    /// Like [`bridge_decode`](Self::bridge_decode), but keeps each field that
+    /// doesn't decode as an unknown field. Generated views call it.
+    #[doc(hidden)]
+    pub fn bridge_decode_by_field(
+        pool: &Arc<DescriptorPool>,
+        msg_idx: MessageIndex,
+        bytes: &[u8],
+    ) -> Self {
+        const OWN_BYTES: &str = "a message's own encoding is well-formed";
+        let limit = core::cell::Cell::new(usize::MAX);
+        let ctx = DecodeContext::new(buffa::RECURSION_LIMIT, &limit);
+        let mut message = Self::new(Arc::clone(pool), msg_idx);
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let tag = Tag::decode(&mut rest).expect(OWN_BYTES);
+            let value = rest;
+            let merged = message.merge_one_field::<true>(tag, &mut rest, ctx);
+            if merged.is_err() {
+                // No depth limit, because a message this deep was already decoded.
+                let ctx = DecodeContext::new(u32::MAX, &limit);
+                rest = value;
+                let unknown = decode_unknown_field(tag, &mut rest, ctx).expect(OWN_BYTES);
+                message.unknown.push(unknown);
+            }
+        }
+        message.sort_maps();
+        message
     }
 
     /// Decode bytes the bridge just produced from a generated message.
@@ -3339,8 +3395,7 @@ mod tests {
         }
 
         #[test]
-        #[should_panic(expected = "generated message must round-trip")]
-        fn from_message_still_panics_on_a_schema_mismatch() {
+        fn from_message_keeps_undecodable_field() {
             let pool = pool();
             // `DescriptorProto.field` (field 4) is a repeated message;
             // `Version.suffix` (field 4) is a string whose payload here is not
@@ -3351,7 +3406,23 @@ mod tests {
                 suffix: Some("\u{8}".into()),
                 ..Default::default()
             };
-            let _ = DynamicMessage::from_message(&msg, pool, idx);
+            let dm = DynamicMessage::from_message(&msg, pool, idx);
+            assert_eq!(dm.encode_to_vec(), msg.encode_to_vec());
+        }
+
+        #[test]
+        fn from_message_keeps_groups_beyond_the_default_recursion_limit() {
+            let pool = pool();
+            let idx = pool.message_index(DescriptorProto::FULL_NAME).unwrap();
+            let depth = 2 * buffa::RECURSION_LIMIT as usize;
+            // The tags that start and end a group with field number 15.
+            let wire = [[0x7B].repeat(depth), [0x7C].repeat(depth)].concat();
+            let msg: Version = buffa::DecodeOptions::new()
+                .with_recursion_limit(u32::MAX)
+                .decode_from_slice(&wire)
+                .unwrap();
+            let dm = DynamicMessage::from_message(&msg, pool, idx);
+            assert_eq!(dm.encode_to_vec(), wire);
         }
 
         #[test]

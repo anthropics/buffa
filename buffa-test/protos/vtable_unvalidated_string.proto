@@ -1,0 +1,17 @@
+edition = "2023";
+
+package vtable_unvalidated_string;
+
+message Name {
+  string raw = 1 [features.utf8_validation = NONE];
+  string checked = 2;
+  Name child = 3;
+  repeated Name children = 4;
+  map<string, Name> by_key = 5;
+
+  extensions 100 to 199;
+}
+
+extend Name {
+  Name alias = 100;
+}

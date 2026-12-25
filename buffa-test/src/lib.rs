@@ -394,6 +394,15 @@ pub mod vtable_no_views {
     clippy::match_single_binding,
     non_camel_case_types
 )]
+pub mod vtable_unvalidated_string {
+    buffa::include_proto!("vtable_unvalidated_string");
+}
+
+#[allow(
+    clippy::derivable_impls,
+    clippy::match_single_binding,
+    non_camel_case_types
+)]
 pub mod proto3sem {
     buffa::include_proto!("test.proto3sem");
 }

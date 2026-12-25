@@ -2558,8 +2558,9 @@ reflection surface:
   `try_from_message` resolves the descriptor from the type's `MessageName`
   and returns a `BridgeError` when the pool lacks the type or the encoded
   bytes fail to decode against its descriptor
-  (`try_from_message_with_index` is the fallible index-taking form;
-  `from_message` is the panicking one).
+  (`try_from_message_with_index` is the same with an index). `from_message`
+  doesn't return an error: it keeps a field that doesn't decode against the
+  descriptor as an unknown field.
 
 ### Reflecting generated types
 

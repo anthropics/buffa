@@ -472,6 +472,16 @@ fn main() {
         .compile()
         .expect("buffa_build failed for vtable_no_views.proto");
 
+    // strict_utf8_mapping + vtable: a view can hold a string that reflection
+    // can't decode.
+    buffa_build::Config::new()
+        .files(&["protos/vtable_unvalidated_string.proto"])
+        .includes(&["protos/"])
+        .strict_utf8_mapping(true)
+        .reflect_mode(buffa_build::ReflectMode::VTable)
+        .compile()
+        .expect("buffa_build failed for vtable_unvalidated_string.proto");
+
     // string_type + vtable: a crate-LOCAL newtype string used in a repeated
     // field exercises the codegen-emitted `ReflectElement` (and, with json,
     // `ProtoElemJson`) impl for the element path (`Vec<LocalStr>`). A foreign

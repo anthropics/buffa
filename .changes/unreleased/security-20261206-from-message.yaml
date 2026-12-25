@@ -1,0 +1,5 @@
+kind: Security
+body: |-
+    **descriptor: `DynamicMessage::from_message` keeps a field that it can't decode as an unknown field** (#945).
+    Previously it panicked, and with it generated `to_dynamic()` and, in bridge mode, `reflect()`. A received message could cause that with a `string` that isn't UTF-8 under `strict_utf8_mapping`, or with a malformed extension. `try_from_message` still reports a schema mismatch.
+time: 2026-12-06T17:05:00+00:00
