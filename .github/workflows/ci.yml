@@ -86,6 +86,16 @@ jobs:
       - name: Tests (buffa-test, arbitrary)
         run: cargo test -p buffa-test --features arbitrary --lib --tests
 
+      # Any crate in a user's build can turn this serde_json feature on, and it
+      # changes how numbers reach buffa's visitors. A separate step because
+      # features unify: with it on, the workspace tests above would not cover
+      # a build without it. (#482) Local equivalent:
+      # `task test-arbitrary-precision`.
+      - name: Tests (serde_json arbitrary_precision)
+        run: >-
+          cargo test -p buffa -p buffa-types -p buffa-descriptor --lib --tests
+          --features buffa/json,buffa-types/json,buffa-descriptor/json,buffa-descriptor/reflect,serde_json/arbitrary_precision
+
       # Rustdoc warnings are errors, in generated docs too: buffa-test's
       # build include!s codegen output (views, lazy views, json, reflect), so
       # documenting the workspace lints emitted doc comments as well as
@@ -365,7 +375,7 @@ jobs:
       # file then bypasses, and the bare-metal check fails with E0463.
       - uses: dtolnay/rust-toolchain@46817827a5bfabe028bf34e1cce71fd40e2ff697 # 1.95.0 (sha-pinned)
         with:
-          targets: i686-unknown-linux-gnu, thumbv7em-none-eabihf
+          targets: i686-unknown-linux-gnu, thumbv7em-none-eabihf, wasm32-unknown-unknown
 
       - name: Install protoc
         run: |
@@ -405,6 +415,19 @@ jobs:
 
       - name: Check buffa-proto-options no_std + json/text/views
         run: cargo check -p buffa-proto-options --no-default-features --features json,text,views
+
+      - name: Check ordinary generated crates remain no_std (bare-metal ARM)
+        run: |
+          cargo check --manifest-path buffa-types/Cargo.toml --no-default-features --target thumbv7em-none-eabihf
+          cargo check --manifest-path buffa-descriptor/Cargo.toml --no-default-features --target thumbv7em-none-eabihf
+
+      # Check crates separately: workspace feature unification would hide a
+      # missing std dependency in an arbitrary-only consumer.
+      - name: Check isolated arbitrary features (host and Wasm)
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$GITHUB_WORKSPACE/scripts/check-arbitrary-features.sh"
+          "$GITHUB_WORKSPACE/scripts/check-arbitrary-features.sh" wasm32-unknown-unknown
 
       - name: Check workspace 32-bit
         run: cargo check --workspace --target i686-unknown-linux-gnu

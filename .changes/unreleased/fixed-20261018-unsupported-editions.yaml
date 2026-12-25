@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **DescriptorPool rejects unsupported protobuf editions** (#634). Unrecognized and reserved edition values now return UnsupportedEdition instead of silently using the edition 2023 feature defaults. Edition 2026, which has the same runtime defaults, still links.
+time: 2026-10-18T17:53:00+02:00

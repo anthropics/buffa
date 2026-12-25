@@ -1,0 +1,4 @@
+kind: Changed
+body: |-
+    **`DescriptorPool` is over-aligned to a cache line** (refs #434): 128 bytes on aarch64 and 64 bytes on other targets. Inside an `Arc<DescriptorPool>`, the reference counts no longer share a cache line with the pool's `Vec` headers. Every `DynamicMessage` node clones the pool `Arc`, so the counts are written per node, and `DescriptorPool::message` reads those headers on most reflective accesses. With several threads sharing one pool, the count writes slowed down the reads. The measurements are in the PR. The count itself is still shared between threads. On 64-bit targets `size_of::<DescriptorPool>()` grows from 344 to 384 bytes.
+time: 2026-12-08T10:00:00.000000000-05:00

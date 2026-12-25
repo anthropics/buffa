@@ -121,3 +121,20 @@ fn enum_json_precision_container_errors_omit_input() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires serde_json/arbitrary_precision; exercised separately in CI"]
+fn malformed_numeric_marker_keeps_its_payload_private() {
+    use buffa::json_helpers::buffered::BufferedValue;
+    for input in [
+        r#"{"$serde_json::private::Number":874123}"#,
+        r#"{"$serde_json::private::Number":"874123-invalid"}"#,
+    ] {
+        for error in [
+            serde_json::from_str::<Color>(input).unwrap_err(),
+            serde_json::from_str::<BufferedValue>(input).unwrap_err(),
+        ] {
+            assert!(!error.to_string().contains("874123"));
+        }
+    }
+}

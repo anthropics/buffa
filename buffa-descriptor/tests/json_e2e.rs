@@ -13,6 +13,28 @@ fn pool() -> Arc<DescriptorPool> {
     Arc::new(DescriptorPool::decode(FDS_BYTES).expect("pool builds from protoc FDS"))
 }
 
+/// Only `field_mut` and `field_by_number_mut` can store such a message. Binary
+/// encoding omits it.
+#[test]
+fn json_message_of_another_type_or_pool_is_null() {
+    let p = pool();
+    let new = |p: &Arc<DescriptorPool>, name| {
+        DynamicMessage::new(Arc::clone(p), p.message_index(name).unwrap())
+    };
+    let mut m = new(&p, "reflect.test.Containers");
+    let nested = p.message_by_name("reflect.test.Containers").unwrap();
+    let nested = nested.field_by_name("nested").unwrap();
+    m.set(nested, Value::Message(new(&p, "reflect.test.Inner")));
+    assert_eq!(m.to_json().unwrap(), r#"{"nested":{}}"#);
+    for other in [
+        new(&p, "reflect.test.Scalars"),
+        new(&pool(), "reflect.test.Inner"),
+    ] {
+        *m.field_by_number_mut(nested.number()).unwrap() = Value::Message(other);
+        assert_eq!(m.to_json().unwrap(), r#"{"nested":null}"#);
+    }
+}
+
 #[test]
 fn json_field_mask_round_trip_and_rejects_invalid_paths() {
     let p = pool();

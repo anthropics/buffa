@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **Serializing an `Any` that has a `value` but no `type_url` to JSON is an error** (#901). It was written as `{}`, which lost the value. An empty `Any` is still written as `{}`.
+time: 2026-12-07T03:15:00Z

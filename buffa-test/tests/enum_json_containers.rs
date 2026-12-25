@@ -116,3 +116,26 @@ fn enum_container_128_bit_errors_omit_input() {
         assert_eq!(error.to_string(), "expected a protobuf map or null");
     }
 }
+
+#[test]
+fn null_value_container_errors_omit_scalar_values() {
+    use buffa::json_helpers::{bytes_key_null_value_map, map_null_value, repeated_null_value};
+    use buffa::EnumValue;
+    use buffa_types::google::protobuf::NullValue;
+    use std::collections::BTreeMap;
+
+    type Null = EnumValue<NullValue>;
+    for scalar in [json!("private-marker"), json!(874123), json!(true)] {
+        let list: Result<Vec<Null>, _> = repeated_null_value::deserialize(scalar.clone());
+        let map: Result<BTreeMap<String, Null>, _> = map_null_value::deserialize(scalar.clone());
+        let bytes: Result<BTreeMap<Vec<u8>, Null>, _> =
+            bytes_key_null_value_map::deserialize(scalar);
+        assert_eq!(
+            list.unwrap_err().to_string(),
+            "expected a protobuf list or null"
+        );
+        for error in [map.unwrap_err(), bytes.unwrap_err()] {
+            assert_eq!(error.to_string(), "expected a protobuf map or null");
+        }
+    }
+}
