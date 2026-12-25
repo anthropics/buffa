@@ -132,6 +132,10 @@ pub struct DecodeContext<'a> {
     depth: u32,
     unknown_fields_remaining: &'a core::cell::Cell<usize>,
     element_memory_remaining: Option<&'a core::cell::Cell<usize>>,
+    /// Optional tracker for the lowest `depth` reached during this decode,
+    /// used by `Any`/extension expansion to measure how many nesting levels
+    /// a decoded payload actually consumed.
+    min_depth_seen: Option<&'a core::cell::Cell<u32>>,
     /// The budget for singular messages stored behind a pointer, if they do not
     /// share the element-memory budget.
     boxed_message_memory_remaining: Option<&'a core::cell::Cell<usize>>,
@@ -146,10 +150,19 @@ impl<'a> DecodeContext<'a> {
             depth,
             unknown_fields_remaining: unknown_field_limit,
             element_memory_remaining: None,
+            min_depth_seen: None,
             boxed_message_memory_remaining: None,
         }
     }
 
+    /// Record the minimum `depth` reached during this decode in `cell`.
+    #[cfg(feature = "json")]
+    #[inline]
+    #[must_use]
+    pub(crate) fn with_min_depth_seen(mut self, cell: &'a core::cell::Cell<u32>) -> Self {
+        self.min_depth_seen = Some(cell);
+        self
+    }
     /// Attach the shared element-memory budget in `element_memory_limit`.
     ///
     /// Without this the budget is absent and [`register_element_memory`] is a
@@ -204,6 +217,11 @@ impl<'a> DecodeContext<'a> {
             .depth
             .checked_sub(1)
             .ok_or(DecodeError::RecursionLimitExceeded)?;
+        if let Some(min_seen) = self.min_depth_seen {
+            if depth < min_seen.get() {
+                min_seen.set(depth);
+            }
+        }
         Ok(Self { depth, ..self })
     }
 

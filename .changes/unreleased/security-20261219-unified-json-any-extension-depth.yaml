@@ -1,0 +1,4 @@
+kind: Security
+body: |-
+    Generated JSON output now charges the deepest decoded submessage path in each expanded Any or message extension against the expansion limit (10 by default). Previously accepted deeply nested messages may fail to serialize. Generated input still counts expansion hops. Reflective JSON parsing separately bounds message nesting, including Any payloads, by RECURSION_LIMIT (#872).
+time: 2026-12-19T14:15:00Z

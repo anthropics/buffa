@@ -1406,6 +1406,8 @@ If you accept untrusted JSON into a *generated* message, impose your own bound b
 
 Serializing a generated message as JSON or textproto expands the `google.protobuf.Any` payloads and registered message extensions in it: each is decoded and then serialized in turn. The decode limits cannot see that nesting, because both are stored as encoded bytes and a chain of any length costs the decoder a single recursion level. (The reflective `DynamicMessage` JSON codec bounds the same nesting with the serialization budget described above.)
 
+For generated JSON output, each expanded payload also consumes the deepest submessage path reached while decoding its bytes. A single expansion with ten nested messages can therefore exceed the default limit. Generated JSON input counts expansion hops only. Reflective JSON input uses a separate `RECURSION_LIMIT` budget across message fields and unpacked `Any` payloads.
+
 Expansion depth is capped at `buffa::type_registry::MAX_ANY_EXPANSION_DEPTH` (10), with `Any` payloads and extensions counted together. The cap is a constant and `DecodeOptions::with_recursion_limit` does not move it, because that bounds the binary decoder. Without the `std` feature, the constant is 100 and applies only to JSON serialization, because all threads share one count for that; text format and JSON parsing keep a cap of 10. Past the cap:
 
 - **JSON** serialization returns an error. Parsing JSON into a generated message has a cap of 10 and also returns an error, and so does any other serde format, such as YAML through `buffa-yaml`. Without `std`, a parse counts from the JSON alone, so it also counts what looks like a registered `Any` or extension inside a `google.protobuf.Struct`, in the keys of a map field or under a key that it ignores.
