@@ -354,6 +354,20 @@ A representation is **any type that implements `buffa::ProtoString` / `buffa::Pr
 
 A custom bytes type that wraps `bytes::Bytes` can decode without a copy: set `ProtoBytes::PREFERS_OWNED_PAYLOAD` to `true`, and build the value from `WirePayload::into_bytes()` in `from_wire`. When the input is a `bytes::Bytes`, each value then shares the input's allocation and keeps it allocated; from a `&[u8]` input each value is still a copy. The const's documentation has a complete example. The remote derive leaves the const at `false`, so such a type replaces the derive with hand-written impls.
 
+A custom `ProtoBytes` type backed by a `Vec<u8>` can also reuse storage. When a field spans input chunks, the decoder can hand `from_wire` an owned payload. For a tuple struct wrapping the vector, leave `PREFERS_OWNED_PAYLOAD` at its default and implement the method like this:
+
+```rust
+fn from_wire(payload: buffa::WirePayload<'_>) -> Result<Self, buffa::DecodeError> {
+    Ok(Self(if payload.is_owned() {
+        payload.into_bytes().into()
+    } else {
+        payload.as_slice().to_vec()
+    }))
+}
+```
+
+Converting owned `Bytes` to a vector can reuse a unique allocation. Shared storage may require a copy. For borrowed input, copying directly into the vector avoids an intermediate buffer. If your type wipes its vector on drop, that wipe covers only the storage it owns. The caller remains responsible for the original input.
+
 **A foreign type cannot implement these traits directly** (orphan rule), so wrap it in a small local newtype. The `buffa-remote-derive` crate generates the newtype's buffa-facing surface (the trait impl plus `Deref`/`AsRef`/`From`) from a single `#[buffa(remote = ...)]` annotation; the hand-written form below is what that derive replaces. The `buffa-smolstr` crate is the ready-made newtype for `smol_str::SmolStr`:
 
 ```rust,ignore
