@@ -24,6 +24,8 @@ permissions:
   contents: read
 
 env:
+  # Stops .gitattributes from changing files as they're checked out: this is Git's empty tree.
+  GIT_ATTR_SOURCE: 4b825dc642cb6eb9a060e54bf8d69288fbee4904
   # Both binaries share the protoc-gen-buffa- prefix, so every glob
   # in the release/sign/attest steps that matches one matches both.
   BINARY_PREFIX: protoc-gen-buffa

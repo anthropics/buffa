@@ -652,6 +652,10 @@ fn deserialize_any<'de, D: Deserializer<'de>>(
 /// the whole string when it has no `/`.
 fn resolve_any_type(pool: &DescriptorPool, type_url: &str) -> Option<MessageIndex> {
     let name = type_url.rsplit('/').next()?;
+    // The pool also takes ".pkg.Type", which a type URL can't hold.
+    if name.starts_with('.') {
+        return None;
+    }
     pool.message_index(name)
 }
 

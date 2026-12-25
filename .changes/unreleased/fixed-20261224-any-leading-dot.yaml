@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **Reflection no longer accepts an `Any` whose type name starts with a dot** (#949).
+time: 2026-12-24T16:00:00-08:00
