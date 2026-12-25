@@ -132,3 +132,21 @@ message MixedOneofAndFields {
     int32 num = 11;
   }
 }
+
+// Generated deserializers once declared helper types with these names, which
+// hid a message of the same name.
+message _V {
+  int32 value = 1;
+  oneof kind {
+    _S seed = 2;
+    string text = 3;
+  }
+}
+
+message _S {
+  optional int32 value = 1;
+  repeated _V items = 2;
+  oneof kind {
+    _V visitor = 3;
+  }
+}

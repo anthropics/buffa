@@ -768,3 +768,15 @@ fn test_json_mixed_value_field_null_forwarding() {
     assert!(!decoded.dynamic.is_set());
     let _ = NullValue::NULL_VALUE; // silence unused import if not needed
 }
+
+#[test]
+fn messages_named_like_generated_helpers_round_trip() {
+    use crate::json_types::{__buffa::oneof::_s, _S, _V};
+
+    let json = r#"{"value":1,"items":[{"value":2,"text":"a"}],"visitor":{"value":3}}"#;
+    let message: _S = serde_json::from_str(json).unwrap();
+    assert!(matches!(&message.kind, Some(_s::Kind::Visitor(v)) if v.value == 3));
+    let first: &_V = &message.items[0];
+    assert_eq!(first.value, 2);
+    assert_eq!(serde_json::to_string(&message).unwrap(), json);
+}

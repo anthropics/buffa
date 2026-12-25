@@ -1363,8 +1363,8 @@ fn generate_custom_deserialize(
         #deprecated_field_allow
         impl<'de> ::serde::Deserialize<'de> for #name_ident {
             fn deserialize<__D: ::serde::Deserializer<'de>>(d: __D) -> ::core::result::Result<Self, __D::Error> {
-                struct _V;
-                impl<'de> ::serde::de::Visitor<'de> for _V {
+                struct __BuffaVisitor;
+                impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor {
                     type Value = #name_ident;
 
                     fn expecting(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
@@ -1396,7 +1396,7 @@ fn generate_custom_deserialize(
                         Ok(__r)
                     }
                 }
-                d.deserialize_map(_V)
+                d.deserialize_map(__BuffaVisitor)
             }
         }
     })
@@ -1406,14 +1406,14 @@ fn generate_custom_deserialize(
 ///
 /// Produces a block expression:
 /// ```ignore
-/// { struct _S; impl DeserializeSeed for _S { ... } map.next_value_seed(_S)? }
+/// { struct __BuffaSeed; impl DeserializeSeed for __BuffaSeed { ... } map.next_value_seed(__BuffaSeed)? }
 /// ```
 /// where the body of `deserialize` is `inner`, which should return
 /// `Result<rust_type, __D::Error>` using `d` as the deserializer binding.
 pub(crate) fn deser_seed_expr(rust_type: &TokenStream, inner: TokenStream) -> TokenStream {
     quote! {{
-        struct _S;
-        impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
+        struct __BuffaSeed;
+        impl<'de> ::serde::de::DeserializeSeed<'de> for __BuffaSeed {
             type Value = #rust_type;
             fn deserialize<__D: ::serde::Deserializer<'de>>(self, d: __D)
                 -> ::core::result::Result<#rust_type, __D::Error>
@@ -1421,7 +1421,7 @@ pub(crate) fn deser_seed_expr(rust_type: &TokenStream, inner: TokenStream) -> To
                 #inner
             }
         }
-        map.next_value_seed(_S)?
+        map.next_value_seed(__BuffaSeed)?
     }}
 }
 
@@ -1911,8 +1911,8 @@ pub(crate) fn classify_field(
     // Self-referential struct fields (e.g. DescriptorProto.nested_type) can
     // use `Self` in the struct declaration. Only message-typed, non-map
     // fields qualify. `rust_type` stays concrete for the serde-deserialize
-    // path — that codegen runs inside `impl Visitor for _V` where `Self`
-    // means `_V`, not the message.
+    // path — that codegen runs inside `impl Visitor for __BuffaVisitor` where `Self`
+    // means `__BuffaVisitor`, not the message.
     let self_fqn = format!(".{proto_fqn}");
     let is_self_ref = field.type_name.as_deref() == Some(self_fqn.as_str()) && !is_map;
     let struct_field_type = if is_self_ref {
