@@ -512,6 +512,8 @@ impl Fence<'_> {
 /// - a token with other punctuation is dropped. It can be part of a comment
 ///   (`(…)`), an attribute (`{…}`) or a quoted token, where rustdoc would not
 ///   see an `ignore`, or have an escape that hides an `ignore-<target>`.
+/// - a token that starts with `.`, `+` or `#` is dropped, because rustdoc warns
+///   about it.
 /// - a bare `ignore` is then ensured. It is the only attribute that
 ///   reliably stops compilation: `no_run` still type-checks,
 ///   `should_panic` runs, and `compile_fail` merely inverts the verdict.
@@ -527,9 +529,10 @@ fn fence_info(info: &str) -> String {
     for tok in info.split([',', ' ', '\t']).filter(|t| !t.is_empty()) {
         if tok.starts_with("ignore-") {
             dropped_target_ignore = true;
-        } else if tok
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_-+#.".contains(c))
+        } else if !tok.starts_with(['.', '+', '#'])
+            && tok
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-+#.".contains(c))
         {
             tokens.push(tok);
         }
@@ -1836,6 +1839,9 @@ mod tests {
             ("rust ignore\\-wasm32", "rust,ignore"),
             ("rust ignore&#45;wasm32", "rust,ignore"),
             ("{.rust}", "text"),
+            // rustdoc warns about these.
+            (".json", "text"),
+            ("c++ +a #b", "c++,ignore"),
         ];
         for (info, expected) in cases {
             assert_eq!(fence_info(info), expected, "info string: {info:?}");
