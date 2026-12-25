@@ -3622,6 +3622,13 @@ pub fn generate_with_diagnostics(
     config.validate_type_name_prefix()?;
     context::validate_custom_attributes(config)?;
 
+    // A field with `type_name` set and `type` unset gets its type here,
+    // before the checks below, the feature overrides and every generation path
+    // read it, so none of them takes the unset `type` as `TYPE_DOUBLE`. Usually
+    // a borrow, since protoc always sets `type`.
+    let inferred = type_inference::infer_field_types(file_descriptors)?;
+    let file_descriptors: &[FileDescriptorProto] = inferred.as_deref().unwrap_or(file_descriptors);
+
     // Imported files too, because generated code refers to their types by name.
     for file in file_descriptors {
         validate_names(file)?;
@@ -3691,13 +3698,6 @@ pub fn generate_with_diagnostics(
             )
         };
     let files_to_generate: &[String] = &effective_files_to_generate;
-
-    // A field with `type_name` set and `type` unset gets its type here,
-    // before the feature overrides and every generation path read it, so
-    // none of them takes the unset `type` as `TYPE_DOUBLE`. Usually a
-    // borrow, since protoc always sets `type`.
-    let inferred = type_inference::infer_field_types(file_descriptors)?;
-    let file_descriptors: &[FileDescriptorProto] = inferred.as_deref().unwrap_or(file_descriptors);
 
     // Feature overrides are applied by mutating the descriptor set up front,
     // so every downstream consumer — feature resolution, all generation
