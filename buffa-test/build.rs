@@ -570,6 +570,18 @@ fn main() {
         .compile()
         .expect("buffa_build failed for map_type_custom.proto");
 
+    // remote_derive_reflect: a list and a map newtype whose `ReflectList` and
+    // `ReflectMap` impls come from the remote derive's `reflect` key. Vtable
+    // reflection calls them for every `repeated` and `map` field.
+    buffa_build::Config::new()
+        .files(&["protos/remote_derive_reflect.proto"])
+        .includes(&["protos/"])
+        .repeated_type_custom("crate::remote_derive_reflect::List<*>")
+        .map_type_custom("crate::remote_derive_reflect::Map")
+        .reflect_mode(buffa_build::ReflectMode::VTable)
+        .compile()
+        .expect("buffa_build failed for remote_derive_reflect.proto");
+
     // string_map: a crate-LOCAL `MapStr` newtype (a `ProtoString` impl) used for
     // every `string` map key AND value, via `.string_type_custom`, with
     // `bytes::Bytes` for `bytes` values. The crate compiling is most of the

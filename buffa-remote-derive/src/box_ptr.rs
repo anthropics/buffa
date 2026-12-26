@@ -7,6 +7,7 @@ use crate::remote_field::{self, RemoteField};
 
 pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     let (remote, overrides) = remote_field::parse_with_overrides(&input, &["new", "into_inner"])?;
+    forwarders::reject_reflect(&remote)?;
     let RemoteField {
         ident,
         generics,

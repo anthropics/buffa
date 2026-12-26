@@ -23,8 +23,8 @@ pub struct RemoteField {
     /// used to build a `Self { name: value }` vs. `Self(value)` constructor.
     pub field_name: Option<syn::Ident>,
     /// The optional impls asked for with bare `#[buffa(..)]` keys (see
-    /// [`crate::forwarders`]). Every derive honors them, so they are parsed
-    /// here rather than per-derive.
+    /// [`crate::forwarders`]). They are common to the derives, so they are
+    /// parsed here rather than per-derive.
     pub flags: Flags,
 }
 
@@ -116,8 +116,9 @@ fn single_field(input: &DeriveInput) -> syn::Result<(syn::Type, TokenStream, Opt
 /// [`parse`] for why), and collects the other keys present alongside it: any of
 /// `allowed_overrides` as a `key = path` pair (e.g.
 /// `#[buffa(remote = ..., into_inner = MyType::unwrap)]`), and the bare
-/// `arbitrary` and `serde` keys every derive accepts, in the same attribute
-/// or another.
+/// `arbitrary`, `serde` and `reflect` keys, in the same attribute or another.
+/// `reflect` is parsed for every derive, and the ones without a reflection
+/// impl reject it (see [`crate::forwarders::reject_reflect`]).
 fn parse_attrs(
     input: &DeriveInput,
     allowed_overrides: &[&str],
@@ -146,6 +147,19 @@ fn parse_attrs(
                 // A repeat is accepted: two `cfg_attr`s that both hold look
                 // the same here as a key written twice.
                 flags.serde.get_or_insert(meta.path.span());
+                Ok(())
+            } else if meta.path.is_ident("reflect") {
+                if meta.input.peek(syn::Token![=]) {
+                    return Err(meta.error(
+                        "`reflect` takes no value; write it as a bare key, \
+                         `#[buffa(remote = ..., reflect)]`, or as \
+                         `#[cfg_attr(<condition>, buffa(reflect))]` to make the impl \
+                         conditional",
+                    ));
+                }
+                // A repeat is accepted: two `cfg_attr`s that both hold look
+                // the same here as a key written twice.
+                flags.reflect.get_or_insert(meta.path.span());
                 Ok(())
             } else if meta.path.is_ident("arbitrary") {
                 if meta.input.peek(syn::Token![=]) {
@@ -188,7 +202,7 @@ fn parse_attrs(
                 }
             } else {
                 Err(meta.error(format!(
-                    "unsupported `buffa` attribute key, expected `remote`, `arbitrary` or `serde`{}",
+                    "unsupported `buffa` attribute key, expected `remote`, `arbitrary`, `serde` or `reflect`{}",
                     allowed_overrides
                         .iter()
                         .map(|k| format!(" or `{k}`"))

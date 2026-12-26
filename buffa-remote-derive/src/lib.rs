@@ -73,19 +73,20 @@
 //! workload. Hand-write `clear` to forward to the remote's own clearing
 //! method instead, in that case.
 //!
-//! # Optional serde and arbitrary impls
+//! # Optional serde, arbitrary and reflection impls
 //!
 //! The derives implement the binary storage traits. The bare
 //! [`serde`](#the-serde-key) and [`arbitrary`](#the-arbitrary-key) keys add
 //! `serde::Serialize` / `Deserialize` and `arbitrary::Arbitrary` impls to an
-//! individual newtype. The derives do not generate `ReflectList`/`ReflectMap`
-//! impls; write those by hand for a custom list or map.
+//! individual newtype. The bare [`reflect`](#the-reflect-key) key adds
+//! `buffa_descriptor`'s `ReflectList` to a `ProtoList` newtype and
+//! `ReflectMap` to a `MapStorage` one.
 //!
 //! A newtype that lacks an impl the generated code calls fails to compile in
 //! generated message code, and the error does not mention the derive.
-//! [The `serde` key](#the-serde-key) and
-//! [the `arbitrary` key](#the-arbitrary-key) list the fields that call each
-//! impl.
+//! [The `serde` key](#the-serde-key),
+//! [the `arbitrary` key](#the-arbitrary-key) and
+//! [the `reflect` key](#the-reflect-key) list the fields that call each impl.
 //!
 //! # The `serde` key
 //!
@@ -261,6 +262,43 @@
 //!   custom one).
 //! - `ProtoBox`: needed only when the pointer boxes a oneof variant.
 //!
+//! # The `reflect` key
+//!
+//! Under vtable reflection, which `generate_reflection(true)` selects, a
+//! custom list used for a `repeated` field must implement
+//! `buffa_descriptor::reflect::ReflectList`, and a custom map used for a `map`
+//! field `ReflectMap`. A bare `reflect` key emits the impl:
+//!
+//! ```rust
+//! #[derive(Clone, PartialEq, Debug, buffa_remote_derive::ProtoList)]
+//! #[buffa(remote = smallvec::SmallVec<[T; 4]>, reflect)]
+//! pub struct MySmallVec<T>(pub smallvec::SmallVec<[T; 4]>);
+//!
+//! impl<T> Default for MySmallVec<T> {
+//!     fn default() -> Self {
+//!         Self(smallvec::SmallVec::new())
+//!     }
+//! }
+//! ```
+//!
+//! The remote type needs no reflection support: the impl reads a list through
+//! the newtype's slice and a map through its `MapStorage` impl. It applies when
+//! the newtype is `Debug`, a list's element or a map's value implements
+//! `ReflectElement`, and a map's key implements `ReflectMapKey`. Codegen emits
+//! those for messages, enums, and custom string and bytes types. A map lookup
+//! by key scans the entries, as it does for the built-in maps.
+//!
+//! The impl is emitted unconditionally, so the crate that defines the newtype
+//! must depend on `buffa-descriptor` with its `reflect` feature whenever the
+//! key is present. If the dependency is optional, put the key in a second
+//! attribute, `#[cfg_attr(feature = "reflect", buffa(reflect))]`, as shown for
+//! [the `serde` key](#the-serde-key). Without the dependency the build fails to
+//! resolve `buffa_descriptor`, and the error points at the key.
+//!
+//! The `ProtoString`, `ProtoBytes` and `ProtoBox` derives reject the key.
+//! Codegen emits the impls that a string or bytes newtype needs, and reads a
+//! box through its pointee.
+//!
 //! # `ProtoBox` and `MapStorage`: inherent methods, not trait methods
 //!
 //! [`ProtoBox`](macro@ProtoBox) and [`MapStorage`](macro@MapStorage) follow a
@@ -323,7 +361,8 @@
 //! any of `len`/`insert`/`clear`/`iter` for `MapStorage`. (The keys are
 //! exactly `remote`; `new` and `into_inner` for `ProtoBox`; `len`, `insert`,
 //! `clear` and `iter` for `MapStorage`; `as_shared` for `ProtoBytes`; and the
-//! bare `arbitrary` and `serde` keys on every derive.) The override path is
+//! bare `arbitrary` and `serde` keys on every derive, and `reflect` on
+//! `ProtoList` and `MapStorage`.) The override path is
 //! called the same way the default is — as a free function taking the
 //! receiver as its first argument (`Type::method(&self.0, ...)`) — so it
 //! **must** accept the same receiver as the method it replaces: `new` takes
@@ -426,6 +465,8 @@ pub fn derive_proto_bytes(input: TokenStream) -> TokenStream {
 /// The bare `serde` key adds `serde::Serialize` and `serde::Deserialize`
 /// impls. [The `serde` key](crate#the-serde-key) gives their JSON form, the
 /// dependencies they need, and how to make them conditional.
+/// The bare `reflect` key adds a `buffa_descriptor::reflect::ReflectList` impl; see
+/// [the `reflect` key](crate#the-reflect-key).
 #[proc_macro_derive(ProtoList, attributes(buffa))]
 pub fn derive_proto_list(input: TokenStream) -> TokenStream {
     expand(input, list::derive)
@@ -461,6 +502,8 @@ pub fn derive_proto_box(input: TokenStream) -> TokenStream {
 /// The bare `serde` key adds `serde::Serialize` and `serde::Deserialize`
 /// impls. [The `serde` key](crate#the-serde-key) gives their JSON form, the
 /// dependencies they need, and how to make them conditional.
+/// The bare `reflect` key adds a `buffa_descriptor::reflect::ReflectMap` impl; see
+/// [the `reflect` key](crate#the-reflect-key).
 #[proc_macro_derive(MapStorage, attributes(buffa))]
 pub fn derive_map_storage(input: TokenStream) -> TokenStream {
     expand(input, map::derive)

@@ -26,7 +26,8 @@ buffa-proto-options = { workspace = true }
 buffa-smolstr = { workspace = true, features = ["serde"] }
 # Derives the `ProtoString` impl, and with its `serde` key the JSON impls, of
 # the crate-local string newtypes in the `vtable_string_repr` and `string_map`
-# fixtures.
+# fixtures. Its `reflect` key supplies the reflection impls in the
+# `remote_derive_reflect` fixture.
 buffa-remote-derive = { path = "../buffa-remote-derive" }
 bytes = { workspace = true }
 serde = { workspace = true }

@@ -1835,9 +1835,11 @@ pub fn decode_bytes_to<B: ProtoBytes>(buf: &mut impl Buf) -> Result<B, DecodeErr
 /// # Limitations (for a *custom* collection)
 ///
 /// - **Reflection / vtable:** a collection used under the reflection or vtable
-///   path must implement `buffa_descriptor`'s `ReflectList`. It is not
-///   derivable, but a `Vec`-backed newtype can delegate all three methods to
-///   the inner `Vec<T>: ReflectList` impl (which requires `T: ReflectElement`).
+///   path must implement `buffa_descriptor`'s `ReflectList`. A
+///   `buffa-remote-derive` `ProtoList` newtype gets the impl from
+///   `#[buffa(remote = ..., reflect)]`. By hand, a `Vec`-backed newtype can
+///   delegate all three methods to the inner `Vec<T>: ReflectList` impl (which
+///   requires `T: ReflectElement`).
 /// - **JSON / connectrpc:** a collection used in a JSON-enabled build must
 ///   implement `serde::Serialize` / `Deserialize` (its own impls, or the
 ///   newtype's). Note that frameworks built on buffa may require the message's

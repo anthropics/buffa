@@ -153,10 +153,12 @@ pub type Map<K, V> = crate::__private::HashMap<K, V>;
 ///   derives these, so its map field must support them.
 /// - [`FromIterator<(Key, Value)>`] — the view→owned conversion `.collect()`s
 ///   entries into the owned map.
-/// - `buffa_descriptor`'s `ReflectMap` under the reflection / vtable path — not
-///   derivable, but a `BTreeMap`/`HashMap`-backed newtype can delegate to the
-///   inner map's impl. This requirement is `std`-only (vtable reflection
-///   requires `std`), so a `no_std` build never needs it.
+/// - `buffa_descriptor`'s `ReflectMap` under the reflection / vtable path. A
+///   `buffa-remote-derive` `MapStorage` newtype gets the impl from
+///   `#[buffa(remote = ..., reflect)]`; by hand, a `BTreeMap`/`HashMap`-backed
+///   newtype can delegate to the inner map's impl. This requirement is
+///   `std`-only (vtable reflection requires `std`), so a `no_std` build never
+///   needs it.
 /// - `arbitrary::Arbitrary` under the `arbitrary` feature (derivable on a
 ///   newtype). Not needed on a map field whose key or value is a custom string
 ///   type or whose value is a non-default bytes type: generated code builds
