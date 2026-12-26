@@ -311,8 +311,8 @@ fn the_warning_names_the_buffa_build_methods() {
     .to_string();
     assert!(
         typo.starts_with(
-            "map_fields rule '.items' (buffa-build: map_type_in / map_type_custom_in) \
-             matched no field of a generated message"
+            "map_fields rule '.items' (buffa-build: map_type_in / map_type_custom_in; \
+             plugin: map_type_in) matched no field of a generated message"
         ),
         "{typo}"
     );
@@ -491,7 +491,8 @@ fn the_unboxed_oneof_warning_shows_the_variant_path() {
     .to_string();
     assert!(
         message.starts_with(
-            "unboxed_oneof_fields rule '.my.pkg.Msg.small' (buffa-build: unbox_oneof_in) \
+            "unboxed_oneof_fields rule '.my.pkg.Msg.small' (buffa-build: unbox_oneof_in; \
+             plugin: unbox_oneof_in) \
              matched no oneof variant of a generated message"
         ),
         "{message}"
