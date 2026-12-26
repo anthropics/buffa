@@ -178,6 +178,92 @@ fn test_json_message_has_derive_and_field_attrs() {
 }
 
 #[test]
+fn test_json_required_message_and_group_skip_when_unset() {
+    // The binary encoder leaves out an unset required message or group, so
+    // JSON must too. A required scalar is always written.
+    use crate::generated::descriptor::{
+        feature_set::{FieldPresence, MessageEncoding},
+        Edition, FeatureSet, FieldOptions,
+    };
+
+    let mut child = make_field("child", 1, Label::LABEL_REQUIRED, Type::TYPE_MESSAGE);
+    child.type_name = Some(".Child".to_string());
+    let mut grp = make_field("grp", 2, Label::LABEL_REQUIRED, Type::TYPE_GROUP);
+    grp.type_name = Some(".Msg.Grp".to_string());
+    let proto2 = FileDescriptorProto {
+        name: Some("required.proto".to_string()),
+        syntax: Some("proto2".to_string()),
+        message_type: vec![
+            DescriptorProto {
+                name: Some("Child".to_string()),
+                ..Default::default()
+            },
+            DescriptorProto {
+                name: Some("Msg".to_string()),
+                field: vec![
+                    child,
+                    grp,
+                    make_field("count", 3, Label::LABEL_REQUIRED, Type::TYPE_INT32),
+                ],
+                nested_type: vec![DescriptorProto {
+                    name: Some("Grp".to_string()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+
+    // The same schema in edition 2023, where features carry `required` and
+    // the group encoding.
+    let mut editions = proto2.clone();
+    editions.syntax = Some("editions".to_string());
+    editions.edition = Some(Edition::EDITION_2023);
+    for field in &mut editions.message_type[1].field {
+        let delimited = field.r#type == Some(Type::TYPE_GROUP);
+        if delimited {
+            field.r#type = Some(Type::TYPE_MESSAGE);
+        }
+        field.label = Some(Label::LABEL_OPTIONAL);
+        field.options = FieldOptions {
+            features: FeatureSet {
+                field_presence: Some(FieldPresence::LEGACY_REQUIRED),
+                message_encoding: delimited.then_some(MessageEncoding::DELIMITED),
+                ..Default::default()
+            }
+            .into(),
+            ..Default::default()
+        }
+        .into();
+    }
+
+    for file in [proto2, editions] {
+        let syntax = file.syntax.clone().unwrap();
+        let files = generate(&[file], &["required.proto".to_string()], &json_config())
+            .expect("should generate");
+        let content = &joined(&files);
+        let serde_attr = |field: &str| {
+            let start = content
+                .find(&format!(r#"rename = "{field}""#))
+                .unwrap_or_else(|| panic!("{syntax}: missing serde attr for {field}: {content}"));
+            let rest = &content[start..];
+            &rest[..rest.find("pub ").expect("field after the attr")]
+        };
+        for field in ["child", "grp"] {
+            assert!(
+                serde_attr(field).contains("skip_if::is_unset_message_field"),
+                "{syntax}: required {field} must be left out when unset: {content}"
+            );
+        }
+        assert!(
+            !serde_attr("count").contains("skip_serializing_if"),
+            "{syntax}: required scalar must always be written: {content}"
+        );
+    }
+}
+
+#[test]
 fn test_json_oneof_field_is_flattened() {
     let mut file = proto3_file("oneof_json.proto");
     file.message_type.push(DescriptorProto {

@@ -709,12 +709,16 @@ mod owned_view {
 
 mod proto2 {
     use super::*;
-    use crate::view_json_p2::__buffa::view::{AllRequiredView, OptionalsView, WithCollectionsView};
-    use crate::view_json_p2::{AllRequired, Optionals, Status, Tier, WithCollections};
+    use crate::view_json_p2::__buffa::view::{
+        AllRequiredView, OptionalsView, RequiredMessagesView, WithCollectionsView,
+    };
+    use crate::view_json_p2::{
+        required_messages, AllRequired, Optionals, RequiredMessages, Status, Tier, WithCollections,
+    };
 
     #[test]
     fn required_fields_always_emitted() {
-        // `required` fields are unconditionally serialized — even when the
+        // `required` scalars are unconditionally serialized — even when the
         // value is default-equivalent.
         let json = assert_view_json_parity!(
             AllRequiredView,
@@ -757,6 +761,34 @@ mod proto2 {
         );
         assert!(json.contains(r#""a":"9007199254740993""#), "int64: {json}");
         assert!(json.contains(r#""d":"NaN""#), "NaN: {json}");
+    }
+
+    #[test]
+    fn unset_required_messages_are_left_out() {
+        let msg = RequiredMessages::default();
+        let json = assert_view_json_parity!(RequiredMessagesView, msg.clone());
+        assert_eq!(json, r#"{"n":0}"#);
+
+        // A `null` for the `Value` field would read back as a set value.
+        let back: RequiredMessages = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, msg);
+    }
+
+    #[test]
+    fn set_required_messages_are_written() {
+        let json = assert_view_json_parity!(
+            RequiredMessagesView,
+            RequiredMessages {
+                msg: AllRequired::default().into(),
+                value: buffa_types::google::protobuf::Value::null().into(),
+                grp: required_messages::Grp::default().into(),
+                ..Default::default()
+            }
+        );
+        assert_eq!(
+            json,
+            r#"{"msg":{"a":"0","b":"","c":"0","d":0.0,"e":"","tier":"BRONZE"},"value":null,"grp":{},"n":0}"#
+        );
     }
 
     #[test]

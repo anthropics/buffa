@@ -1680,9 +1680,10 @@ pub(crate) struct FieldInfo {
     /// custom), resolved by `map_repr`. [`MapRepr::HashMap`](crate::MapRepr::HashMap)
     /// when the field is not a map or has no matching rule.
     map_repr: crate::MapRepr,
-    /// Proto2 `required` (or editions `LEGACY_REQUIRED`). Required fields
-    /// must always appear in JSON output regardless of value, matching the
-    /// binary encoder's always-encode semantics.
+    /// Proto2 `required` (or editions `LEGACY_REQUIRED`). Required scalars
+    /// and enums must always appear in JSON output regardless of value,
+    /// matching the binary encoder. Both leave out an unset required message
+    /// or group.
     is_required: bool,
     map_key_type: Option<Type>,
     map_value_type: Option<Type>,
@@ -2946,10 +2947,12 @@ fn skip_serializing_predicate(
     info: &FieldInfo,
     features: &ResolvedFeatures,
 ) -> Option<&'static str> {
-    if info.is_required {
-        // Proto2 required fields must always be present in JSON, even at
+    if info.is_required && !matches!(field_type, Type::TYPE_MESSAGE | Type::TYPE_GROUP) {
+        // Required scalars and enums must always be present in JSON, even at
         // their default value — mirrors the binary encoder's always-encode
-        // semantics (impl_message.rs is_proto2_required check).
+        // semantics (impl_message.rs is_proto2_required check). The encoder
+        // leaves out an unset required message or group, so those take the
+        // singular predicate below.
         None
     } else if info.is_map {
         // The default `HashMap` keeps `HashMap::is_empty` (byte-identical
@@ -2974,7 +2977,7 @@ fn skip_serializing_predicate(
 ///
 /// Every singular type has a default-value predicate, so this always
 /// returns one — the caller [`skip_serializing_predicate`] supplies the
-/// `None` cases (required/repeated/map/optional fields).
+/// cases for required scalars and for repeated, map and optional fields.
 fn singular_skip_predicate(field_type: Type, features: &ResolvedFeatures) -> &'static str {
     match field_type {
         Type::TYPE_MESSAGE | Type::TYPE_GROUP => {
