@@ -302,7 +302,7 @@ buffa_build::Config::new()
 
 With this configuration, any reference to a type like `my.common.SharedMessage` in `my_service.proto` will generate `::common_protos::SharedMessage` instead of a locally-generated struct.
 
-The proto path must start with `.` (fully qualified), though the leading dot is optional and will be added automatically.
+The proto path must start with `.` (fully qualified), though the leading dot is optional and will be added automatically. The Rust path is used as written, so it needs the `_` of a module such as `super_`: `.extern_path(".acme.super", "::protos::acme::super_")`. Below the prefix, buffa adds it.
 
 **Per-type mappings:** an entry may also name a single type instead of a package — the prost/tonic idiom for overriding individual types while the rest of the package generates (or routes) as usual:
 
@@ -454,7 +454,7 @@ use proto::api::v1::MyMessage;  // error: can't find `api` in `proto`
 use proto::google::r#type::LatLng;
 ```
 
-This is the standard Rust mechanism for using keywords as identifiers. It applies to all Rust keywords (`type`, `match`, `async`, `mod`, etc.).
+This is the standard Rust mechanism for using keywords as identifiers. It applies to every Rust keyword (`type`, `match`, `async`, `mod`, etc.) except `self`, `super`, `Self` and `crate`, which cannot be raw identifiers and get a trailing `_` instead: the types of package `acme.super.v1` are in `acme::super_::v1`.
 
 **Rust keywords in field names** are also escaped. Most keywords use raw identifiers (`r#type`, `r#match`), but `self`, `super`, `Self`, and `crate` cannot be raw identifiers and are suffixed with `_` instead (`self_`, `super_`). This matches prost's convention.
 

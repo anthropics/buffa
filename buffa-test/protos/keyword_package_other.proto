@@ -1,0 +1,10 @@
+// From `kw.app`, the path `super::super::v1::Target` leads to this message
+// and not to `kw.super.v1.Target`.
+
+syntax = "proto3";
+
+package v1;
+
+message Target {
+  int64 other = 1;
+}

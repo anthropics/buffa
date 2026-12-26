@@ -554,6 +554,10 @@ pub mod keyword_collisions {
     buffa::include_proto!("test.keyword_collisions");
 }
 
+pub mod keyword_packages {
+    include!(concat!(env!("OUT_DIR"), "/_keyword_packages.rs"));
+}
+
 #[allow(clippy::derivable_impls, clippy::match_single_binding)]
 pub mod nested {
     buffa::include_proto!("test.nested");

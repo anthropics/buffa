@@ -99,6 +99,7 @@ mod json;
 mod json_private_key;
 mod keyword;
 mod keyword_collisions;
+mod keyword_packages;
 mod lazy_views;
 mod map_omit_defaults;
 mod map_type;

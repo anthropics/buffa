@@ -648,6 +648,27 @@ fn main() {
         .compile()
         .expect("buffa_build failed for keyword_collisions.proto");
 
+    // Packages with a segment that cannot be a raw identifier: their modules
+    // are `crate_`, `super_` and `self_`. The include file nests the modules
+    // as a consumer's build does. Each option adds code that names a type of
+    // another package.
+    buffa_build::Config::new()
+        .files(&[
+            "protos/keyword_package_app.proto",
+            "protos/keyword_package_crate.proto",
+            "protos/keyword_package_other.proto",
+            "protos/keyword_package_self.proto",
+            "protos/keyword_package_super.proto",
+        ])
+        .includes(&["protos/"])
+        .generate_json(true)
+        .generate_text(true)
+        .lazy_views(true)
+        .reflect_mode(buffa_build::ReflectMode::VTable)
+        .include_file("_keyword_packages.rs")
+        .compile()
+        .expect("buffa_build failed for keyword_package_*.proto");
+
     // Deep nesting — 3+ levels, oneof with same-package message variants,
     // direct and mutual recursion through a oneof. Views enabled to test
     // boxed view-enum variants.

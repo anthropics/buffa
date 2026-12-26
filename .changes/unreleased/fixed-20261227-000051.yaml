@@ -1,0 +1,3 @@
+kind: Fixed
+body: '**References to types in a package with a segment named `super`, `self`, `Self` or `crate` name the right module.** (#961) The module of such a segment has a trailing `_` (`acme.super.v1` is `acme::super_::v1`), but a path from another package left the underscore out. The generated code did not compile, or, for `super`, could use a type of the same name in another package. Paths below an `extern_path` prefix and references inside a package that starts with `crate` had the same problem. Generators that call `buffa-codegen` get the corrected paths from `CodeGenContext::rust_type`, `rust_type_relative` and `rust_type_relative_split`.'
+time: 2026-12-27T00:00:51.956508+01:00

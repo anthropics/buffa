@@ -6,7 +6,9 @@
 //!
 //! The guarantee is that if buffa generates `pub struct r#type::Foo { ... }`,
 //! downstream callers using [`rust_path_to_tokens`]`("type::Foo")` produce the
-//! matching `r#type::Foo` reference.
+//! matching `r#type::Foo` reference. A package segment named `self`, `super`,
+//! `Self` or `crate` must have its `_` in the path already: see
+//! [`rust_path_to_tokens`].
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{format_ident, quote};
@@ -21,7 +23,11 @@ use quote::{format_ident, quote};
 ///
 /// Path-position keywords (`self`, `super`, `Self`, `crate`) are emitted as
 /// plain idents (they're valid in paths) — this differs from
-/// [`make_field_ident`], which suffixes them with `_`.
+/// [`make_field_ident`], which suffixes them with `_`. The module of a proto
+/// package segment with such a name has the suffix, so in a path built from a
+/// package name, pass each segment through [`escape_mod_ident`]. The paths
+/// that [`CodeGenContext`](crate::context::CodeGenContext) returns have the
+/// suffix already.
 ///
 /// Leading `::` (absolute path, e.g. `"::buffa::Message"`) is preserved.
 /// Already-escaped raw identifiers (`r#type`) are preserved as well.
@@ -77,10 +83,25 @@ pub fn make_field_ident(name: &str) -> Ident {
         if can_be_raw_ident(name) {
             Ident::new_raw(name, Span::call_site())
         } else {
-            format_ident!("{}_", name)
+            format_ident!("{}", escape_path_keyword(name))
         }
     } else {
         format_ident!("{}", name)
+    }
+}
+
+/// Returns `name` with a trailing `_` if it is a keyword that cannot be a raw
+/// identifier (`self`, `super`, `Self`, `crate`), and unchanged otherwise.
+///
+/// [`escape_mod_ident`] names the module of a package segment with this
+/// suffix, so a path string that enters the module needs it too:
+/// [`rust_path_to_tokens`] adds the `r#` of any other keyword, but emits
+/// `super` as the path keyword.
+pub(crate) fn escape_path_keyword(name: &str) -> std::borrow::Cow<'_, str> {
+    if can_be_raw_ident(name) {
+        std::borrow::Cow::Borrowed(name)
+    } else {
+        std::borrow::Cow::Owned(format!("{name}_"))
     }
 }
 
@@ -407,6 +428,23 @@ mod tests {
         assert_eq!(make_field_ident("super").to_string(), "super_");
         assert_eq!(make_field_ident("crate").to_string(), "crate_");
         assert_eq!(make_field_ident("Self").to_string(), "Self_");
+    }
+
+    #[test]
+    fn path_keyword_escape_matches_the_module_name() {
+        for name in ["self", "super", "Self", "crate"] {
+            assert_eq!(escape_path_keyword(name), format!("{name}_"));
+        }
+        // `rust_path_to_tokens` makes `type` the raw identifier.
+        for name in ["foo", "type", "async", "super_"] {
+            assert_eq!(escape_path_keyword(name), name);
+        }
+        for name in ["self", "super", "Self", "crate", "type", "foo"] {
+            assert_eq!(
+                rust_path_to_tokens(&escape_path_keyword(name)).to_string(),
+                escape_mod_ident(name)
+            );
+        }
     }
 
     #[test]
