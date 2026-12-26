@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package kw.super.v1;
+
+import "keyword_package_crate.proto";
+
+message Target {
+  message Nested {
+    int32 id = 1;
+  }
+  string name = 1;
+  Nested nested = 2;
+  kw.crate.v1.Target sibling = 3;
+}

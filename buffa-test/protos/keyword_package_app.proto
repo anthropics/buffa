@@ -1,0 +1,24 @@
+// Tests references to types in packages with a segment that is a keyword in
+// Rust paths. Their modules are `crate_`, `super_` and `self_`.
+
+syntax = "proto3";
+
+package kw.app;
+
+import "keyword_package_crate.proto";
+import "keyword_package_self.proto";
+import "keyword_package_super.proto";
+
+message Holder {
+  message Inner {
+    kw.super.v1.Target.Nested nested = 1;
+  }
+
+  kw.crate.v1.Target from_crate = 1;
+  kw.super.v1.Target from_super = 2;
+  repeated kw.self.v1.Target from_self = 3;
+  Inner inner = 4;
+  oneof pick {
+    kw.crate.v1.Target picked = 5;
+  }
+}

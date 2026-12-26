@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::features::{self, ResolvedFeatures};
 use crate::generated::descriptor::{DescriptorProto, EnumDescriptorProto, FileDescriptorProto};
+use crate::idents::escape_path_keyword;
 use crate::oneof::to_snake_case;
 use crate::CodeGenConfig;
 
@@ -55,6 +56,11 @@ pub struct CodeGenContext<'a> {
     ///
     /// Nested types use module-qualified paths:
     /// ".pkg.Outer.Inner" → "pkg::outer::Inner" (not "pkg::OuterInner").
+    ///
+    /// A module named after a keyword that cannot be a raw identifier has its
+    /// `_` suffix (`super_`). Other keywords are left as they are (`type`):
+    /// [`rust_path_to_tokens`](crate::idents::rust_path_to_tokens) adds the
+    /// `r#`.
     pub type_map: HashMap<String, String>,
     /// Map from fully-qualified protobuf name to its proto package.
     ///
@@ -454,7 +460,7 @@ impl<'a> CodeGenContext<'a> {
                 .name
                 .as_deref()
                 .and_then(|n| resolve_file_extern(n, file_extern_paths));
-            let local_module = package.replace('.', "::");
+            let local_module = package_module_path(package);
             let messages = file.message_type.iter().map(|m| (m.name.as_ref(), true));
             let enums = file.enum_type.iter().map(|e| (e.name.as_ref(), false));
             for (name, is_message) in messages.chain(enums) {
@@ -505,7 +511,7 @@ impl<'a> CodeGenContext<'a> {
             let escaped: Vec<String> = ["self", "super", "crate"]
                 .iter()
                 .filter(|name| occupied.contains(**name))
-                .map(|name| format!("{name}_"))
+                .map(|name| escape_path_keyword(name).into_owned())
                 .collect();
             occupied.extend(escaped);
             occupied.insert(PACKAGE_RESERVED_MODULE_NAME.to_string());
@@ -548,7 +554,7 @@ impl<'a> CodeGenContext<'a> {
                 .name
                 .as_deref()
                 .and_then(|n| resolve_file_extern(n, file_extern_paths));
-            let local_module = package.replace('.', "::");
+            let local_module = package_module_path(package);
 
             // Register top-level messages
             for msg in &file.message_type {
@@ -1001,6 +1007,10 @@ impl<'a> CodeGenContext<'a> {
     }
 
     /// Look up the Rust type path for a fully-qualified protobuf type name.
+    ///
+    /// Keywords in the path are as [`type_map`](Self::type_map) describes, so
+    /// turn it into tokens with
+    /// [`rust_path_to_tokens`](crate::idents::rust_path_to_tokens).
     pub fn rust_type(&self, proto_fqn: &str) -> Option<&str> {
         self.type_map.get(proto_fqn).map(|s| s.as_str())
     }
@@ -1087,7 +1097,7 @@ impl<'a> CodeGenContext<'a> {
 
         // Extract the type's path within its package (everything after the
         // package module prefix).
-        let target_rust_module = target_package.replace('.', "::");
+        let target_rust_module = package_module_path(target_package);
         let type_suffix = if target_rust_module.is_empty() {
             full_path.as_str()
         } else {
@@ -1131,8 +1141,8 @@ impl<'a> CodeGenContext<'a> {
         // Navigate down: target package segments beyond the common prefix.
         let down_parts = &target_parts[common_len..];
 
-        let mut segments: Vec<&str> = vec!["super"; up_count];
-        segments.extend_from_slice(down_parts);
+        let mut segments: Vec<Cow<'_, str>> = vec!["super".into(); up_count];
+        segments.extend(down_parts.iter().map(|part| escape_path_keyword(part)));
 
         // Append the type's within-package path.
         let mut result = segments.join("::");
@@ -1211,7 +1221,7 @@ impl<'a> CodeGenContext<'a> {
             let cut = full_segs.len().saturating_sub(within_segs);
             full_segs[..cut].join("::")
         } else {
-            target_package.replace('.', "::")
+            package_module_path(target_package)
         };
 
         let type_suffix = if target_rust_module.is_empty() {
@@ -1263,8 +1273,8 @@ impl<'a> CodeGenContext<'a> {
         let up_count = (current_parts.len() - common_len) + nesting;
         let down_parts = &target_parts[common_len..];
 
-        let mut segments: Vec<&str> = vec!["super"; up_count];
-        segments.extend_from_slice(down_parts);
+        let mut segments: Vec<Cow<'_, str>> = vec!["super".into(); up_count];
+        segments.extend(down_parts.iter().map(|part| escape_path_keyword(part)));
 
         Some(SplitPath {
             to_package: segments.join("::"),
@@ -1803,7 +1813,7 @@ pub(crate) fn resolve_extern_prefix(
     let rest = rest.strip_prefix('.').unwrap_or(rest);
     let suffix = rest
         .split('.')
-        .map(to_snake_case)
+        .map(extern_module_name)
         .collect::<Vec<_>>()
         .join("::");
     Some(format!("{}::{}", rust_prefix, suffix))
@@ -1864,11 +1874,30 @@ pub(crate) fn resolve_extern_type(fqn: &str, extern_paths: &[(String, String)]) 
     let mut path = rust_prefix.to_string();
     for module in segments {
         path.push_str("::");
-        path.push_str(&to_snake_case(module));
+        path.push_str(&extern_module_name(module));
     }
     path.push_str("::");
     path.push_str(&crate::idents::escape_type_name(type_name));
     Some(path)
+}
+
+/// Returns the module of a package segment below an `extern_path` prefix: the
+/// `snake_case` name, with the `_` suffix if that is a path keyword.
+///
+/// This is the module that the owning crate's codegen declares for a segment
+/// that is `snake_case` already. Codegen keeps the case of any other segment.
+fn extern_module_name(segment: &str) -> String {
+    escape_path_keyword(&to_snake_case(segment)).into_owned()
+}
+
+/// Returns the path of a package's module below the root of the generated
+/// code: `acme.super.v1` is `acme::super_::v1`.
+fn package_module_path(package: &str) -> String {
+    package
+        .split('.')
+        .map(escape_path_keyword)
+        .collect::<Vec<_>>()
+        .join("::")
 }
 
 /// Join a Rust module path and a type name, handling the empty (no-package)
@@ -2648,7 +2677,7 @@ mod tests {
     #[test]
     fn test_keyword_package_segment_in_type_map() {
         // Proto package `google.type` — the type map stores plain string paths.
-        // Keyword escaping happens at the token level, not in the type map.
+        // `r#` is added at the token level, not in the type map.
         let files = [make_file(
             "latlng.proto",
             "google.type",
@@ -2693,6 +2722,108 @@ mod tests {
         assert_eq!(
             ctx.rust_type_relative(".google.type.LatLng", "google.cloud", 0),
             Some("super::type::LatLng".into())
+        );
+    }
+
+    #[test]
+    fn test_path_keyword_package_is_named_like_its_module() {
+        for (keyword, module) in [("crate", "crate_"), ("super", "super_"), ("self", "self_")] {
+            assert_eq!(crate::idents::escape_mod_ident(keyword), module);
+            let package = format!("acme.{keyword}.v1");
+            let files = [
+                make_file(
+                    "dep.proto",
+                    &package,
+                    vec![msg_with_nested("Foo", vec![msg("Inner")])],
+                    vec![],
+                ),
+                make_file("app.proto", "acme.app", vec![msg("Bar")], vec![]),
+            ];
+            let config = CodeGenConfig::default();
+            let ctx = CodeGenContext::new(&files, &config, &config.extern_paths);
+            let foo = format!(".{package}.Foo");
+            let inner = format!(".{package}.Foo.Inner");
+
+            // Only the keyword of the package gets the suffix, not the `super`
+            // that climbs out of `acme.app` and the message modules.
+            assert_eq!(
+                ctx.rust_type_relative(&foo, "acme.app", 0),
+                Some(format!("super::{module}::v1::Foo"))
+            );
+            assert_eq!(
+                ctx.rust_type_relative(&inner, "acme.app", 1),
+                Some(format!("super::super::{module}::v1::foo::Inner"))
+            );
+            let split = ctx
+                .rust_type_relative_split(&inner, "acme.app", 1)
+                .expect("type resolves");
+            assert_eq!(split.to_package, format!("super::super::{module}::v1"));
+            assert_eq!(split.within_package, "foo::Inner");
+            assert!(!split.is_extern);
+
+            // A reference out of the package climbs through its module.
+            assert_eq!(
+                ctx.rust_type_relative(".acme.app.Bar", &package, 0),
+                Some("super::super::app::Bar".into())
+            );
+
+            // A reference inside the package does not name it.
+            assert_eq!(
+                ctx.rust_type_relative(&inner, &package, 0),
+                Some("foo::Inner".into())
+            );
+            let split = ctx
+                .rust_type_relative_split(&foo, &package, 1)
+                .expect("type resolves");
+            assert_eq!(split.to_package, "super");
+            assert_eq!(split.within_package, "Foo");
+        }
+    }
+
+    #[test]
+    fn test_package_that_starts_with_crate_is_local() {
+        // `crate::v1::Foo` would be taken for an `extern_path` type.
+        let files = [
+            make_file("dep.proto", "crate.v1", vec![msg("Foo")], vec![]),
+            make_file("app.proto", "app", vec![msg("Bar")], vec![]),
+        ];
+        let config = CodeGenConfig::default();
+        let ctx = CodeGenContext::new(&files, &config, &config.extern_paths);
+        assert_eq!(
+            ctx.rust_type_relative(".crate.v1.Foo", "crate.v1", 0),
+            Some("Foo".into())
+        );
+        assert_eq!(
+            ctx.rust_type_relative(".crate.v1.Foo", "app", 0),
+            Some("super::crate_::v1::Foo".into())
+        );
+        let split = ctx
+            .rust_type_relative_split(".crate.v1.Foo", "app", 0)
+            .expect("type resolves");
+        assert_eq!(split.to_package, "super::crate_::v1");
+        assert!(!split.is_extern);
+    }
+
+    #[test]
+    fn test_path_keyword_package_below_an_extern_prefix() {
+        let files = [make_file(
+            "dep.proto",
+            "acme.super.v1",
+            vec![msg("Foo")],
+            vec![],
+        )];
+        let config = CodeGenConfig {
+            extern_paths: vec![(".acme".into(), "::acme_protos".into())],
+            ..Default::default()
+        };
+        let ctx = CodeGenContext::new(&files, &config, &config.extern_paths);
+        assert_eq!(
+            ctx.rust_type(".acme.super.v1.Foo"),
+            Some("::acme_protos::super_::v1::Foo")
+        );
+        assert_eq!(
+            resolve_extern_prefix("acme.super.v1", &config.extern_paths),
+            Some("::acme_protos::super_::v1".into())
         );
     }
 

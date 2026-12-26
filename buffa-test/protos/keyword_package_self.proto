@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package kw.self.v1;
+
+message Target {
+  message Nested {
+    int32 id = 1;
+  }
+  string name = 1;
+  Nested nested = 2;
+}
