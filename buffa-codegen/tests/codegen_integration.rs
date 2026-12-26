@@ -2598,7 +2598,9 @@ fn deny_unknown_json_fields_off_by_default() {
 
 #[test]
 fn deny_unknown_json_fields_uses_serdes_attribute_on_the_derive_path() {
-    let content = generate_proto(STRICT_JSON_PROTO, &json_strict());
+    let mut config = json_strict();
+    config.field_attributes = vec![(".t.Plain.value".into(), "#[serde(skip)]".into())];
+    let content = generate_proto(STRICT_JSON_PROTO, &config);
     assert!(content.contains("serde(deny_unknown_fields)"));
 }
 
@@ -2614,6 +2616,42 @@ fn deny_unknown_json_fields_uses_a_strict_arm_in_the_custom_visitor() {
     assert!(content.contains("\"b_name\""));
     // The message with a oneof has no lenient skip left.
     assert!(!content.contains("IgnoredAny"));
+}
+
+/// The loop would always return in its first pass, which clippy denies.
+#[test]
+fn strict_json_impl_of_an_empty_message_has_no_loop() {
+    let proto = r#"syntax = "proto3"; package t; message Empty {}"#;
+    let content = generate_proto(proto, &json_strict());
+    assert!(content.contains("if let Some(key) = map"), "{content}");
+    assert!(!content.contains("while let Some(key)"), "{content}");
+}
+
+#[test]
+fn custom_containers_of_messages_read_their_own_json() {
+    let proto = r#"
+        syntax = "proto3";
+        package t;
+        message M {
+          repeated M list = 1;
+          map<string, M> map = 2;
+        }
+    "#;
+    let in_place = ["::repeated_message", "::deserialize_messages"];
+    let mut config = json_no_views();
+    let content = generate_proto(proto, &config);
+    assert!(in_place.iter().all(|f| content.contains(f)), "{content}");
+
+    config.repeated_fields = vec![(
+        ".".into(),
+        buffa_codegen::RepeatedRepr::Custom("crate::L<*>".into()),
+    )];
+    config.map_fields = vec![(
+        ".".into(),
+        buffa_codegen::MapRepr::Custom("crate::M".into()),
+    )];
+    let content = generate_proto(proto, &config);
+    assert!(!in_place.iter().any(|f| content.contains(f)), "{content}");
 }
 
 #[test]
@@ -2671,13 +2709,52 @@ fn deny_unknown_json_fields_without_json_warns() {
 }
 
 #[test]
+fn accepted_type_name_replaces_the_arm_of_a_reserved_name() {
+    let proto = r#"
+        edition = "2023";
+        package t;
+        option features.message_encoding = DELIMITED;
+        message Item {}
+        message Outer {
+          reserved Item;
+          Item item = 1;
+        }
+    "#;
+    for (accept, reserved_arms) in [(false, 1), (true, 0)] {
+        let mut config = no_views();
+        config.generate_text = true;
+        config.text_accept_delimited_type_names = accept;
+        let content = generate_proto(proto, &config);
+        assert_eq!(
+            content.matches(r#""Item" => dec.skip_value()"#).count(),
+            reserved_arms,
+            "{content}"
+        );
+        assert_eq!(content.contains(r#""item" | "Item" =>"#), accept);
+    }
+}
+
+#[test]
+fn text_accept_delimited_type_names_without_text_warns() {
+    for generate_text in [false, true] {
+        let mut config = no_views();
+        config.text_accept_delimited_type_names = true;
+        config.generate_text = generate_text;
+        let warned = generate_warnings(STRICT_JSON_PROTO, &config)
+            .iter()
+            .any(|w| w.contains("text_accept_delimited_type_names requires generate_text"));
+        assert_eq!(warned, !generate_text);
+    }
+}
+
+#[test]
 fn deny_unknown_json_fields_in_scopes_to_matching_messages() {
     let mut config = json_no_views();
     config.deny_unknown_json_fields_in = vec![(".t.Choice".to_string(), true)];
     let content = generate_proto(STRICT_JSON_PROTO, &config);
-    // Choice (custom visitor) is strict; Plain (derive) keeps the default.
-    assert!(content.contains("::unknown_field("));
-    assert!(!content.contains("deny_unknown_fields"));
+    // Choice is strict; Plain keeps the default.
+    assert_eq!(content.matches("::unknown_field(").count(), 1);
+    assert_eq!(content.matches("IgnoredAny").count(), 1);
 }
 
 #[test]

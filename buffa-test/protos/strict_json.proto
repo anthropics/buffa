@@ -1,10 +1,11 @@
 // Strict JSON unknown-field rejection.
 //
-// `deny_unknown_json_fields_in` names the three `Strict*` messages, so one
-// generated module carries both behaviours: the strict messages cover the
-// derive path (no oneof, no extension ranges), the hand-written-visitor path
-// (a real oneof), and the extension path, while the `Lenient*` siblings are
-// the control for the default.
+// `deny_unknown_json_fields_in` names the `Strict*` messages, so one generated
+// module carries both behaviours: the strict messages cover the generated impl
+// of a plain message, of one with a real oneof, of one with an extension range
+// and of an empty one, and the derive (`build.rs` adds a serde attribute to the
+// `*Derived` messages), while the `Lenient*` siblings are the control for the
+// default.
 //
 // proto2 because extensions require it, and `max_items` gives a field whose
 // JSON name differs from its proto name.
@@ -36,6 +37,16 @@ message StrictExt {
 
 extend StrictExt {
   optional string label = 100;
+}
+
+message StrictEmpty {}
+
+message StrictDerived {
+  optional int32 value = 1;
+}
+
+message LenientDerived {
+  optional int32 value = 1;
 }
 
 message LenientPlain {

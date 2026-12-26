@@ -3,7 +3,7 @@
 
 /// Settings for the code generated from one `.proto` file.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct FileOptions {
@@ -17,8 +17,15 @@ impl ::core::fmt::Debug for FileOptions {
     }
 }
 impl FileOptions {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.FileOptions";
@@ -160,7 +167,7 @@ impl ::buffa::Message for FileOptions {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -205,6 +212,50 @@ impl ::buffa::text::TextFormat for FileOptions {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for FileOptions {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut FileOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct FileOptions")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 0usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct("FileOptions", &[], __visitor)
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for FileOptions {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -235,7 +286,7 @@ pub const __FILE_OPTIONS_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buff
 };
 /// Settings for the code generated from one message.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct MessageOptions {
@@ -249,8 +300,15 @@ impl ::core::fmt::Debug for MessageOptions {
     }
 }
 impl MessageOptions {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.MessageOptions";
@@ -392,7 +450,7 @@ impl ::buffa::Message for MessageOptions {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -437,6 +495,50 @@ impl ::buffa::text::TextFormat for MessageOptions {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for MessageOptions {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut MessageOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct MessageOptions")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 0usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct("MessageOptions", &[], __visitor)
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for MessageOptions {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -467,7 +569,7 @@ pub const __MESSAGE_OPTIONS_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::b
 };
 /// Settings for the code generated from one field.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct FieldOptions {
@@ -481,8 +583,15 @@ impl ::core::fmt::Debug for FieldOptions {
     }
 }
 impl FieldOptions {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.FieldOptions";
@@ -624,7 +733,7 @@ impl ::buffa::Message for FieldOptions {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -669,6 +778,50 @@ impl ::buffa::text::TextFormat for FieldOptions {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for FieldOptions {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut FieldOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct FieldOptions")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 0usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct("FieldOptions", &[], __visitor)
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for FieldOptions {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -699,7 +852,7 @@ pub const __FIELD_OPTIONS_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buf
 };
 /// Settings for the code generated from one oneof.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct OneofOptions {
@@ -713,8 +866,15 @@ impl ::core::fmt::Debug for OneofOptions {
     }
 }
 impl OneofOptions {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.OneofOptions";
@@ -856,7 +1016,7 @@ impl ::buffa::Message for OneofOptions {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -901,6 +1061,50 @@ impl ::buffa::text::TextFormat for OneofOptions {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for OneofOptions {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut OneofOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct OneofOptions")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 0usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct("OneofOptions", &[], __visitor)
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for OneofOptions {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -931,7 +1135,7 @@ pub const __ONEOF_OPTIONS_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buf
 };
 /// Settings for the code generated from one enum.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct EnumOptions {
@@ -945,8 +1149,15 @@ impl ::core::fmt::Debug for EnumOptions {
     }
 }
 impl EnumOptions {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.EnumOptions";
@@ -1088,7 +1299,7 @@ impl ::buffa::Message for EnumOptions {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -1133,6 +1344,50 @@ impl ::buffa::text::TextFormat for EnumOptions {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for EnumOptions {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut EnumOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct EnumOptions")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 0usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct("EnumOptions", &[], __visitor)
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for EnumOptions {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -1163,7 +1418,7 @@ pub const __ENUM_OPTIONS_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buff
 };
 /// Settings for the code generated from one enum value.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct EnumValueOptions {
@@ -1177,8 +1432,15 @@ impl ::core::fmt::Debug for EnumValueOptions {
     }
 }
 impl EnumValueOptions {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/buffa.ext.EnumValueOptions";
@@ -1320,7 +1582,7 @@ impl ::buffa::Message for EnumValueOptions {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 self.__buffa_unknown_fields
                     .push(::buffa::encoding::decode_unknown_field(tag, buf, ctx)?);
@@ -1362,6 +1624,50 @@ impl ::buffa::text::TextFormat for EnumValueOptions {
             return ::core::result::Result::Err(dec.unknown_field());
         }
         ::core::result::Result::Ok(())
+    }
+}
+#[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for EnumValueOptions {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut EnumValueOptions);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct EnumValueOptions")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 0usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct("EnumValueOptions", &[], __visitor)
     }
 }
 #[cfg(feature = "json")]

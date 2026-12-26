@@ -7,7 +7,7 @@ use crate::generated::descriptor::{
 use proc_macro2::{Ident, TokenStream};
 use quote::quote;
 
-use crate::context::CodeGenContext;
+use crate::context::{CodeGenContext, MessageScope};
 use crate::features::ResolvedFeatures;
 use crate::impl_message::{field_bytes_repr, field_string_repr};
 use crate::message::scalar_or_message_type_nested;
@@ -321,6 +321,9 @@ struct VariantInfo {
     /// Custom attributes matched via `CodeGenConfig::field_attributes` on the
     /// variant's fully-qualified path (`{oneof_fqn}.{variant_proto_name}`).
     custom_attrs: TokenStream,
+    /// `#[deprecated]` from the member's `[deprecated = true]`, unless
+    /// `custom_attrs` has one: rustc permits only one per item.
+    deprecated_attr: Option<TokenStream>,
     /// Owned bytes representation for a `bytes` variant (default `Vec<u8>`).
     /// Drives both the variant type and the `arbitrary` shim selection.
     bytes_repr: crate::BytesRepr,
@@ -376,7 +379,7 @@ fn collect_variant_info(
             // Encode/size/JSON-serialize all take &[u8] so Bytes deref-coerces
             // without codegen changes; only decode and JSON-deser need an
             // explicit Vec<u8>→Bytes conversion (see oneof_merge_arm and
-            // oneof_variant_deser_arm).
+            // oneof_variant_deser).
             // Oneof enums live at `__buffa::oneof::<msg_path>::`, which is
             // `2 + (msg_nesting + 1)` levels below the package root
             // (sentinel + `oneof` + one snake-case segment per message in
@@ -410,6 +413,9 @@ fn collect_variant_info(
             let variant_fqn = format!("{proto_fqn}.{oneof_name}.{proto_name}");
             let custom_attrs =
                 CodeGenContext::matching_attributes(&ctx.config.field_attributes, &variant_fqn)?;
+            let deprecated_attr = (crate::message::is_deprecated(ctx, field)
+                && !crate::message::caller_deprecated_attr(ctx, &variant_fqn))
+            .then(|| quote! { #[deprecated] });
             // Recursive variants never make it into the resolved unboxed set
             // (see `resolve_unboxed_variants`), so a variant that an
             // *exact-path* rule names but that is still boxed can only have
@@ -440,6 +446,7 @@ fn collect_variant_info(
                 is_boxed,
                 is_null_value: is_null_value_field(field),
                 custom_attrs,
+                deprecated_attr,
                 bytes_repr,
                 string_repr,
                 pointer_repr: ctx.pointer_repr(&dotted_fqn),
@@ -513,7 +520,9 @@ pub fn generate_oneof_enum(
         .map(|v| {
             let ident = &v.variant_ident;
             let ty = &v.rust_type;
-            let attrs = &v.custom_attrs;
+            let custom_attrs = &v.custom_attrs;
+            let deprecated_attr = &v.deprecated_attr;
+            let attrs = quote! { #deprecated_attr #custom_attrs };
             // The arbitrary crate does not support #[arbitrary(...)] on
             // enum variants — the attribute must be on the inner field.
             // A non-default `bytes`/`string` variant attaches a type-agnostic
@@ -625,8 +634,17 @@ pub fn generate_oneof_enum(
     };
 
     let oneof_fqn = format!("{}.{}", proto_fqn, oneof_name);
-    let oneof_doc =
-        crate::comments::doc_attrs_resolved(ctx.comment(&oneof_fqn), proto_fqn, &ctx.type_map);
+    let oneof_doc = crate::comments::doc_attrs_resolved(
+        ctx.comment(&oneof_fqn),
+        MessageScope {
+            ctx,
+            current_package,
+            proto_fqn,
+            features,
+            // The enum is in `__buffa::oneof::<message>`.
+            nesting: nesting + 3,
+        },
+    );
     let custom_type_attrs =
         CodeGenContext::matching_attributes(&ctx.config.type_attributes, &oneof_fqn)?;
     // An inline (unboxed) message variant can dwarf its siblings, which trips
@@ -748,7 +766,7 @@ fn generate_oneof_serialize(
             // serialize(&self, ..) { match self { .. } } }`, so `Self`
             // resolves to the oneof enum and is the idiomatic spelling
             // (rustc's `clippy::use_self` flags the qualified form).
-            // Contrast `oneof_variant_deser_arm` below, whose constructor
+            // Contrast `oneof_variant_deser` below, whose constructor
             // calls run inside the *message*'s Deserialize impl where
             // `Self` would be wrong.
             if v.is_null_value {
@@ -815,13 +833,15 @@ fn generate_oneof_serialize(
     }
 }
 
-/// Parameters for generating a single oneof variant deserialization match arm.
+/// Parameters for [`oneof_variant_deser`].
 pub(crate) struct OneofVariantDeserInput<'a> {
     pub variant_ident: &'a Ident,
     pub variant_type: &'a TokenStream,
     pub json_name: &'a str,
     pub proto_name: &'a str,
     pub field_type: Type,
+    /// Only consulted for an enum variant.
+    pub is_closed_enum: bool,
     /// See [`null_is_valid_value`] — includes both NullValue and Value types.
     pub null_forward: bool,
     /// Whether the variant is stored in a `Box` in the owned enum (see
@@ -832,9 +852,8 @@ pub(crate) struct OneofVariantDeserInput<'a> {
     /// `is_boxed`.
     pub pointer_repr: &'a crate::PointerRepr,
     pub enum_ident: &'a TokenStream,
-    /// The identifier of the `Option<EnumIdent>` accumulator
-    /// (e.g. `result` or `__oneof_foo`).
-    pub result_var: &'a Ident,
+    /// The `Option<EnumIdent>` to set.
+    pub result: &'a TokenStream,
     /// The proto name of the oneof, for error messages.
     pub oneof_name: &'a str,
 }
@@ -844,9 +863,7 @@ impl OneofVariantDeserInput<'_> {
     ///
     /// Read by the caller assembling a strict terminal arm under
     /// [`CodeGenConfig::deny_unknown_json_fields`](crate::CodeGenConfig::deny_unknown_json_fields),
-    /// so the diagnostic names exactly the set the arms accept. Kept next to
-    /// [`oneof_variant_deser_arm`], which decides one pattern or two from the
-    /// same comparison, so the two cannot disagree.
+    /// so the diagnostic names exactly the set the arms accept.
     pub(crate) fn accepted_keys(&self) -> Vec<String> {
         if self.json_name == self.proto_name {
             vec![self.json_name.to_string()]
@@ -856,39 +873,32 @@ impl OneofVariantDeserInput<'_> {
     }
 }
 
-/// Generate the deserialization match-arm body for one oneof variant.
-///
-/// Returns a `quote!` block that deserializes the value from a map entry and
-/// sets the oneof result variable.
+/// Generate the statements that read one oneof variant's value from a map
+/// entry and set the oneof.
 ///
 /// Handles:
 /// - NullValue special case (JSON null IS the value, not "variant absent")
 /// - Helper path dispatch (for types needing serde helpers like int64)
 /// - NullableDeserializeSeed wrapping (null -> variant not set)
+/// - Enum values that lenient parsing ignores (variant not set)
 /// - Duplicate oneof field detection
-pub(crate) fn oneof_variant_deser_arm(
+pub(crate) fn oneof_variant_deser(
     input: &OneofVariantDeserInput<'_>,
 ) -> Result<TokenStream, CodeGenError> {
     let OneofVariantDeserInput {
         variant_ident,
         variant_type,
         field_type,
+        is_closed_enum,
         null_forward,
         is_boxed,
         pointer_repr,
         enum_ident,
-        result_var,
+        result,
         oneof_name,
         ..
     } = input;
     let dup_err_msg = format!("multiple oneof fields set for '{oneof_name}'");
-    // For boxed variants, the deserialized inner value must be wrapped in the
-    // configured pointer (`Box` by default).
-    let wrapped_v = if *is_boxed {
-        pointer_repr.pointer_new(variant_type, &quote! { v })?
-    } else {
-        quote! { v }
-    };
     // NullValue / Value: JSON `null` IS a valid value for these types,
     // not "variant absent". Deserialize directly without NullableDeserializeSeed
     // so `null` reaches the type's own Deserialize impl.
@@ -898,29 +908,57 @@ pub(crate) fn oneof_variant_deser_arm(
                 ::buffa::json_helpers::DefaultDeserializeSeed::<#variant_type>::new()
             )?;
         };
+        // A boxed variant takes the configured pointer (`Box` by default).
+        let v = if *is_boxed {
+            pointer_repr.pointer_new(variant_type, &quote! { v })?
+        } else {
+            quote! { v }
+        };
         let set = quote! {
-            if #result_var.is_some() {
+            if #result.is_some() {
                 return Err(::serde::de::Error::custom(#dup_err_msg));
             }
-            #result_var = Some(#enum_ident::#variant_ident(#wrapped_v));
+            #result = Some(#enum_ident::#variant_ident(#v));
         };
         (deser, set)
     } else {
-        let deser = if let Some(helper) = serde_helper_path(*field_type) {
+        let deser = if *field_type == Type::TYPE_ENUM {
+            // The helpers of `optional` enum fields, which leave the field
+            // unset for an unknown value under `ignore_unknown_enum_values`.
+            let helper = if *is_closed_enum {
+                quote! { ::buffa::json_helpers::opt_closed_enum }
+            } else {
+                quote! { ::buffa::json_helpers::opt_enum }
+            };
+            let value = crate::message::deser_seed_expr(
+                &quote! { ::core::option::Option<#variant_type> },
+                quote! { #helper::deserialize(d) },
+            );
+            quote! { let v = #value; }
+        } else if let Some(helper) = serde_helper_path(*field_type) {
             // For bytes: json_helpers::bytes::deserialize is generic over
             // T: From<Vec<u8>>; the `-> Result<#variant_type, _>` return
             // type pins T to either Vec<u8> (default) or bytes::Bytes
             // (use_bytes_type). No shim needed.
             quote! {
-                struct _DeserSeed;
-                impl<'de> ::serde::de::DeserializeSeed<'de> for _DeserSeed {
+                struct __BuffaSeed;
+                impl<'de> ::serde::de::DeserializeSeed<'de> for __BuffaSeed {
                     type Value = #variant_type;
                     fn deserialize<__D: ::serde::Deserializer<'de>>(self, d: __D) -> ::core::result::Result<#variant_type, __D::Error> {
                         #helper::deserialize(d)
                     }
                 }
                 let v: ::core::option::Option<#variant_type> = map.next_value_seed(
-                    ::buffa::json_helpers::NullableDeserializeSeed(_DeserSeed)
+                    ::buffa::json_helpers::NullableDeserializeSeed(__BuffaSeed)
+                )?;
+            }
+        } else if *is_boxed {
+            let pointer = pointer_repr.pointer_type(variant_type)?;
+            quote! {
+                let v: ::core::option::Option<#pointer> = map.next_value_seed(
+                    ::buffa::json_helpers::NullableDeserializeSeed(
+                        ::buffa::json_helpers::BoxedMessageSeed::<#variant_type, _>::new()
+                    )
                 )?;
             }
         } else {
@@ -934,22 +972,18 @@ pub(crate) fn oneof_variant_deser_arm(
         };
         let set = quote! {
             if let Some(v) = v {
-                if #result_var.is_some() {
+                if #result.is_some() {
                     return Err(::serde::de::Error::custom(#dup_err_msg));
                 }
-                #result_var = Some(#enum_ident::#variant_ident(#wrapped_v));
+                #result = Some(#enum_ident::#variant_ident(v));
             }
         };
         (deser, set)
     };
 
-    // Accept both json_name and proto_name.
-    let patterns = input.accepted_keys();
     Ok(quote! {
-        #(#patterns)|* => {
-            #deser
-            #set_result
-        }
+        #deser
+        #set_result
     })
 }
 

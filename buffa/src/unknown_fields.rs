@@ -25,6 +25,13 @@ impl UnknownFields {
         Self { fields: Vec::new() }
     }
 
+    /// Creates an empty set with room for `capacity` fields.
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
+        Self {
+            fields: Vec::with_capacity(capacity),
+        }
+    }
+
     /// Returns `true` if no unknown fields have been recorded.
     pub fn is_empty(&self) -> bool {
         self.fields.is_empty()
@@ -37,6 +44,18 @@ impl UnknownFields {
 
     /// Appends an unknown field.
     pub fn push(&mut self, field: UnknownField) {
+        self.fields.push(field);
+    }
+
+    /// Appends an unknown field, making room for it alone if it is the first.
+    ///
+    /// `Vec` would make room for four, which costs the most memory in input
+    /// made of many groups with one field each.
+    #[doc(hidden)]
+    pub fn push_compact(&mut self, field: UnknownField) {
+        if self.fields.is_empty() {
+            self.fields.reserve_exact(1);
+        }
         self.fields.push(field);
     }
 
@@ -89,11 +108,34 @@ impl UnknownFields {
     /// Returns [`DecodeError`](crate::DecodeError) if `data` contains a
     /// malformed tag, truncated field, or exceeds the recursion limit or
     /// unknown-field limit.
-    pub fn decode_from_slice(mut data: &[u8]) -> Result<Self, crate::DecodeError> {
+    pub fn decode_from_slice(data: &[u8]) -> Result<Self, crate::DecodeError> {
+        let limit = core::cell::Cell::new(crate::DEFAULT_UNKNOWN_FIELD_LIMIT);
+        Self::decode_with_context(
+            data,
+            crate::DecodeContext::new(crate::RECURSION_LIMIT, &limit),
+        )
+    }
+
+    /// Like [`decode_from_slice`](Self::decode_from_slice), but as the fields
+    /// of a group, which takes a level and a slot of `field_limit` itself.
+    ///
+    /// What this accepts, a default decode of the message around the group
+    /// accepts too, if `field_limit` is the default and the message has no
+    /// other unknown fields.
+    pub(crate) fn decode_in_group(
+        data: &[u8],
+        field_limit: &core::cell::Cell<usize>,
+    ) -> Result<Self, crate::DecodeError> {
+        let ctx = crate::DecodeContext::new(crate::RECURSION_LIMIT, field_limit);
+        ctx.register_unknown_field()?;
+        Self::decode_with_context(data, ctx.descend()?)
+    }
+
+    fn decode_with_context(
+        mut data: &[u8],
+        ctx: crate::DecodeContext<'_>,
+    ) -> Result<Self, crate::DecodeError> {
         use crate::encoding::{decode_unknown_field, Tag};
-        use crate::message::{DecodeContext, DEFAULT_UNKNOWN_FIELD_LIMIT, RECURSION_LIMIT};
-        let limit = core::cell::Cell::new(DEFAULT_UNKNOWN_FIELD_LIMIT);
-        let ctx = DecodeContext::new(RECURSION_LIMIT, &limit);
         let mut out = Self::new();
         while !data.is_empty() {
             let tag = Tag::decode(&mut data)?;
@@ -188,7 +230,7 @@ pub enum UnknownFieldData {
 }
 
 impl UnknownFieldData {
-    fn wire_type_value(&self) -> u64 {
+    pub(crate) fn wire_type_value(&self) -> u64 {
         match self {
             Self::Varint(_) => 0,
             Self::Fixed64(_) => 1,
@@ -226,6 +268,17 @@ impl<'a> arbitrary::Arbitrary<'a> for UnknownFields {
 mod tests {
     use super::*;
     use crate::encoding::MAX_FIELD_NUMBER;
+
+    #[test]
+    fn decoded_group_with_one_field_has_no_spare_capacity() {
+        // Field 1 is a group that holds field 2, a varint.
+        let fields = UnknownFields::decode_from_slice(&[0x0b, 0x10, 0x01, 0x0c]).unwrap();
+        let UnknownFieldData::Group(group) = &fields.fields[0].data else {
+            panic!("expected a group");
+        };
+        assert_eq!(group.fields.len(), 1);
+        assert_eq!(group.fields.capacity(), 1);
+    }
 
     /// A message that preserves unknown fields holds an `UnknownFields`, so it
     /// can be a `HashSet` or `HashMap` key only if this type is `Eq + Hash`.

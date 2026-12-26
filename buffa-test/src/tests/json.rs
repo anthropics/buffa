@@ -552,6 +552,32 @@ fn test_proto2_closed_enum_json_null_defaults() {
 }
 
 #[test]
+fn test_open_enum_json_rejects_null_elements() {
+    use crate::json_types::EnumCollections;
+
+    for ignore_unknown_enum_values in [false, true] {
+        let opts = buffa::json::JsonParseOptions::new()
+            .ignore_unknown_enum_values(ignore_unknown_enum_values);
+        buffa::json::with_json_parse_options(&opts, || {
+            for json in [
+                r#"{"colors":["RED",null]}"#,
+                r#"{"colorsByName":{"a":null}}"#,
+            ] {
+                assert!(
+                    serde_json::from_str::<EnumCollections>(json).is_err(),
+                    "accepted {json}, lenient={ignore_unknown_enum_values}"
+                );
+            }
+
+            let nulls: EnumCollections =
+                serde_json::from_str(r#"{"nulls":[null],"nullsByName":{"a":null}}"#).unwrap();
+            assert_eq!(nulls.nulls.len(), 1);
+            assert_eq!(nulls.nulls_by_name.len(), 1);
+        });
+    }
+}
+
+#[test]
 fn test_proto2_closed_enum_json_rejects_null_elements() {
     use crate::p2json::ClosedEnumJson;
 
@@ -741,4 +767,83 @@ fn test_json_mixed_value_field_null_forwarding() {
     let decoded: MixedOneofAndFields = serde_json::from_str("{}").unwrap();
     assert!(!decoded.dynamic.is_set());
     let _ = NullValue::NULL_VALUE; // silence unused import if not needed
+}
+
+#[test]
+fn messages_named_like_generated_helpers_round_trip() {
+    use crate::json_types::{__buffa::oneof::_s, _S, _V};
+
+    let json = r#"{"value":1,"items":[{"value":2,"text":"a"}],"visitor":{"value":3}}"#;
+    let message: _S = serde_json::from_str(json).unwrap();
+    assert!(matches!(&message.kind, Some(_s::Kind::Visitor(v)) if v.value == 3));
+    let first: &_V = &message.items[0];
+    assert_eq!(first.value, 2);
+    assert_eq!(serde_json::to_string(&message).unwrap(), json);
+
+    let json = r#"{"nested":{},"items":[{"byName":{"a":{}}}]}"#;
+    let message: crate::json_types::__Visitor = serde_json::from_str(json).unwrap();
+    assert!(message.items[0].by_name.contains_key("a"));
+    assert_eq!(serde_json::to_string(&message).unwrap(), json);
+}
+
+#[test]
+fn test_json_flattened_message_field() {
+    use crate::json_types::Scalar;
+    use buffa::{Inline, MessageField};
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Outer {
+        id: i32,
+        #[serde(flatten)]
+        boxed: MessageField<Scalar, Box<Scalar>>,
+    }
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct OuterInline {
+        id: i32,
+        #[serde(flatten)]
+        inline: MessageField<Scalar, Inline<Scalar>>,
+    }
+
+    let json = r#"{"id":1,"int32Val":2}"#;
+    let outer: Outer = serde_json::from_str(json).unwrap();
+    assert_eq!((outer.id, outer.boxed.int32_val), (1, 2));
+    assert_eq!(serde_json::to_string(&outer).unwrap(), json);
+    let outer: OuterInline = serde_json::from_str(json).unwrap();
+    assert_eq!((outer.id, outer.inline.int32_val), (1, 2));
+    assert_eq!(serde_json::to_string(&outer).unwrap(), json);
+}
+
+#[test]
+fn test_json_nested_messages_fit_the_stack() {
+    use crate::json_types::Deep;
+
+    assert!(std::mem::size_of::<Deep>() > 3000);
+    // Close to `serde_json`'s limit of 128 nested values.
+    for (open, close, levels) in [
+        (r#"{"singular":"#, "}", 125),
+        (r#"{"member":"#, "}", 125),
+        (r#"{"repeated":["#, "]}", 62),
+        (r#"{"byName":{"":"#, "}}", 62),
+        (r#"{"byNumber":{"1":"#, "}}", 62),
+        (r#"{"list":{"items":["#, "]}}", 41),
+    ] {
+        let json = format!("{}{{}}{}", open.repeat(levels), close.repeat(levels));
+        std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || serde_json::from_str::<Deep>(&json).map(drop))
+            .unwrap()
+            .join()
+            .unwrap()
+            .unwrap();
+    }
+}
+
+#[test]
+fn test_json_message_must_be_an_object_with_distinct_keys() {
+    use crate::json_types::{MixedOneofAndFields, Scalar};
+
+    assert!(serde_json::from_str::<Scalar>("[1]").is_err());
+    assert!(serde_json::from_str::<Scalar>(r#"{"int32Val":1,"int32_val":1}"#).is_err());
+    assert!(serde_json::from_str::<MixedOneofAndFields>(r#"{"id":1,"id":1}"#).is_err());
+    assert!(serde_json::from_str::<MixedOneofAndFields>(r#"{"num":1,"num":null}"#).is_err());
 }

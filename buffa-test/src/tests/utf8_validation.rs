@@ -5,6 +5,7 @@ macro_rules! bytes_defaults_test {
     ($test:ident, $module:ident) => {
         #[test]
         fn $test() {
+            use crate::$module::__buffa::view::RequiredBytesDefaultsView;
             use crate::$module::RequiredBytesDefaults;
 
             let mut msg = RequiredBytesDefaults::default();
@@ -16,6 +17,14 @@ macro_rules! bytes_defaults_test {
                 RequiredBytesDefaults::decode_from_slice(&wire).unwrap(),
                 msg
             );
+
+            // LEGACY_REQUIRED defaults reach the view too, including the
+            // string normalized to bytes.
+            let view = RequiredBytesDefaultsView::decode_view(&[]).unwrap();
+            assert_eq!(view.raw_text, "café\n".as_bytes());
+            assert_eq!(view.blob, &[0, 255]);
+            assert_eq!(view.checked, "checked");
+            assert_eq!(view.to_owned_message().unwrap(), msg);
 
             msg.raw_text = Default::default();
             msg.blob = Default::default();
@@ -119,6 +128,47 @@ fn user_can_validate_or_trust() {
     // SAFETY: we just constructed this from valid UTF-8 above.
     let s = unsafe { std::str::from_utf8_unchecked(&raw_bytes) };
     assert_eq!(s, "valid utf-8");
+}
+
+#[test]
+fn view_to_dynamic_keeps_string_that_is_not_utf8() {
+    use crate::vtable_unvalidated_string::{Name, NameView};
+    use buffa_descriptor::reflect::ReflectMessage;
+
+    let msg = Name {
+        raw: Some(vec![0xFF]),
+        checked: Some("valid".to_string()),
+        ..Default::default()
+    };
+    let wire = msg.encode_to_vec();
+    let dynamic = NameView::decode_view(&wire).unwrap().to_dynamic();
+    assert_eq!(
+        Name::decode_from_slice(&dynamic.encode_to_vec()).unwrap(),
+        msg
+    );
+}
+
+#[test]
+fn to_dynamic_keeps_the_messages_around_an_undecodable_field() {
+    use crate::vtable_unvalidated_string::{Name, NameView};
+    use buffa_descriptor::reflect::ReflectMessage;
+
+    // A `raw` that isn't UTF-8, and an `alias` extension that is cut off.
+    for field in [&[0x0A, 1, 0xFF][..], &[0xA2, 0x06, 1, 0x08]] {
+        let inner = Name::decode_from_slice(field).unwrap();
+        let msg = Name {
+            child: inner.clone().into(),
+            children: vec![inner.clone()],
+            by_key: [("key".to_string(), inner)].into_iter().collect(),
+            ..Default::default()
+        };
+        let wire = msg.encode_to_vec();
+        let view = NameView::decode_view(&wire).unwrap();
+        for dynamic in [msg.to_dynamic(), view.to_dynamic()] {
+            assert!(dynamic.unknown_fields().is_empty());
+            assert_eq!(dynamic.encode_to_vec(), wire);
+        }
+    }
 }
 
 #[test]

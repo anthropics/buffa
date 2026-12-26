@@ -133,6 +133,15 @@ fn generate_message_with_nesting(
             message_name: proto_fqn.to_string(),
         });
     }
+    // Its items live only in `__buffa_unknown_fields`, which the MessageSet
+    // snippets in `generate_message_impl` read and write unconditionally, so
+    // a MessageSet that drops unknown fields could hold no data and its
+    // generated impls would name a field the struct does not have.
+    if is_message_set && !ctx.preserve_unknown_fields(proto_fqn) {
+        return Err(CodeGenError::MessageSetWithoutUnknownFields {
+            message_name: proto_fqn.to_string(),
+        });
+    }
 
     // Nested enums — prefixed simple name, emitted inside the message's
     // module.
@@ -144,11 +153,9 @@ fn generate_message_with_nesting(
             let enum_fqn = format!("{}.{}", proto_fqn, enum_name);
             let enum_rust_name = ctx.config.prefixed_type_name(enum_name);
             crate::enumeration::generate_enum(
-                ctx,
+                scope.nested(&enum_fqn, features),
                 e,
                 &enum_rust_name,
-                &enum_fqn,
-                features,
                 resolver,
             )
         })
@@ -405,18 +412,16 @@ fn generate_message_with_nesting(
     // Does this message have real (non-synthetic) oneofs?
     let has_real_oneofs = !oneof_struct_fields.is_empty();
 
-    // Messages declaring `extensions N to M;` accept `"[...]"` JSON keys.
-    // With only `#[derive(Deserialize)]`, serde's flatten already routes them
-    // to the wrapper's Deserialize — but that path buffers every unclaimed
-    // key first. The custom impl matches them inline.
-
-    // When serde is enabled and the message has oneofs, we generate a custom
-    // Deserialize impl so that duplicate-oneof-field and null-value errors
-    // propagate correctly (serde's #[serde(flatten)] + Option<T> swallows them).
-    // Extension ranges also force the custom impl so `"[...]"` keys are
-    // handled inline without buffering.
+    // Messages get a generated Deserialize impl, see
+    // `generate_custom_deserialize`. Only a message with serde attributes from
+    // the user derives it, because the generated impl can't honour them. Oneofs
+    // and extension ranges always need the generated impl: the derive would
+    // flatten them, which swallows errors in a oneof and buffers every
+    // extension key.
     let needs_custom_deserialize = ctx.config.generate_json
-        && (has_real_oneofs || (has_extension_ranges && ctx.preserve_unknown_fields(proto_fqn)));
+        && (has_real_oneofs
+            || (has_extension_ranges && ctx.preserve_unknown_fields(proto_fqn))
+            || !has_user_serde_attribute(ctx, msg, proto_fqn)?);
 
     // Per-message JSON strictness: the derive path turns it into a serde
     // attribute, the custom visitor into a strict terminal arm. Both ask
@@ -760,10 +765,13 @@ fn generate_message_with_nesting(
     } else {
         (TokenStream::new(), TokenStream::new())
     };
-    let own_lazy_top = if ctx.config.generate_views && ctx.config.lazy_views {
-        crate::lazy_view::generate_lazy_view_with_nesting(scope, msg, rust_name)?
+    let (own_lazy_top, own_lazy_oneofs) = if ctx.config.generate_views && ctx.config.lazy_views {
+        (
+            crate::lazy_view::generate_lazy_view_with_nesting(scope, msg, rust_name)?,
+            crate::lazy_view::generate_lazy_oneof_enums(scope, msg, &oneof_idents)?,
+        )
     } else {
-        TokenStream::new()
+        (TokenStream::new(), TokenStream::new())
     };
 
     // Wrap ancillary streams in this message's `pub mod {snake_name}`.
@@ -771,11 +779,12 @@ fn generate_message_with_nesting(
     // at `view::FooView`, `Foo.Bar`'s at `view::foo::BarView`); oneof and
     // view-oneof enums sit *inside* it (so `Foo`'s oneof `kind` is at
     // `oneof::foo::Kind`).
-    let wrap = |body: TokenStream| -> TokenStream {
+    let wrap = |attr: &TokenStream, body: TokenStream| -> TokenStream {
         if body.is_empty() {
             return TokenStream::new();
         }
         quote! {
+            #attr
             pub mod #mod_ident {
                 #[allow(unused_imports)]
                 use super::*;
@@ -783,14 +792,38 @@ fn generate_message_with_nesting(
             }
         }
     };
-    let oneof_tree = wrap(quote! { #(#oneof_enums)* #nested_oneof_tree });
-    let view_oneof_tree = wrap(quote! { #own_view_oneofs #nested_view_oneof_tree });
+    // The impls and derives beside a oneof enum name its variants. The guard
+    // for a deprecated one goes on the module, because `derive(Arbitrary)` and
+    // a derive the caller attaches take no lint attribute of their own. The
+    // module holds generated code only. (The table codec's `OneofEnum` impl is
+    // emitted beside the message, so `table_codec.rs` guards it there.)
+    let oneof_mod_allow = if has_deprecated_oneof_member(ctx, msg, proto_fqn) {
+        quote! { #[allow(deprecated)] }
+    } else {
+        TokenStream::new()
+    };
+    let no_attr = TokenStream::new();
+    let oneof_tree = wrap(
+        &oneof_mod_allow,
+        quote! { #(#oneof_enums)* #nested_oneof_tree },
+    );
+    let view_oneof_tree = wrap(
+        &oneof_mod_allow,
+        quote! { #own_view_oneofs #nested_view_oneof_tree },
+    );
     let view_tree = {
-        let nested_wrapped = wrap(nested_view_tree);
+        let nested_wrapped = wrap(&no_attr, nested_view_tree);
         quote! { #own_view_top #nested_wrapped }
     };
     let lazy_view_tree = {
-        let nested_wrapped = wrap(nested_lazy_view_tree);
+        // This module also holds the lazy views of the nested messages, so it
+        // takes the guard only where it has oneof enums of this message.
+        let attr = if own_lazy_oneofs.is_empty() {
+            &no_attr
+        } else {
+            &oneof_mod_allow
+        };
+        let nested_wrapped = wrap(attr, quote! { #own_lazy_oneofs #nested_lazy_view_tree });
         quote! { #own_lazy_top #nested_wrapped }
     };
 
@@ -833,8 +866,7 @@ fn generate_message_with_nesting(
         }
     };
 
-    let message_doc =
-        crate::comments::doc_attrs_resolved(ctx.comment(proto_fqn), proto_fqn, &ctx.type_map);
+    let message_doc = crate::comments::doc_attrs_resolved(ctx.comment(proto_fqn), scope);
 
     // Scoped #[allow(non_snake_case)] for messages whose emitted member
     // names are non-snake (verbatim camelCase protos, or the collision
@@ -873,8 +905,15 @@ fn generate_message_with_nesting(
         #custom_default_impl
 
         impl #name_ident {
-            /// Protobuf type URL for this message, for use with `Any::pack` and
-            /// `Any::unpack_if`.
+            /// Protobuf type URL for this message, the same as
+            /// [`::buffa::MessageName::TYPE_URL`].
+            ///
+            /// Most callers want `Any::pack_message`, which packs under this URL,
+            /// and `Any::unpack_message`, which matches the message's full name
+            /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+            /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+            /// whole URL, prefix included, so it returns `Ok(None)` for this
+            /// message packed under another prefix.
             ///
             /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
             pub const TYPE_URL: &'static str = #type_url;
@@ -1062,9 +1101,9 @@ fn collect_natural_reexports(
         // Nested-message views: `__buffa::view::<msg>::BarView` → `BarView`.
         // The owned-view wrapper rides along: `BarOwnedView` → `BarOwnedView`.
         for nested in non_map_nested {
-            let nested_rust_name = ctx
-                .config
-                .prefixed_type_name(nested.name.as_deref().unwrap_or(""));
+            let nested_name = nested.name.as_deref().unwrap_or("");
+            let nested_rust_name = ctx.config.prefixed_type_name(nested_name);
+            let nested_fqn = format!("{proto_fqn}.{nested_name}");
             let view_ident = format_ident!("{nested_rust_name}View");
             candidates.push(ReexportCandidate {
                 name: view_ident.to_string(),
@@ -1073,7 +1112,7 @@ fn collect_natural_reexports(
                     views_gate,
                 ),
             });
-            let owned_view_ident = format_ident!("{nested_rust_name}OwnedView");
+            let owned_view_ident = ctx.owned_view_ident(&nested_fqn, &nested_rust_name);
             candidates.push(ReexportCandidate {
                 name: owned_view_ident.to_string(),
                 tokens: crate::feature_gates::cfg_block(
@@ -1102,6 +1141,29 @@ fn collect_natural_reexports(
                     views_gate,
                 ),
             });
+        }
+        // Lazy view oneof enums: `__buffa::lazy_view::<msg>::Kind` → `KindLazyView`.
+        // A nested message `Kind` keeps that name for its own lazy view.
+        if ctx.config.lazy_views {
+            for (idx, fields) in crate::lazy_view::oneof_groups(msg) {
+                let Some(enum_ident) = oneof_idents.get(&idx) else {
+                    continue;
+                };
+                if !crate::lazy_view::has_lazy_variant(scope, &fields) {
+                    continue;
+                }
+                let lazy_ident = format_ident!("{}LazyView", enum_ident);
+                if candidates.iter().any(|c| lazy_ident == c.name) {
+                    continue;
+                }
+                candidates.push(ReexportCandidate {
+                    name: lazy_ident.to_string(),
+                    tokens: crate::feature_gates::cfg_block(
+                        quote! { #inline pub use #lazy_view_prefix #enum_ident as #lazy_ident; },
+                        views_gate,
+                    ),
+                });
+            }
         }
     }
 
@@ -1134,15 +1196,37 @@ pub(crate) fn emit_surviving_reexports(
     out
 }
 
-// ── Custom Deserialize for messages with oneofs ──────────────────────────────
-//
-// serde's `#[serde(flatten)]` on `Option<T>` silently swallows deserialization
-// errors from `T::deserialize`, converting them to `None`.  This prevents
-// oneof duplicate-field rejection from propagating.  For messages that contain
-// at least one real oneof, we generate a hand-written `Deserialize` impl that
-// handles oneof fields inline in the message visitor.
+/// Whether `type_attribute`, `message_attribute` or `field_attribute` puts a
+/// serde attribute on the message or one of its fields.
+fn has_user_serde_attribute(
+    ctx: &CodeGenContext,
+    msg: &DescriptorProto,
+    proto_fqn: &str,
+) -> Result<bool, CodeGenError> {
+    let config = &ctx.config;
+    let mut attrs = CodeGenContext::matching_attributes(&config.type_attributes, proto_fqn)?;
+    attrs.extend(CodeGenContext::matching_attributes(
+        &config.message_attributes,
+        proto_fqn,
+    )?);
+    for field in &msg.field {
+        let field_fqn = format!("{proto_fqn}.{}", field.name.as_deref().unwrap_or(""));
+        attrs.extend(CodeGenContext::matching_attributes(
+            &config.field_attributes,
+            &field_fqn,
+        )?);
+    }
+    Ok(attrs.to_string().contains("serde"))
+}
 
-/// Generate a custom `Deserialize` impl for a message that has oneofs.
+// ── Generated Deserialize ────────────────────────────────────────────────────
+
+/// Generate the `Deserialize` impl of a message.
+///
+/// It reads each field straight into the message (`deserialize_in_place`), and
+/// a nested message straight into its place in the parent. serde's derive
+/// passes messages by value, which takes several times their size in stack at
+/// each level of nesting.
 ///
 /// Regular fields are deserialized using the same serde helpers as the
 /// derive-based approach.  Oneof fields are handled inline with
@@ -1165,27 +1249,14 @@ fn generate_custom_deserialize(
         nesting,
         ..
     } = scope;
-    let mut field_vars = Vec::new();
-    let mut match_arms = Vec::new();
-    let mut field_inits = Vec::new();
-    // Every JSON key the arms below accept, in arm order.
-    let mut accepted_keys: Vec<String> = Vec::new();
-
-    // Regular (non-oneof) fields.
+    let mut arms = Vec::new();
     for field in &msg.field {
-        if is_real_oneof_member(field) {
-            continue;
+        if !is_real_oneof_member(field) {
+            arms.push(custom_deser_regular_field(scope, msg, field, resolver)?);
         }
-        let field_tokens = custom_deser_regular_field(scope, msg, field, resolver)?;
-        field_vars.push(field_tokens.var_decl);
-        match_arms.push(field_tokens.arm);
-        field_inits.push(field_tokens.field_init);
-        accepted_keys.extend(field_tokens.accepted_keys);
     }
-
-    // Oneof groups.
     for (idx, oneof) in msg.oneof_decl.iter().enumerate() {
-        let result = custom_deser_oneof_group(
+        arms.extend(custom_deser_oneof_group(
             ctx,
             msg,
             idx,
@@ -1197,70 +1268,62 @@ fn generate_custom_deserialize(
             resolver,
             oneof_idents,
             nesting,
-        )?;
-        let Some(oneof_tokens) = result else {
-            continue;
-        };
-        field_vars.push(oneof_tokens.var_decl);
-        match_arms.extend(oneof_tokens.arms);
-        field_inits.push(oneof_tokens.field_init);
-        accepted_keys.extend(oneof_tokens.accepted_keys);
+        )?);
     }
+    let field_count = arms.len();
+    let accepted_keys: Vec<&String> = arms.iter().flat_map(|(keys, _)| keys).collect();
+    let match_arms = arms.iter().enumerate().map(|(i, (keys, read))| {
+        let name = &keys[0];
+        let i = proc_macro2::Literal::usize_unsuffixed(i);
+        quote! {
+            #(#keys)|* => {
+                ::buffa::json_helpers::check_duplicate(&mut __seen[#i], #name)?;
+                #read
+            }
+        }
+    });
 
-    // `"[pkg.ext]"` keys — collect the decoded UnknownField records in a
-    // local Vec, then push into `__r.__buffa_unknown_fields` after `__r` is
-    // built below (it doesn't exist yet inside the match loop).
+    // `"[pkg.ext]"` keys.
     // Emitted only when the message declares `extensions N to M;` AND
     // preserve_unknown_fields is on (otherwise there's nowhere to store them).
-    let (ext_var, ext_arm, ext_init) =
-        if has_extension_ranges && ctx.preserve_unknown_fields(proto_fqn) {
-            let proto_fqn_lit = proto_fqn;
-            let var = quote! {
-                let mut __ext_records: ::buffa::alloc::vec::Vec<::buffa::UnknownField>
-                    = ::buffa::alloc::vec::Vec::new();
-            };
-            // Both brackets, matching `deserialize_extension_key`'s own
-            // `strip_prefix('[')?.strip_suffix(']')?`. A key like `"[oops"`
-            // is not an extension key, so it must fall through to the
-            // terminal arm rather than be swallowed here: under
-            // `deny_unknown_json_fields` that is the difference between
-            // rejecting it and silently accepting it, and in the lenient case
-            // the fall-through is also cheaper — an `IgnoredAny` skip instead
-            // of buffering the value.
-            //
-            // The value is buffered with `BufferedValue`, never with
-            // `serde_json::Value`'s own `Deserialize`: see
-            // `buffa::json_helpers::buffered`.
-            let arm = quote! {
-                __k if __k.starts_with('[') && __k.ends_with(']') => {
-                    let ::buffa::json_helpers::buffered::BufferedValue(__v) =
-                        map.next_value()?;
-                    match ::buffa::extension_registry::deserialize_extension_key(
-                        #proto_fqn_lit, __k, __v,
-                    ) {
-                        ::core::option::Option::Some(::core::result::Result::Ok(__recs)) => {
-                            for __rec in __recs {
-                                __ext_records.push(__rec);
-                            }
+    let ext_arm = if has_extension_ranges && ctx.preserve_unknown_fields(proto_fqn) {
+        let proto_fqn_lit = proto_fqn;
+        // Both brackets, matching `deserialize_extension_key`'s own
+        // `strip_prefix('[')?.strip_suffix(']')?`. A key like `"[oops"`
+        // is not an extension key, so it must fall through to the
+        // terminal arm rather than be swallowed here: under
+        // `deny_unknown_json_fields` that is the difference between
+        // rejecting it and silently accepting it, and in the lenient case
+        // the fall-through is also cheaper — an `IgnoredAny` skip instead
+        // of buffering the value.
+        //
+        // The value is buffered with `BufferedValue`, never with
+        // `serde_json::Value`'s own `Deserialize`: see
+        // `buffa::json_helpers::buffered`.
+        quote! {
+            __k if __k.starts_with('[') && __k.ends_with(']') => {
+                let ::buffa::json_helpers::buffered::BufferedValue(__v) =
+                    map.next_value()?;
+                match ::buffa::extension_registry::deserialize_extension_key(
+                    #proto_fqn_lit, __k, __v,
+                ) {
+                    ::core::option::Option::Some(::core::result::Result::Ok(__recs)) => {
+                        for __rec in __recs {
+                            __r.__buffa_unknown_fields.push(__rec);
                         }
-                        ::core::option::Option::Some(::core::result::Result::Err(__e)) => {
-                            return ::core::result::Result::Err(
-                                <__A::Error as ::serde::de::Error>::custom(__e),
-                            );
-                        }
-                        ::core::option::Option::None => {}
                     }
+                    ::core::option::Option::Some(::core::result::Result::Err(__e)) => {
+                        return ::core::result::Result::Err(
+                            <__A::Error as ::serde::de::Error>::custom(__e),
+                        );
+                    }
+                    ::core::option::Option::None => {}
                 }
-            };
-            let init = quote! {
-                for __rec in __ext_records {
-                    __r.__buffa_unknown_fields.push(__rec);
-                }
-            };
-            (var, arm, init)
-        } else {
-            (quote! {}, quote! {}, quote! {})
-        };
+            }
+        }
+    } else {
+        quote! {}
+    };
 
     // Terminal arm for keys no field, oneof variant or extension arm claimed.
     //
@@ -1273,13 +1336,12 @@ fn generate_custom_deserialize(
     // Lenient (the default) skips the value with `IgnoredAny`, which costs no
     // allocation.
     let terminal_arm = if scope.deny_unknown_json_fields() {
-        let accepted = &accepted_keys;
         quote! {
             __unknown => {
                 return ::core::result::Result::Err(
                     <__A::Error as ::serde::de::Error>::unknown_field(
                         __unknown,
-                        &[#(#accepted),*],
+                        &[#(#accepted_keys),*],
                     ),
                 );
             }
@@ -1288,8 +1350,28 @@ fn generate_custom_deserialize(
         quote! { _ => { map.next_value::<::serde::de::IgnoredAny>()?; } }
     };
 
-    // Assemble the impl block. The non-snake allow covers the `__f_<name>` /
-    // `__oneof_<name>` locals bound inside the visitor.
+    // `Serialize` writes a message with a flattened field (a oneof, or the
+    // extensions) as a map, so read it as one. If a user's type flattens the
+    // message, this also passes every key that is left to the terminal arm, and
+    // not only the listed ones.
+    let deserialize = if oneof_idents.is_empty() && ext_arm.is_empty() {
+        let name = name_ident.to_string();
+        quote! { deserialize_struct(#name, &[#(#accepted_keys),*], __visitor) }
+    } else {
+        quote! { deserialize_map(__visitor) }
+    };
+
+    // The strict terminal arm returns. If it is the only arm, a loop would trip
+    // `clippy::never_loop`.
+    let for_each_key = if arms.is_empty() && ext_arm.is_empty() && scope.deny_unknown_json_fields()
+    {
+        quote! { if }
+    } else {
+        quote! { while }
+    };
+
+    // Assemble the impl block. The non-snake allow covers the fields that the
+    // visitor names.
     let expecting_msg = format!("struct {name_ident}");
     let non_snake_attr = ctx.message_non_snake_attr(msg);
     let deprecated_field_allow = deprecated_field_allow(ctx, msg, proto_fqn);
@@ -1299,23 +1381,31 @@ fn generate_custom_deserialize(
         #deprecated_field_allow
         impl<'de> ::serde::Deserialize<'de> for #name_ident {
             fn deserialize<__D: ::serde::Deserializer<'de>>(d: __D) -> ::core::result::Result<Self, __D::Error> {
-                struct _V;
-                impl<'de> ::serde::de::Visitor<'de> for _V {
-                    type Value = #name_ident;
+                let mut __r = <Self as ::core::default::Default>::default();
+                <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+                Ok(__r)
+            }
+
+            fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+                d: __D,
+                place: &mut Self,
+            ) -> ::core::result::Result<(), __D::Error> {
+                struct __BuffaVisitor<'a>(&'a mut #name_ident);
+                impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                    type Value = ();
 
                     fn expecting(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
                         f.write_str(#expecting_msg)
                     }
 
-                    #[allow(clippy::field_reassign_with_default)]
                     fn visit_map<__A: ::serde::de::MapAccess<'de>>(
                         self,
                         mut map: __A,
-                    ) -> ::core::result::Result<#name_ident, __A::Error> {
-                        #(#field_vars)*
-                        #ext_var
+                    ) -> ::core::result::Result<(), __A::Error> {
+                        let __r = self.0;
+                        let mut __seen = [false; #field_count];
 
-                        while let Some(key) = map.next_key::<::buffa::alloc::string::String>()? {
+                        #for_each_key let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()? {
                             match key.as_str() {
                                 #(#match_arms)*
                                 #ext_arm
@@ -1323,16 +1413,12 @@ fn generate_custom_deserialize(
                             }
                         }
 
-                        // Start from the struct's Default (which may be a
-                        // custom impl honouring proto2 [default = ...]
-                        // annotations), then overwrite fields present in JSON.
-                        let mut __r = <#name_ident as ::core::default::Default>::default();
-                        #(#field_inits)*
-                        #ext_init
-                        Ok(__r)
+                        Ok(())
                     }
                 }
-                d.deserialize_map(_V)
+                ::buffa::Message::clear(place);
+                let __visitor = __BuffaVisitor(place);
+                d.#deserialize
             }
         }
     })
@@ -1342,14 +1428,14 @@ fn generate_custom_deserialize(
 ///
 /// Produces a block expression:
 /// ```ignore
-/// { struct _S; impl DeserializeSeed for _S { ... } map.next_value_seed(_S)? }
+/// { struct __BuffaSeed; impl DeserializeSeed for __BuffaSeed { ... } map.next_value_seed(__BuffaSeed)? }
 /// ```
 /// where the body of `deserialize` is `inner`, which should return
 /// `Result<rust_type, __D::Error>` using `d` as the deserializer binding.
-fn deser_seed_expr(rust_type: &TokenStream, inner: TokenStream) -> TokenStream {
+pub(crate) fn deser_seed_expr(rust_type: &TokenStream, inner: TokenStream) -> TokenStream {
     quote! {{
-        struct _S;
-        impl<'de> ::serde::de::DeserializeSeed<'de> for _S {
+        struct __BuffaSeed;
+        impl<'de> ::serde::de::DeserializeSeed<'de> for __BuffaSeed {
             type Value = #rust_type;
             fn deserialize<__D: ::serde::Deserializer<'de>>(self, d: __D)
                 -> ::core::result::Result<#rust_type, __D::Error>
@@ -1357,117 +1443,77 @@ fn deser_seed_expr(rust_type: &TokenStream, inner: TokenStream) -> TokenStream {
                 #inner
             }
         }
-        map.next_value_seed(_S)?
+        map.next_value_seed(__BuffaSeed)?
     }}
 }
 
-/// The variable declaration, match arm and field initializer for one regular
-/// (non-oneof) field in a custom `Deserialize` impl.
-///
-/// `accepted_keys` lists the JSON keys the arm matches (the field's JSON name
-/// and, when it differs, its proto name), so the terminal arm emitted under
-/// [`CodeGenConfig::deny_unknown_json_fields`](crate::CodeGenConfig::deny_unknown_json_fields)
-/// can report the same set serde's derive would.
-struct CustomDeserField {
-    var_decl: TokenStream,
-    arm: TokenStream,
-    field_init: TokenStream,
-    accepted_keys: Vec<String>,
-}
+/// The JSON keys of a field (its JSON name, then its proto name if that
+/// differs), and the statements that read its value from `map` into `__r`.
+type DeserArm = (Vec<String>, TokenStream);
 
-/// One oneof group's contribution to a custom `Deserialize` visitor: one
-/// arm per variant, and the keys those arms accept (see [`CustomDeserField`]).
-struct CustomDeserOneof {
-    var_decl: TokenStream,
-    arms: Vec<TokenStream>,
-    field_init: TokenStream,
-    accepted_keys: Vec<String>,
-}
-
-/// Emit the variable declaration, match arm and field initializer for one
-/// regular (non-oneof) field of a custom `Deserialize` impl, together with
-/// the JSON keys that arm accepts.
+/// One regular (non-oneof) field's arm of a generated `Deserialize` impl.
 fn custom_deser_regular_field(
     scope: MessageScope<'_>,
     msg: &DescriptorProto,
     field: &crate::generated::descriptor::FieldDescriptorProto,
     resolver: &crate::imports::ImportResolver,
-) -> Result<CustomDeserField, CodeGenError> {
+) -> Result<DeserArm, CodeGenError> {
     let MessageScope { ctx, features, .. } = scope;
     let field_name = field
         .name
         .as_deref()
         .ok_or(CodeGenError::MissingField("field.name"))?;
     let json_name = field.json_name.as_deref().unwrap_or(field_name);
-    // The local is derived from the *resolved* Rust name so renamed-mode
-    // output stays free of non_snake_case warnings.
-    let var_ident = format_ident!(
-        "__f_{}",
-        ctx.field_rust_name(field_name, field.number.unwrap_or(0))
-    );
     let field_ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
 
     let info = classify_field(scope, msg, field, resolver)?;
     let rust_type = &info.rust_type;
 
     let field_features = crate::features::resolve_field(ctx, field, features);
-    let (with_module, null_deser) = field_deser_modules(
-        crate::impl_message::effective_type(ctx, field, features),
-        &info,
-        &field_features,
-    );
+    let field_type = crate::impl_message::effective_type(ctx, field, features);
+    let is_message = matches!(field_type, Type::TYPE_MESSAGE | Type::TYPE_GROUP);
+    let (with_module, null_deser) = field_deser_modules(field_type, &info, &field_features);
 
-    // Deserialization expression for the field value.
-    let deser_expr = if is_value_field(field, info.is_repeated, info.is_map) {
+    let read_with = |deserialize: TokenStream| {
+        quote! {
+            ::buffa::__next_value_into!(map, __r.#field_ident, #rust_type, #deserialize);
+        }
+    };
+    let read = if is_value_field(field, info.is_repeated, info.is_map) {
         // MessageField<Value> must forward null to Value::deserialize
         // rather than treating it as "field absent".
-        let inner = quote! { ::buffa::json_helpers::message_field_always_present(d) };
-        deser_seed_expr(rust_type, inner)
+        read_with(quote! { ::buffa::json_helpers::message_field_always_present })
+    } else if matches!(info.map_value_type, Some(Type::TYPE_MESSAGE))
+        && match with_module {
+            // A custom map reads itself, as it writes itself.
+            None => {
+                !info.map_key_custom_string && !matches!(info.map_repr, crate::MapRepr::Custom(_))
+            }
+            Some(module) => module == "::buffa::json_helpers::string_key_map",
+        }
+    {
+        read_with(quote! { ::buffa::json_helpers::string_key_map::deserialize_messages })
     } else if let Some(module) = with_module {
         let module_path: syn::Path = syn::parse_str(module)
             .map_err(|_| CodeGenError::InvalidTypePath(module.to_string()))?;
-        let inner = quote! { #module_path::deserialize(d) };
-        deser_seed_expr(rust_type, inner)
+        read_with(quote! { #module_path::deserialize })
+    } else if is_message && info.is_repeated && !info.is_map && !info.is_custom_list {
+        read_with(quote! { ::buffa::json_helpers::repeated_message })
     } else if null_deser.is_some() {
         // repeated / map without a specific helper -> null_as_default
-        let inner = quote! { ::buffa::json_helpers::null_as_default(d) };
-        deser_seed_expr(rust_type, inner)
+        read_with(quote! { ::buffa::json_helpers::null_as_default })
     } else {
-        quote! { map.next_value::<#rust_type>()? }
+        quote! { ::buffa::json_helpers::next_value_into(&mut map, &mut __r.#field_ident)?; }
     };
-
-    // Match arm accepting both json_name and proto_name. `accepted_keys`
-    // lists the same two names.
-    let (arm, accepted_keys) = if json_name != field_name {
-        (
-            quote! { #json_name | #field_name => { #var_ident = Some(#deser_expr); } },
-            vec![json_name.to_string(), field_name.to_string()],
-        )
-    } else {
-        (
-            quote! { #json_name => { #var_ident = Some(#deser_expr); } },
-            vec![json_name.to_string()],
-        )
-    };
-
-    let var_decl = quote! { let mut #var_ident: ::core::option::Option<#rust_type> = None; };
-    // Overwrite only if present — missing fields keep the struct's Default
-    // (which honours proto2 [default = X], unlike <T>::default()).
-    let field_init = quote! {
-        if let ::core::option::Option::Some(v) = #var_ident { __r.#field_ident = v; }
-    };
-    Ok(CustomDeserField {
-        var_decl,
-        arm,
-        field_init,
-        accepted_keys,
-    })
+    let mut keys = vec![json_name.to_string()];
+    if json_name != field_name {
+        keys.push(field_name.to_string());
+    }
+    Ok((keys, read))
 }
 
-/// Emit the variable declaration, match arms, and field initializer for one
-/// oneof group in a custom `Deserialize` impl.
-///
-/// Returns `None` if the oneof has no real (non-synthetic) fields.
+/// One oneof group's arms of a generated `Deserialize` impl, one per variant.
+/// A oneof without real (non-synthetic) fields has none.
 #[allow(clippy::too_many_arguments)]
 fn custom_deser_oneof_group(
     ctx: &CodeGenContext,
@@ -1481,7 +1527,7 @@ fn custom_deser_oneof_group(
     resolver: &crate::imports::ImportResolver,
     oneof_idents: &std::collections::HashMap<usize, Ident>,
     nesting: usize,
-) -> Result<Option<CustomDeserOneof>, CodeGenError> {
+) -> Result<Vec<DeserArm>, CodeGenError> {
     let oneof_name = oneof
         .name
         .as_deref()
@@ -1489,16 +1535,12 @@ fn custom_deser_oneof_group(
 
     let enum_ident = match oneof_idents.get(&idx) {
         Some(id) => id.clone(),
-        None => return Ok(None),
+        None => return Ok(Vec::new()),
     };
 
-    let var_ident = format_ident!("__oneof_{}", ctx.oneof_rust_name(oneof_name));
     let field_ident = ctx.oneof_ident(oneof_name);
 
-    let var_decl =
-        quote! { let mut #var_ident: ::core::option::Option<#oneof_prefix #enum_ident> = None; };
     let mut arms = Vec::new();
-    let mut accepted_keys = Vec::new();
 
     for field in &msg.field {
         if !is_real_oneof_member(field) || field.oneof_index != Some(idx as i32) {
@@ -1511,7 +1553,7 @@ fn custom_deser_oneof_group(
         let json_name = field.json_name.as_deref().unwrap_or(proto_name);
         let variant_ident = crate::oneof::oneof_variant_ident(proto_name);
         let field_type = crate::impl_message::effective_type(ctx, field, features);
-        // bytes_fields override: feeds #variant_type into the _DeserSeed
+        // bytes_fields override: feeds #variant_type into the __BuffaSeed
         // return type, which pins the generic T in json_helpers::bytes::
         // deserialize to Bytes (vs the Vec<u8> default). No downstream
         // shim needed — the helper is generic over T: From<Vec<u8>>.
@@ -1542,24 +1584,21 @@ fn custom_deser_oneof_group(
             json_name,
             proto_name,
             field_type,
+            is_closed_enum: is_closed_enum(&crate::features::resolve_field(ctx, field, features)),
             null_forward: crate::oneof::null_is_valid_value(field),
             is_boxed: crate::oneof::variant_boxed(ctx, field_type, &variant_fqn),
             pointer_repr: &variant_pointer_repr,
             enum_ident: &qualified_enum,
-            result_var: &var_ident,
+            result: &quote! { __r.#field_ident },
             oneof_name,
         };
-        accepted_keys.extend(deser_input.accepted_keys());
-        arms.push(crate::oneof::oneof_variant_deser_arm(&deser_input)?);
+        arms.push((
+            deser_input.accepted_keys(),
+            crate::oneof::oneof_variant_deser(&deser_input)?,
+        ));
     }
 
-    let field_init = quote! { __r.#field_ident = #var_ident; };
-    Ok(Some(CustomDeserOneof {
-        var_decl,
-        arms,
-        field_init,
-        accepted_keys,
-    }))
+    Ok(arms)
 }
 
 /// Returns `true` for singular `google.protobuf.Value` fields.
@@ -1607,6 +1646,9 @@ pub(crate) struct FieldInfo {
     /// the wrong type.
     struct_field_type: TokenStream,
     is_repeated: bool,
+    /// Whether a `repeated` field is stored in a collection that the user
+    /// supplies, not in a `Vec`.
+    is_custom_list: bool,
     is_map: bool,
     /// Whether the field's resolved presence is explicit: proto3 `optional`
     /// scalars and proto2 `optional` (non-required) scalars, which use
@@ -1658,6 +1700,9 @@ pub(crate) struct FieldInfo {
     /// features — that field is TYPE_MESSAGE so the overlay doesn't fire.
     /// See `map_serde_module`.
     map_value_enum_closed: Option<bool>,
+    /// Whether the field's enum type, or a map's value enum type, is
+    /// `google.protobuf.NullValue`, whose JSON form is `null`.
+    is_null_value: bool,
     /// `true` when the map **key** is proto `string` *and* a custom
     /// `string_type` representation is configured for the field. The JSON
     /// `proto_map` module stringifies keys via `Display` / `FromStr`, which a
@@ -1843,8 +1888,8 @@ pub(crate) fn classify_field(
     // Self-referential struct fields (e.g. DescriptorProto.nested_type) can
     // use `Self` in the struct declaration. Only message-typed, non-map
     // fields qualify. `rust_type` stays concrete for the serde-deserialize
-    // path — that codegen runs inside `impl Visitor for _V` where `Self`
-    // means `_V`, not the message.
+    // path — that codegen runs inside `impl Visitor for __BuffaVisitor` where `Self`
+    // means `__BuffaVisitor`, not the message.
     let self_fqn = format!(".{proto_fqn}");
     let is_self_ref = field.type_name.as_deref() == Some(self_fqn.as_str()) && !is_map;
     let struct_field_type = if is_self_ref {
@@ -1883,6 +1928,11 @@ pub(crate) fn classify_field(
     } else {
         None
     };
+    let is_null_value = if is_map {
+        map_value_type_name == Some(".google.protobuf.NullValue")
+    } else {
+        crate::oneof::is_null_value_field(field)
+    };
 
     let map_string_is_custom = !map_string_repr.is_default();
     let map_key_custom_string = map_key_type == Some(Type::TYPE_STRING) && map_string_is_custom;
@@ -1892,6 +1942,7 @@ pub(crate) fn classify_field(
         rust_type,
         struct_field_type,
         is_repeated,
+        is_custom_list: !repeated_repr.is_default(),
         is_map,
         is_optional,
         is_required,
@@ -1904,6 +1955,7 @@ pub(crate) fn classify_field(
         is_wkt_wrapper,
         map_value_is_wkt_wrapper,
         map_value_enum_closed,
+        is_null_value,
         map_key_custom_string,
         map_value_custom_string,
         inner_opt_type,
@@ -2034,12 +2086,8 @@ fn generate_field(
 
     let field_fqn = format!("{}.{}", proto_fqn, field_name);
     let tag_line = format!("Field {field_number}: `{field_name}`");
-    let doc = crate::comments::doc_attrs_with_tag_resolved(
-        ctx.comment(&field_fqn),
-        &tag_line,
-        proto_fqn,
-        &ctx.type_map,
-    );
+    let doc =
+        crate::comments::doc_attrs_with_tag_resolved(ctx.comment(&field_fqn), &tag_line, scope);
     let serde_attr = if ctx.config.generate_json {
         serde_field_attr(ctx, field, field_name, &info, features)
     } else {
@@ -2055,7 +2103,7 @@ fn generate_field(
     // wins. Either source marks the field and its `with_*` setter, and either
     // one makes the generated items that visit this message's fields need a
     // guard, so neither the field nor the setter can be reached quietly.
-    let option_deprecated = is_deprecated(field);
+    let option_deprecated = is_deprecated(ctx, field);
     let caller_deprecated = caller_deprecated_attr(ctx, &field_fqn);
     let deprecated_attr =
         (option_deprecated && !caller_deprecated).then(|| quote! { #[deprecated] });
@@ -2118,7 +2166,7 @@ fn generate_field(
         tokens,
         ident: rust_name,
         setter,
-        debug_redact: is_debug_redacted(field),
+        debug_redact: is_hidden_in_debug(scope, field),
         deprecated: option_deprecated || caller_deprecated,
     }))
 }
@@ -2134,6 +2182,17 @@ pub(crate) fn is_map_field(
 /// annotated `[debug_redact = true]`. Interpolated into `format_args!` as the
 /// format string, so it must not contain `{` or `}`.
 pub(crate) const DEBUG_REDACT_PLACEHOLDER: &str = "[REDACTED]";
+
+/// True when generated `Debug` output must hide this field of `scope`'s
+/// message. That includes the payload of an `Any`, which can hold
+/// `debug_redact` fields in encoded form.
+pub(crate) fn is_hidden_in_debug(
+    scope: MessageScope<'_>,
+    field: &crate::generated::descriptor::FieldDescriptorProto,
+) -> bool {
+    is_debug_redacted(field)
+        || (scope.proto_fqn == "google.protobuf.Any" && field.number == Some(2))
+}
 
 /// True when the field carries `[debug_redact = true]`, i.e. its value must
 /// not appear in generated `Debug` output.
@@ -2151,9 +2210,8 @@ pub(crate) fn is_debug_redacted(
 /// `[deprecated = true]`, or from a `#[deprecated]` that the caller attaches
 /// with `field_attribute`. `field_fqn` is `<message FQN>.<field name>`.
 ///
-/// `field` is a struct field of the message. A member of a real oneof is a
-/// variant of the oneof enum, which the option does not mark and which takes
-/// its `field_attribute` under `<message FQN>.<oneof name>.<field name>`.
+/// `field` is a struct field of the message. For a member of a real oneof, which
+/// is a variant of the oneof enum, use [`oneof_member_is_deprecated`].
 ///
 /// Every other generated way to reach the field carries a bare `#[deprecated]`
 /// when this holds: the `with_*` setter, the field on the view structs, the
@@ -2163,16 +2221,62 @@ pub(crate) fn field_is_deprecated(
     field: &crate::generated::descriptor::FieldDescriptorProto,
     field_fqn: &str,
 ) -> bool {
-    is_deprecated(field) || caller_deprecated_attr(ctx, field_fqn)
+    is_deprecated(ctx, field) || caller_deprecated_attr(ctx, field_fqn)
 }
 
-/// True when the field carries `[deprecated = true]`.
-pub(crate) fn is_deprecated(field: &crate::generated::descriptor::FieldDescriptorProto) -> bool {
-    field
-        .options
-        .as_option()
-        .and_then(|o| o.deprecated)
-        .unwrap_or(false)
+/// [`field_is_deprecated`] for a member of the real oneof `oneof_name`: true when
+/// its variant of the owned oneof enum ends up `#[deprecated]`. The variant
+/// takes its `field_attribute` under `<message FQN>.<oneof name>.<field name>`.
+///
+/// The variant of the view oneof enum, and of the lazy view's own enum where it
+/// has one, carries a bare `#[deprecated]` when this holds.
+pub(crate) fn oneof_member_is_deprecated(
+    ctx: &CodeGenContext,
+    field: &crate::generated::descriptor::FieldDescriptorProto,
+    proto_fqn: &str,
+    oneof_name: &str,
+) -> bool {
+    let name = field.name.as_deref().unwrap_or_default();
+    field_is_deprecated(ctx, field, &format!("{proto_fqn}.{oneof_name}.{name}"))
+}
+
+/// The name of the real oneof that `field` is a member of, if it is one.
+fn real_oneof_name<'a>(
+    msg: &'a DescriptorProto,
+    field: &crate::generated::descriptor::FieldDescriptorProto,
+) -> Option<&'a str> {
+    if !crate::impl_message::is_real_oneof_member(field) {
+        return None;
+    }
+    let idx = usize::try_from(field.oneof_index?).ok()?;
+    msg.oneof_decl.get(idx)?.name.as_deref()
+}
+
+/// Whether a oneof enum of `msg` has a variant that ends up `#[deprecated]`.
+fn has_deprecated_oneof_member(
+    ctx: &CodeGenContext,
+    msg: &DescriptorProto,
+    proto_fqn: &str,
+) -> bool {
+    msg.field.iter().any(|f| {
+        real_oneof_name(msg, f)
+            .is_some_and(|oneof| oneof_member_is_deprecated(ctx, f, proto_fqn, oneof))
+    })
+}
+
+/// True when the field carries `[deprecated = true]` and
+/// [`CodeGenConfig::deprecated_markers`](crate::CodeGenConfig::deprecated_markers)
+/// is on.
+pub(crate) fn is_deprecated(
+    ctx: &CodeGenContext,
+    field: &crate::generated::descriptor::FieldDescriptorProto,
+) -> bool {
+    ctx.config.deprecated_markers
+        && field
+            .options
+            .as_option()
+            .and_then(|o| o.deprecated)
+            .unwrap_or(false)
 }
 
 /// True when a caller-supplied `field_attribute` that matches `fqn` already
@@ -2298,7 +2402,7 @@ pub(crate) fn default_names_deprecated_value(
 }
 
 /// Whether generated code for `msg` touches anything marked deprecated: one of
-/// its own non-oneof fields (from the option or from a caller's
+/// its own fields or oneof members (from the option or from a caller's
 /// `field_attribute`), a struct field holding a oneof (from a caller's
 /// `oneof_struct_field_attribute`), or an enum variant named by a field's
 /// `[default = …]`.
@@ -2307,13 +2411,10 @@ fn references_deprecated(ctx: &CodeGenContext, msg: &DescriptorProto, proto_fqn:
     msg.field.iter().any(|f| {
         if crate::impl_message::is_real_oneof_member(f) {
             // The member is a variant; the struct field is its oneof's.
-            return !oneof_rules.is_empty()
-                && f.oneof_index
-                    .and_then(|idx| msg.oneof_decl.get(usize::try_from(idx).ok()?))
-                    .and_then(|oneof| oneof.name.as_deref())
-                    .is_some_and(|name| {
-                        rules_deprecate(oneof_rules, &format!("{proto_fqn}.{name}"))
-                    });
+            return real_oneof_name(msg, f).is_some_and(|oneof| {
+                oneof_member_is_deprecated(ctx, f, proto_fqn, oneof)
+                    || rules_deprecate(oneof_rules, &format!("{proto_fqn}.{oneof}"))
+            });
         }
         let field_fqn = format!("{proto_fqn}.{}", f.name.as_deref().unwrap_or_default());
         field_is_deprecated(ctx, f, &field_fqn) || default_names_deprecated_value(ctx, f)
@@ -2337,9 +2438,9 @@ fn references_deprecated(ctx: &CodeGenContext, msg: &DescriptorProto, proto_fqn:
 /// the guard to per-field statements would touch every statement builder in
 /// `impl_message.rs`.
 ///
-/// A deprecated oneof member is neither marked nor guarded here;
-/// `examples/addressbook`, whose variant is marked through `field_attribute`,
-/// needs its module-level `#[allow(deprecated)]` for that reason.
+/// The impls and derives on a oneof enum sit in the oneof's module, which has a
+/// guard of its own (see [`has_deprecated_oneof_member`]). The exception is the
+/// table codec's `OneofEnum` impl, which `table_codec.rs` guards.
 pub(crate) fn deprecated_field_allow(
     ctx: &CodeGenContext,
     msg: &DescriptorProto,
@@ -2606,9 +2707,9 @@ fn field_deser_modules(
     } else if info.is_repeated {
         repeated_serde_module(field_type, info, features)
     } else if info.is_optional {
-        optional_serde_module(field_type, features)
+        optional_serde_module(field_type, info, features)
     } else {
-        singular_serde_module(field_type, features)
+        singular_serde_module(field_type, info, features)
     };
 
     let null_deser = if with_module.is_none() && (info.is_repeated || info.is_map) {
@@ -2655,6 +2756,9 @@ fn value_needs_proto_json(ty: Type) -> bool {
 /// Open-enum map values keep `map_enum` for its ignore-unknown-values
 /// filtering behavior (a `JsonParseOptions` feature proto_map doesn't have).
 ///
+/// `google.protobuf.NullValue` values use `map_null_value` (or
+/// `bytes_key_null_value_map`), which writes each value as `null`.
+///
 /// Values that are `google.protobuf.*Value` wrappers also use `proto_map`
 /// (or `proto_str_key_map` for a custom string key): their JSON is a bare
 /// scalar, so the derived serde path would accept `null` as a value, which
@@ -2673,6 +2777,8 @@ fn map_serde_module(info: &FieldInfo) -> Option<&'static str> {
     if matches!(info.map_key_type, Some(Type::TYPE_BYTES)) {
         return Some(if matches!(info.map_value_type, Some(Type::TYPE_BYTES)) {
             "::buffa::json_helpers::bytes_key_bytes_val_map"
+        } else if info.is_null_value && info.map_value_enum_closed == Some(false) {
+            "::buffa::json_helpers::bytes_key_null_value_map"
         } else {
             "::buffa::json_helpers::bytes_key_map"
         });
@@ -2689,6 +2795,8 @@ fn map_serde_module(info: &FieldInfo) -> Option<&'static str> {
     if let Some(closed) = info.map_value_enum_closed {
         return Some(if closed {
             "::buffa::json_helpers::map_closed_enum"
+        } else if info.is_null_value {
+            "::buffa::json_helpers::map_null_value"
         } else {
             "::buffa::json_helpers::map_enum"
         });
@@ -2753,6 +2861,8 @@ fn repeated_serde_module(
         // Enums need ignore_unknown_enum_values filtering.
         Type::TYPE_ENUM => Some(if is_closed_enum(features) {
             "::buffa::json_helpers::repeated_closed_enum"
+        } else if info.is_null_value {
+            "::buffa::json_helpers::repeated_null_value"
         } else {
             "::buffa::json_helpers::repeated_enum"
         }),
@@ -2771,7 +2881,11 @@ fn repeated_serde_module(
 }
 
 /// Serde module for explicit-presence (optional) fields.
-fn optional_serde_module(field_type: Type, features: &ResolvedFeatures) -> Option<&'static str> {
+fn optional_serde_module(
+    field_type: Type,
+    info: &FieldInfo,
+    features: &ResolvedFeatures,
+) -> Option<&'static str> {
     match field_type {
         Type::TYPE_INT32 | Type::TYPE_SINT32 | Type::TYPE_SFIXED32 => {
             Some("::buffa::json_helpers::opt_int32")
@@ -2786,6 +2900,8 @@ fn optional_serde_module(field_type: Type, features: &ResolvedFeatures) -> Optio
         Type::TYPE_BYTES => Some("::buffa::json_helpers::opt_bytes"),
         Type::TYPE_ENUM => Some(if is_closed_enum(features) {
             "::buffa::json_helpers::opt_closed_enum"
+        } else if info.is_null_value {
+            "::buffa::json_helpers::opt_null_value"
         } else {
             "::buffa::json_helpers::opt_enum"
         }),
@@ -2794,7 +2910,11 @@ fn optional_serde_module(field_type: Type, features: &ResolvedFeatures) -> Optio
 }
 
 /// Serde module for singular (non-optional, non-repeated) fields.
-fn singular_serde_module(field_type: Type, features: &ResolvedFeatures) -> Option<&'static str> {
+fn singular_serde_module(
+    field_type: Type,
+    info: &FieldInfo,
+    features: &ResolvedFeatures,
+) -> Option<&'static str> {
     match field_type {
         Type::TYPE_BOOL => Some("::buffa::json_helpers::proto_bool"),
         Type::TYPE_STRING => Some("::buffa::json_helpers::proto_string"),
@@ -2811,6 +2931,8 @@ fn singular_serde_module(field_type: Type, features: &ResolvedFeatures) -> Optio
         Type::TYPE_BYTES => Some("::buffa::json_helpers::bytes"),
         Type::TYPE_ENUM => Some(if is_closed_enum(features) {
             "::buffa::json_helpers::closed_enum"
+        } else if info.is_null_value {
+            "::buffa::json_helpers::null_value"
         } else {
             "::buffa::json_helpers::proto_enum"
         }),

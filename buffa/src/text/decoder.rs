@@ -36,6 +36,10 @@ pub struct TextDecoder<'a> {
     /// [`ParseErrorKind::ElementMemoryLimitExceeded`] for the amplification
     /// it bounds.
     elem_remaining: usize,
+    /// Nesting depth of the `Any` and extension values being read. Each is
+    /// read into a message by value, which takes stack in proportion to the
+    /// size of its struct.
+    expansion_depth: u32,
 }
 
 impl<'a> TextDecoder<'a> {
@@ -45,6 +49,7 @@ impl<'a> TextDecoder<'a> {
             tok: Tokenizer::new(input),
             last_name_pos: 0,
             elem_remaining: crate::DEFAULT_ELEMENT_MEMORY_LIMIT,
+            expansion_depth: 0,
         }
     }
 
@@ -87,21 +92,43 @@ impl<'a> TextDecoder<'a> {
     /// effect is that a textproto scalar list above roughly
     /// `DEFAULT_ELEMENT_MEMORY_LIMIT / size_of::<T>()` elements is refused
     /// where the equivalent binary payload is not.
-    fn charge_element<T>(&mut self) -> Result<(), ParseError> {
-        let cost = core::mem::size_of::<T>();
+    pub(crate) fn charge_element<T>(&mut self) -> Result<(), ParseError> {
+        self.charge_elements::<T>(1)
+    }
+
+    /// Charge `count` elements of type `T` against the budget.
+    pub(crate) fn charge_elements<T>(&mut self, count: usize) -> Result<(), ParseError> {
+        let cost = core::mem::size_of::<T>().saturating_mul(count);
         if cost > self.elem_remaining {
-            return Err(self
-                .tok
-                .err_here(ParseErrorKind::ElementMemoryLimitExceeded));
+            return Err(self.element_memory_error());
         }
         self.elem_remaining -= cost;
         Ok(())
+    }
+
+    /// How many elements of type `T` the budget still has room for.
+    pub(crate) fn elements_left<T>(&self) -> usize {
+        self.elem_remaining / core::mem::size_of::<T>()
+    }
+
+    /// The error for input that needs more than the budget.
+    pub(crate) fn element_memory_error(&self) -> ParseError {
+        self.tok
+            .err_here(ParseErrorKind::ElementMemoryLimitExceeded)
     }
 
     /// Construct a parse error at a token's position.
     #[inline]
     fn err_at(&self, tok: &Token<'_>, kind: ParseErrorKind) -> ParseError {
         let (line, col) = self.tok.line_col(tok.pos);
+        ParseError::new(line, col, kind)
+    }
+
+    /// Like [`err_at`](Self::err_at), but shifts the position by `offset`
+    /// bytes into `tok.raw` (for errors reported by the unescaper).
+    #[inline]
+    fn err_at_in_token(&self, tok: &Token<'_>, offset: usize, kind: ParseErrorKind) -> ParseError {
+        let (line, col) = self.tok.line_col(tok.pos + offset);
         ParseError::new(line, col, kind)
     }
 
@@ -456,14 +483,11 @@ impl<'a> TextDecoder<'a> {
     /// UTF-8.
     pub fn read_string(&mut self) -> Result<Cow<'a, str>, ParseError> {
         let tok = self.read_scalar(ScalarKind::String)?;
-        unescape_str(tok.raw).map_err(|e| {
-            self.err_at(
-                &tok,
-                match e {
-                    UnescapeError::InvalidUtf8 => ParseErrorKind::InvalidUtf8,
-                    UnescapeError::BadEscape(why) => ParseErrorKind::InvalidString(why),
-                },
-            )
+        unescape_str(tok.raw).map_err(|e| match e {
+            UnescapeError::InvalidUtf8 => self.err_at(&tok, ParseErrorKind::InvalidUtf8),
+            UnescapeError::BadEscape { reason, offset } => {
+                self.err_at_in_token(&tok, offset, ParseErrorKind::InvalidString(reason))
+            }
         })
     }
 
@@ -476,10 +500,10 @@ impl<'a> TextDecoder<'a> {
         let tok = self.read_scalar(ScalarKind::String)?;
         unescape(tok.raw).map_err(|e| {
             // unescape (byte-level) never returns InvalidUtf8.
-            let UnescapeError::BadEscape(why) = e else {
+            let UnescapeError::BadEscape { reason, offset } = e else {
                 unreachable!("unescape is byte-level")
             };
-            self.err_at(&tok, ParseErrorKind::InvalidString(why))
+            self.err_at_in_token(&tok, offset, ParseErrorKind::InvalidString(reason))
         })
     }
 
@@ -731,8 +755,22 @@ impl<'a> TextDecoder<'a> {
         let url = normalize_bracket_name(name).ok_or_else(|| self.unknown_field())?;
         let entry =
             crate::type_registry::global_text_any(&url).ok_or_else(|| self.unknown_field())?;
-        let bytes = (entry.text_merge)(self)?;
+        let bytes = self.read_expansion(entry.text_merge)?;
         Ok((url, bytes))
+    }
+
+    /// Run `read`, which reads the value of an `Any` or an extension.
+    fn read_expansion<T>(
+        &mut self,
+        read: impl FnOnce(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<T, ParseError> {
+        if self.expansion_depth >= crate::type_registry::MAX_OWN_EXPANSION_DEPTH {
+            return Err(self.tok.err_here(ParseErrorKind::RecursionLimitExceeded));
+        }
+        self.expansion_depth += 1;
+        let result = read(self);
+        self.expansion_depth -= 1;
+        result
     }
 
     /// Parse an extension bracket body: the `[pkg.ext] { ... }` form.
@@ -768,7 +806,7 @@ impl<'a> TextDecoder<'a> {
         if entry.extendee != extendee {
             return Err(self.unknown_field());
         }
-        (entry.text_merge)(self, entry.number)
+        self.read_expansion(|dec| (entry.text_merge)(dec, entry.number))
     }
 
     /// Consume a field's value without interpreting it.
@@ -1610,5 +1648,18 @@ mod tests {
         let err = decode_from_str::<TestMsg>("i: 1\ni: notanumber").unwrap_err();
         assert_eq!(err.line, 2);
         assert!(matches!(err.kind, ParseErrorKind::UnexpectedToken { .. }));
+    }
+
+    #[test]
+    fn invalid_escape_in_second_concatenated_literal() {
+        let err = decode_from_str::<TestMsg>(
+            r#"s: "abc"
+  "def\q""#,
+        )
+        .unwrap_err();
+        assert!(matches!(err.kind, ParseErrorKind::InvalidString(_)));
+        assert_eq!(err.line, 2);
+        // `"def\q"` — column of `\` (1-based scalar count).
+        assert_eq!(err.col, 7);
     }
 }

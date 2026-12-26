@@ -201,16 +201,19 @@ The macro pulls in `OUT_DIR/<dotted.pkg>.mod.rs`, which in turn includes the per
 | `.generate_views(bool)` | `true` | Generate zero-copy view types |
 | `.generate_json(bool)` | `false` | Generate serde Serialize/Deserialize for proto3 JSON |
 | `.generate_text(bool)` | `false` | Generate `impl buffa::text::TextFormat` for textproto encoding/decoding |
+| `.text_accept_delimited_type_names(bool)` | `false` | Also parse the type name that buffa 0.9 and earlier wrote for some editions `DELIMITED` fields; the output is unchanged. See [Text format](#text-format-textproto) |
 | `.deny_unknown_json_fields(bool)` | `false` | Reject unknown keys when parsing JSON instead of ignoring them; see [Unknown fields in JSON](#unknown-fields-in-json) |
 | `.deny_unknown_json_fields_in(&[...])` | — | Reject unknown JSON keys for matching messages and the messages nested in them (proto-path prefixes), on top of the global setting. Rules can only enable |
 | `.preserve_unknown_fields(bool)` | `true` | Preserve unknown fields for round-trip fidelity |
 | `.preserve_unknown_fields_in(&[...])` | — | Re-enable unknown-field preservation for matching messages and the messages nested in them (proto-path prefixes). Pair with `.preserve_unknown_fields(false)` to keep the memory savings globally while selected types still round-trip; see [Path-scoped re-enable](#path-scoped-re-enable) |
+| `.reject_wire_type_mismatch(bool)` | `false` | Return an error for a field with an unexpected wire type, rather than treat it as unknown; see [Unexpected wire types](#unexpected-wire-types) |
 | `.override_feature_in(path, feature)` | — | Apply a path-scoped editions feature override to the compiled descriptors — for protos you cannot modify; see [Enums](#enumvaluet--type-safe-open-enums) for the `enum_type` override's semantics |
 | `.open_enums_in(&[...])` | — | Shorthand for `override_feature_in(path, FeatureOverride::EnumType(EnumTypeOverride::Open))` per path: treat matching closed enums (or closed enum fields) as open in generated Rust (`EnumValue<E>`) |
 | `.generate_with_setters(bool)` | `true` | Emit `with_<name>()` builder-style setters for explicit-presence fields |
+| `.deprecated_markers(bool)` | `true` | Mark `[deprecated = true]` fields, oneof variants and enum values with `#[deprecated]`; see [`[deprecated = true]` and `#[deprecated]`](#deprecated--true-and-deprecated) |
 | `.map_entries_omit_defaults(bool)` | `false` | Encode map entries as prost does: an entry's key or value at its default is left out, the entry itself is kept. Each crate's types encode as that crate was generated; the well-known types and `DynamicMessage` write both. For multi-entry maps to match prost's bytes, also use `.map_type(MapRepr::BTreeMap)` where prost used `btree_map`. See [Map entries](migration-from-prost.md#map-entries) |
 | `.generate_arbitrary(bool)` | `false` | Emit `#[derive(arbitrary::Arbitrary)]` gated behind the `arbitrary` feature (for fuzzing) |
-| `.skip_debug(&[...])` | — | Omit the generated `Debug` impl for matching messages (proto-path prefixes), with their oneof enums, and for enums named exactly, so your crate can write its own. A matched enum needs a hand-written impl to compile. See [`skip_debug` and hand-written `Debug`](#skip_debug-and-hand-written-debug) |
+| `.skip_debug(&[...])` | — | Omit the generated `Debug` impl for matching owned messages (proto-path prefixes), with their oneof enums, and for enums named exactly, so your crate can write its own. A matched enum needs a hand-written impl to compile. See [`skip_debug` and hand-written `Debug`](#skip_debug-and-hand-written-debug) |
 | `.gate_impls_on_crate_features(bool)` | `false` | Wrap json/views/text impls in `#[cfg(feature = ...)]` for library crates whose generated code is a public dependency surface |
 | `.json_feature_name(name)` etc. | `"json"`, `"views"`, `"text"`, `"reflect"` | Rename the crate feature a gated impl kind is conditioned on (one setter per kind: `json_feature_name`, `views_feature_name`, `text_feature_name`, `reflect_feature_name`); inert without `gate_impls_on_crate_features`. The renamed feature must be declared in the consuming crate's `[features]` table — an undeclared name leaves the `#[cfg]` permanently false and the impls silently absent |
 | `.strict_utf8_mapping(bool)` | `false` | Map `utf8_validation = NONE` string fields to `Vec<u8>` / `&[u8]` instead of `String` (see [Skipping UTF-8 validation](#skipping-utf-8-validation)) |
@@ -235,7 +238,7 @@ The macro pulls in `OUT_DIR/<dotted.pkg>.mod.rs`, which in turn includes the per
 | `.field_attribute(path, attr)` / `.oneof_struct_field_attribute` | — | Attach a Rust attribute to generated fields matching a proto path prefix (`field_attribute` reaches oneof variants as `.pkg.Msg.oneof_name.variant`; `oneof_struct_field_attribute` reaches the struct field holding the oneof, `.pkg.Msg.oneof_name`) |
 | `.use_buf()` | — | Use `buf build` instead of `protoc` for descriptor generation |
 | `.include_file(name)` | — | Generate a module tree file for `include!` (recommended) |
-| `.descriptor_set(path)` | — | Use a pre-compiled `FileDescriptorSet` file |
+| `.descriptor_set(path)` | — | Use a pre-compiled `FileDescriptorSet` file. If the build script writes it into `OUT_DIR`, the file is not watched, and the script must print `cargo:rerun-if-changed` lines for the files it was built from |
 | `.descriptor_set_bytes(bytes)` | — | Use a serialized `FileDescriptorSet` held in memory, for example from an in-process compiler. The build script must print `cargo:rerun-if-changed` lines for the files the bytes were built from |
 
 ### Well-known types
@@ -375,7 +378,7 @@ impl ProtoString for CompactStr {
 
 When migrating generic code that relied on `S: ProtoString` to imply `From<&str>`, use `S::copy_from_str(value)` or add an explicit conversion bound. Regenerate custom-string views before using a representation without the old bound. Hand-written users of `json_helpers::proto_string::deserialize` now need `ProtoString`, not just the two `From` conversions; implement the trait or provide a separate deserializer.
 
-If you see a `ProtoString` / `ProtoBytes` bound error pointing at *generated* code, your newtype may be missing the trait implementation or a supertrait — check `from_wire` and the full bound list (`Clone + PartialEq + Default + Debug + Send + Sync`, `Deref`, `AsRef`, and `From<String>` / `From<Vec<u8>>`). If instead you see an *orphan-rule* error (`E0117` / `E0210`) in generated code mentioning `ReflectElement` or `ReflectMapKey`, you used a **foreign** custom type as a `repeated` element or `map` key/value under vtable reflection — wrap it in a crate-local newtype (see the `map`/`repeated` key points below).
+If you see a `ProtoString` / `ProtoBytes` bound error pointing at *generated* code, your newtype may be missing the trait implementation or a supertrait — check `from_wire` and the full bound list (`Clone + PartialEq + Default + Debug + Send + Sync`, `Deref`, `AsRef`, and `From<String>` / `From<Vec<u8>>`). If instead you see an *orphan-rule* error (`E0117` / `E0210`) in generated code mentioning `ReflectElement` or `ReflectMapKey`, you used a **foreign** custom type as a `repeated` element or `map` key/value under vtable reflection; one mentioning `ProtoElemJson` means a foreign custom `bytes` type in one of those positions under JSON. Wrap it in a crate-local newtype (see the `map`/`repeated` key points below).
 
 Key points:
 
@@ -386,7 +389,7 @@ Key points:
 - **A custom string needs no `Arbitrary` impl.** Under `generate_arbitrary`, codegen attaches a generic builder to a custom string field (singular, optional, repeated or oneof) and to a `map` field with a custom string key or value. The builder makes a `String` and converts it through `From<String>`.
 - **JSON of a custom string with explicit presence (proto3 or proto2 `optional`, and the edition 2023 default), in a `repeated` field, in a oneof, or in a `map`,** serializes through the element's native `serde`, so such a newtype must implement `Serialize` / `Deserialize` (`buffa-smolstr`'s `serde` feature does this, and a `buffa-remote-derive` newtype gets them from `#[buffa(remote = ..., serde)]`). A singular string field with implicit presence, or a proto2 `required` one, uses buffa's `proto_string` with-module and needs no `serde` impl.
 - **A custom string used as a `map` key needs `Hash + Eq`** (for the default / `HashMap` container) or `Ord` (for `map_type(BTreeMap)`). The bound is enforced at the generated map field type, so a missing impl is a clear compile error at that field.
-- **A custom type used as a `repeated` element, or as a `map` key/value, must be crate-local.** Codegen emits per-element `ReflectElement` (vtable reflection), `ReflectMapKey` (vtable, for a custom `string` map key), and base64 `ProtoElemJson` (JSON, bytes only) impls for it, which the orphan rule forbids for a foreign type — a local newtype satisfies this. Singular / optional / oneof uses have no such restriction.
+- **A custom type used as a `repeated` element, or as a `map` key/value, must be crate-local under vtable reflection, and under JSON when it is a `bytes` type.** Codegen emits per-element `ReflectElement` (vtable reflection), `ReflectMapKey` (vtable, for a custom `string` map key), and base64 `ProtoElemJson` (JSON, bytes only) impls for it, which the orphan rule forbids for a foreign type; a local newtype satisfies this. A build with neither emits none of these impls. Singular / optional / oneof uses have no such restriction.
 
 `string_type` / `bytes_type` are `buffa-build` / `buffa-codegen` options only — there is no `protoc-gen-buffa` plugin equivalent yet.
 
@@ -529,15 +532,22 @@ Download the binaries for your platform from the [releases page](https://github.
 gh release download v0.7.0 --repo anthropics/buffa \
     --pattern 'protoc-gen-buffa*-linux-x86_64*'
 
-# Verify with GitHub attestations (requires gh CLI ≥ 2.49)
-gh attestation verify protoc-gen-buffa-v0.7.0-linux-x86_64 --repo anthropics/buffa
-gh attestation verify protoc-gen-buffa-packaging-v0.7.0-linux-x86_64 --repo anthropics/buffa
+# The workflow and tag that must have built the binaries.
+# If the release was rebuilt by hand, this ends in @refs/heads/main.
+identity=https://github.com/anthropics/buffa/.github/workflows/release.yml@refs/tags/v0.7.0
 
-# Or with cosign (standalone, no gh required) — shown for one binary
+# Verify with GitHub attestations (requires gh CLI ≥ 2.49)
+gh attestation verify protoc-gen-buffa-v0.7.0-linux-x86_64 \
+    --repo anthropics/buffa --cert-identity "${identity:?}"
+gh attestation verify protoc-gen-buffa-packaging-v0.7.0-linux-x86_64 \
+    --repo anthropics/buffa --cert-identity "${identity:?}"
+
+# Or with cosign (standalone, no gh required) — shown for one binary.
+# If the release was rebuilt by hand, the identity ends in @refs/heads/main.
 cosign verify-blob \
     --signature protoc-gen-buffa-v0.7.0-linux-x86_64.sig \
     --certificate protoc-gen-buffa-v0.7.0-linux-x86_64.pem \
-    --certificate-identity-regexp "github.com/anthropics/buffa" \
+    --certificate-identity "${identity:?}" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     protoc-gen-buffa-v0.7.0-linux-x86_64
 
@@ -639,15 +649,18 @@ Passed via `opt:` (works for `remote:` and `local:`):
 | `views=true` | Generate zero-copy view types (default: true) |
 | `json=true` | Generate serde Serialize/Deserialize for proto3 JSON |
 | `text=true` | Generate `impl buffa::text::TextFormat` for textproto encoding/decoding |
+| `text_accept_delimited_type_names=true` | Also parse the type name that buffa 0.9 and earlier wrote for some editions `DELIMITED` fields (default: false); without `text=true` it changes nothing and the plugin prints a warning. See [Text format](#text-format-textproto) |
 | `unknown_fields=false` | Disable unknown field preservation |
 | `unknown_fields_in=<path>` | Re-enable unknown-field preservation for matching messages and the messages nested in them. Repeatable; same proto-path prefix matching as `open_enums_in`; see [Path-scoped re-enable](#path-scoped-re-enable) |
+| `reject_wire_type_mismatch=true` | Return an error for a field with an unexpected wire type, rather than treat it as unknown (default: false); see [Unexpected wire types](#unexpected-wire-types) |
 | `deny_unknown_json_fields=true` | Reject unknown keys when parsing JSON instead of ignoring them; without `json=true` it changes nothing and the plugin prints a warning. See [Unknown fields in JSON](#unknown-fields-in-json) |
 | `deny_unknown_json_fields_in=<path>` | Reject unknown JSON keys for matching messages and the messages nested in them; rules can only enable, and need `json=true` like the global option. Repeatable; same proto-path prefix matching as `unknown_fields_in`. See [Unknown fields in JSON](#unknown-fields-in-json) |
-| `skip_debug=<path>` | Omit the generated `Debug` impl for matching messages (with their oneof enums) and for enums named exactly, so the crate can write its own. A matched enum needs a hand-written impl to compile. Repeatable; message paths use the same proto-path prefix matching as `unknown_fields_in`. See [`skip_debug` and hand-written `Debug`](#skip_debug-and-hand-written-debug) |
+| `skip_debug=<path>` | Omit the generated `Debug` impl for matching owned messages (with their oneof enums) and for enums named exactly, so the crate can write its own. A matched enum needs a hand-written impl to compile. Repeatable; message paths use the same proto-path prefix matching as `unknown_fields_in`. See [`skip_debug` and hand-written `Debug`](#skip_debug-and-hand-written-debug) |
 | `arbitrary=true` | Emit `#[derive(arbitrary::Arbitrary)]` for fuzzing |
 | `gate_impls=true` | Wrap json/views/text impls in `#[cfg(feature = ...)]` for library crates whose generated code is a public dependency surface (default: emitted unconditionally) |
 | `json_feature=<name>` | Rename the crate feature a gated impl kind is conditioned on (also `views_feature=`, `text_feature=`, `reflect_feature=`); inert without `gate_impls=true` |
 | `with_setters=false` | Disable `with_<name>()` builder-style setters for explicit-presence fields (default: emitted) |
+| `deprecated_markers=false` | Leave `#[deprecated]` off `[deprecated = true]` fields, oneof variants and enum values (default: marked) |
 | `map_entries_omit_defaults=true` | Encode map entries as prost does: an entry's key or value at its default is left out, the entry itself is kept, in the messages generated with it (default: both written). For maps with several entries to match prost's `btree_map` bytes, also use `map_type=btree_map` — see [Map entries](migration-from-prost.md#map-entries) |
 | `map_type=btree_map` | Generate every `map` field as a `BTreeMap`, whose entries encode in key order, instead of a `HashMap` (default `hash_map`). Custom map types are builder-only (`map_type_custom`) |
 | `map_type_in=<path>=<repr>` | Choose `btree_map` or `hash_map` for matching `map` fields. Repeatable; leading dot optional; applied after `map_type` whatever the option order, and the last matching rule wins |
@@ -1070,15 +1083,21 @@ the option too, so descriptor-driven decode paths redact the same fields.
 This affects `Debug` formatting only — binary, JSON, and text-format
 serialization are unchanged.
 
+The `value` of a `google.protobuf.Any` is always redacted, because the packed
+message may have such fields. For a schema that does not mark its secrets,
+`LinkOptions::with_redacted_strings(true)` makes a pool's `DynamicMessage`s
+redact all fields with `string` or `bytes` values. It applies only to a pool
+that you build, not to a generated `descriptor_pool()`.
+
 ### `[deprecated = true]` and `#[deprecated]`
 
-Fields and enum values annotated with the standard `[deprecated = true]` option
-get `#[deprecated]` on their generated declaration, the way `prost-build` emits
-it: reading `method.syntax` from your code warns, which is how a deprecated proto
-field stays visible after migration. Encoding, decoding, JSON and text output are
-unaffected — the value still round-trips, and a deprecated enum value stays in
-`Enumeration::values()`, `from_i32` and `from_proto_name`, because the wire and
-JSON formats still have to accept it.
+Fields, oneof members and enum values annotated with the standard
+`[deprecated = true]` option get `#[deprecated]` on their generated declaration,
+the way `prost-build` emits it: reading `method.syntax` from your code warns,
+which is how a deprecated proto field stays visible after migration. Encoding,
+decoding, JSON and text output are unaffected — the value still round-trips, and
+a deprecated enum value stays in `Enumeration::values()`, `from_i32` and
+`from_proto_name`, because the wire and JSON formats still have to accept it.
 
 The generated items that must visit every field carry `#[allow(deprecated)]`
 themselves, so one deprecated field does not flood the build with warnings from
@@ -1087,15 +1106,17 @@ generated code. These include the `Message` codec and `TextFormat` impls,
 `Deserialize` impl, the reflection vtable and a table message's static. On the
 views they include the decode, encode, `to_owned`, `Debug`, JSON and reflection
 impls. On the enum side they include `Enumeration`, `Default`, the `allow_alias`
-consts and the idiomatic consts. A
-message whose field declares `[default = DEPRECATED_VALUE]` needs the same guard
-even though no field of its own is deprecated, and so does an extension's default
-getter.
+consts and the idiomatic consts. For a oneof enum with a deprecated variant, the
+generated module that holds the enum carries the guard, which covers the impls
+and derives in it. A message whose field declares `[default = DEPRECATED_VALUE]`
+needs the same guard even though no field of its own is deprecated, and so does
+an extension's default getter.
 
 `derive(Arbitrary)` takes no such guard on an enum, so under `generate_arbitrary`
 an enum with a deprecated variant gets a generated `Arbitrary` impl in place of
 the derive. The impl maps input to variants as the derive does, so marking a
-value deprecated does not change what a fuzz input builds.
+value deprecated does not change what a fuzz input builds. A oneof enum keeps the
+derive, inside its guarded module.
 
 Writes are covered too: the `with_legacy_name(…)` setter for a deprecated field
 is itself `#[deprecated]`, so the builder API is not a quieter way to set it.
@@ -1103,7 +1124,14 @@ is itself `#[deprecated]`, so the builder API is not a quieter way to set it.
 Views are also covered. The field on `FooView` and on `FooLazyView` carries
 `#[deprecated]`, and so do its accessor on `FooOwnedView` and a `required`
 field's `has_*` method. So reading a deprecated field after `decode_view` warns,
-as reading the owned field does.
+as reading the owned field does. A deprecated oneof member marks its variant on
+the owned oneof enum, on the view's and, where the lazy view has an enum of its
+own (`KindLazyView`), on that one.
+
+One way to write a deprecated oneof variant stays quiet. Where a message or group
+member has generated `From` impls, on the oneof enum or on its `Option`, they
+build the variant without your code naming it, so `kind: msg.into()` does not
+warn.
 
 The setter and the view markers are there whether the field's deprecation comes
 from the option or from your own `field_attribute`.
@@ -1115,39 +1143,41 @@ idiomatic `CamelCase` const (`Size::Tiny`) is deprecated with it when
 value. The direction is per value: an alias marked `[deprecated = true]` whose
 primary is live marks only the alias and the alias's own idiomatic const.
 
+A build that denies warnings fails each time a `.proto` file deprecates a field,
+oneof member or enum value that is still in use. Pass `.deprecated_markers(false)`
+(`deprecated_markers=false` for the plugin) to leave the option's markers off.
+
 Two things are not marked:
 
-- **Oneof variants are not marked.** `[deprecated = true]` on a `oneof` member
-  does not add `#[deprecated]`. `prost-build` marks these, so a deprecated oneof
-  member that warned under prost is silent here. A `#[deprecated]` that you
-  attach to the variant with `field_attribute` goes on the owned oneof enum only.
-  The generated impls that match on it are not guarded, so
-  `examples/addressbook` keeps a module-level `#[allow(deprecated)]`.
-  The struct field holding the oneof is a separate item. A `#[deprecated]` that
-  you attach to it with `oneof_struct_field_attribute` goes on the owned struct's
-  field only (the view's field stays unmarked), and the generated impls that
-  visit the field are guarded.
+- **The struct field holding a oneof is not marked** when a member is
+  deprecated. A `#[deprecated]` that you attach to it with
+  `oneof_struct_field_attribute` goes on the owned struct's field only (the
+  view's field stays unmarked), and the generated impls that visit the field are
+  guarded.
 - **Whole-message and whole-enum deprecation is not emitted**, matching prost.
 
 A derive that you attach with `enum_attribute` or `type_attribute` can name a
 deprecated variant or field in code that the lint reports against your crate, as
 `derive(Arbitrary)` does for enum variants. If one warns, put
-`#[allow(deprecated)]` on the `mod` that includes the generated file.
+`#[allow(deprecated)]` on the `mod` that includes the generated file. A derive on
+a oneof enum needs nothing: the enum's module is guarded.
 
 **Upgrading.** Code generated from your own `.proto` files, and from vendored
-ones, warns wherever your crate uses a deprecated field or enum value. Buffa's
-published types carry the marker too:
+ones, warns wherever your crate uses a deprecated field, oneof variant or enum
+value. Buffa's published types carry the marker too:
 `google.protobuf.Method::{syntax,edition}` and the deprecated option fields of
 `descriptor.proto` (`FieldOptions::weak`, `FileOptions::java_generate_equals_and_hash`,
 `{Message,Enum}Options::deprecated_legacy_json_field_conflicts`), on the owned
 types, on their views (`MethodView::syntax`) and on the `OwnedView` accessors
 (`MethodOwnedView::syntax()`). If your crate
 builds under `-D warnings` or `#![deny(warnings)]`, an upgrade fails until you
-put `#[allow(deprecated)]` on the uses that it keeps. Codegen has no option that
-turns the markers off; pin the version if you cannot absorb the diagnostics.
+put `#[allow(deprecated)]` on the uses that it keeps. `.deprecated_markers(false)`
+leaves the markers off the code that you generate, but the published types keep
+theirs.
 
 To attach your own note (prost's marker is bare too), use `field_attribute`. On
-the owned struct's field it wins over the option-derived marker, since rustc
+the owned struct's field, or on the owned oneof enum's variant
+(`.pkg.Msg.my_oneof.member`), it wins over the option-derived marker, since rustc
 permits only one `deprecated` attribute per item:
 
 ```rust,ignore
@@ -1162,7 +1192,9 @@ buffa_build::Config::new()
 A message field deprecated only through this hook still gets the generated-code
 guard. It also gets the same markers as a field deprecated by the option: on the
 setter, the view fields, the `FooOwnedView` accessor and `has_*`. Those markers
-are bare. Your attribute, with its note, is on the owned struct's field only.
+are bare. Your attribute, with its note, is on the owned struct's field only. The
+same holds for a oneof variant: the generated code is guarded, and the variant on
+the view enums gets a bare marker.
 
 ### `skip_debug` and hand-written `Debug`
 
@@ -1170,7 +1202,7 @@ are bare. Your attribute, with its note, is on the owned struct's field only.
 
 - A message path (`.demo.Uuid4`) covers that message, its oneof enums and the messages nested in it. A package path (`.demo`) covers every message in the package and its sub-packages, and `.` covers every message.
 - An enum loses its `Debug` only when a rule is its exact name (`.demo.Level`). A message or package rule leaves the enums under it as they are.
-- View types keep their generated `Debug`, so a view still prints every field. `skip_debug` is for formatting; to hide a value, use `[debug_redact = true]`, which covers the owned message, the view and reflective output. The option does not reach a matched message or oneof, whose output is your impl's.
+- Views of a matched message (eager, lazy, and owned), including its view oneofs, keep `Debug` but show only the type name and `[REDACTED]`. This hides preserved unknown fields too. The rule affects generated formatting only. For selective redaction in generated and reflective formatting, use `[debug_redact = true]`. Your hand-written impl decides what a matched owned message or oneof prints.
 
 Your crate then implements `Debug` where something needs it:
 
@@ -1256,6 +1288,7 @@ These stay unrolled, whatever the setting:
 - a message with a group field;
 - the message type of a group field;
 - a message that uses the `MessageSet` wire format;
+- every message, when `reject_wire_type_mismatch` is set;
 - a message with extension ranges, when JSON code is generated and unknown fields are preserved;
 - a message with a `map` field, when `map_entries_omit_defaults` is set: the table writes both fields of every entry;
 - a message with a field of a non-default string, bytes, or collection type, which `use_bytes_type`, `string_type`, `bytes_type`, `repeated_type`, and a custom map type (`map_type_custom`) select. `HashMap` and `BTreeMap` maps are supported; a `map` whose keys or values are of a non-default string or bytes type is not;
@@ -1292,7 +1325,9 @@ for the full list of variants (the enum is `#[non_exhaustive]`). Common cases:
 
 - `UnexpectedEof` — truncated input
 - `VarintTooLong` — malformed varint (≥ 10 bytes)
-- `WireTypeMismatch` — field on wire has a different type than schema expects
+- `WireTypeMismatch` — a map entry's key or value has a different wire type
+  than the schema expects; any other such field is an unknown field, unless
+  [`reject_wire_type_mismatch`](#unexpected-wire-types) is set
 - `RecursionLimitExceeded` — too-deeply-nested message (attack or bug)
 - `MessageTooLarge` — exceeds configured size limit
 - `UnknownFieldLimitExceeded` — the message contains more unknown fields
@@ -1334,7 +1369,8 @@ The unknown-field limit exists because unknown fields can occupy far more
 memory decoded than encoded — each one costs a ~40-byte in-memory slot, so a
 run of minimal 2-byte varint fields amplifies ~20× and an input-size cap
 alone does not bound decoder memory. The limit caps that overhead at roughly
-`n × 40` bytes per decode call and is enforced by default — a flood of
+`n × 40` bytes per decode call, or a few times that if the fields are spread
+over many groups or small messages. It is enforced by default — a flood of
 unknown fields fails with `UnknownFieldLimitExceeded` instead of exhausting
 the heap. (Unknown length-delimited *payload* bytes are not counted: they
 are bounded by the input size, which `.with_max_message_size(n)` governs.)
@@ -1344,15 +1380,19 @@ repeated field from a much newer schema).
 
 Zero-copy view decoding (`decode_view`) honors the same limit with per-field accounting (one slot per unknown field, including fields nested inside unknown groups), even though views store unknown fields as borrowed byte ranges (coalesced into one span per contiguous run, ~16 bytes each) instead of materializing them. The limit bounds what converting the view to an owned message would materialize, and the conversion replays under exactly the budget decoding charged — so a view that decodes successfully always converts via `to_owned_message` without error.
 
-The element-memory limit bounds what a decode *materializes* rather than what it reads, which an input-size cap cannot do: an empty repeated message element is 2 bytes on the wire and `size_of::<T>()` in the `Vec` it lands in, so a payload well inside any input bound can still expand by two orders of magnitude. Repeated numeric and enum elements are not charged by the owned or view decoders, whether encoded packed or unpacked. For packed fields, charging a 1-byte varint as a 4-byte `i32` would reject columnar payloads that carry millions of elements by design. The reflective `DynamicMessage` codec does charge these elements, because it stores each as a `Value` rather than a native scalar — roughly a 64x ratio instead of 4x — so a large columnar payload decoded reflectively may need `.with_element_memory_limit(n)` raised.
+The element-memory limit bounds what a decode *materializes* rather than what it reads, which an input-size cap cannot do: an empty repeated message element is 2 bytes on the wire and `size_of::<T>()` in the `Vec` it lands in, so a payload well inside any input bound can still expand by two orders of magnitude. The owned and view decoders also charge for each new singular message that the owned type stores behind a pointer. By default these are oneof members and recursive fields. Repeated numeric and enum elements are not charged by the owned or view decoders, whether encoded packed or unpacked. For packed fields, charging a 1-byte varint as a 4-byte `i32` would reject columnar payloads that carry millions of elements by design. The reflective `DynamicMessage` codec does charge these elements, because it stores each as a `Value` rather than a native scalar — roughly a 64x ratio instead of 4x — so a large columnar payload decoded reflectively may need `.with_element_memory_limit(n)` raised. It does not charge singular fields, nested messages included: a message made mostly of those can take about 45 times its encoded size in memory, whatever the limit. To bound that, cap the input with `with_max_message_size`.
 
-Eager view decoding charges repeated message, group, string, and bytes elements by the size of each stored view element; map entries are charged by their key and value slot sizes. A view borrows string and bytes contents rather than copying them, so a view element can differ in size from its owned type (for example, `&str` versus `String`). Near the configured limit, the owned and view decoders can return different results.
+Eager view decoding charges repeated message, group, string, and bytes elements and map entries. Each is charged at its size in the view or in the owned message, whichever is larger. So the limit also covers the owned elements that converting the view creates. A view that is only read is charged the same.
 
 The default `Message::decode` / `decode_from_slice` methods apply the default limits (100 depth, 1M unknown fields, 32 MiB of element memory), and so do the default view entry points such as `FooView::decode_view` and `OwnedView::decode`. These default entry points, owned and view alike, do not check the size of the input: only the `DecodeOptions` methods compare it with `max_message_size`. Use `DecodeOptions` when you need an input-size cap or different limits: `decode` or `decode_from_slice` for an owned message, `decode_view` or `OwnedView::decode_with_options` for a view.
 
 ### What these limits do and do not bound
 
-Every option above applies to the protobuf binary decoders — owned, view, and the reflective `DynamicMessage` codec. The carve-outs are `ReflectMessage::to_dynamic` and the generated-message bridge (`DynamicMessage::from_message` / `try_from_message*`), whose internal round-trip re-decodes bytes buffa just encoded with memory bounds scaled to the encoded length: 128 bytes of element memory per encoded byte and one unknown-field slot per encoded byte, each floored at its default. They read messages you already hold, not wire input, so this avoids false rejection by the fixed defaults without making the second representation unbounded. **None of them applies to JSON.** Decoding from JSON runs `serde_json` (or another `Deserializer`) directly into the generated `Deserialize` impls, which never receive a `DecodeOptions`, so a message parsed from JSON is bounded by none of the limits that bound the same message parsed from protobuf. The element amplification is very nearly as large there — `{}` is three JSON bytes for the same element footprint that costs two on the wire.
+Every option above applies to the protobuf binary decoders — owned, view, and the reflective `DynamicMessage` codec. The carve-outs are `ReflectMessage::to_dynamic` and the generated-message bridge (`DynamicMessage::from_message` / `try_from_message*`), whose internal round-trip re-decodes bytes buffa just encoded with memory bounds scaled to the encoded length: 128 bytes of element memory per encoded byte and one unknown-field slot per encoded byte, each floored at its default. They read messages you already hold, not wire input, so this avoids false rejection by the fixed defaults without making the second representation unbounded. `DynamicMessage::to_message` uses the same bounds in the other direction. The singular messages that the generated type stores behind a pointer have a separate limit there, which is the same 128 bytes per encoded byte, but at least 256 MiB. To choose the limits, for example for a snapshot of untrusted input, use `to_message_with_options`, which applies your `DecodeOptions`. It has one element-memory limit for both and does not scale it, so `DecodeOptions::new()` can reject a snapshot that `to_message` converts.
+
+Some bytes are decoded later, where you cannot pass options: the value of an `Any` when it is written as JSON or text, and the records of a message extension. There the element-memory limit is 32 bytes for each encoded byte, but at least 32 MiB and at most 256 MiB. Inside another such value it is 32 MiB, because the messages of all levels are in memory together. JSON serialization without the `std` feature always uses 32 MiB, because it cannot tell its own nesting from that of other threads. JSON serialization of a value over that limit fails. Textproto writes an `Any` over that limit in its `type_url`/`value` form, and an extension as a bytes literal that holds its records in wire format and does not parse as a message.
+
+**None of the options above applies to JSON.** Decoding from JSON runs `serde_json` (or another `Deserializer`) directly into the generated `Deserialize` impls, which never receive a `DecodeOptions`, so a message parsed from JSON is bounded by none of the limits that bound the same message parsed from protobuf. The element amplification is very nearly as large there — `{}` is three JSON bytes for the same element footprint that costs two on the wire.
 
 The reflective JSON parser applies an element-memory limit of its own. `DynamicMessage::from_json` owns its `Deserializer`, so it carries the budget the way textproto does: 32 MiB by default, charged per repeated element, map entry, `Struct` member, `ListValue` element and `FieldMask` path, with the charges the reflective binary decoder applies, and shared across the whole parse rather than reset per nested message. To parse with another limit, call `DynamicMessage::from_json_with_element_memory_limit(pool, index, json, n)`. To combine a limit with lenient unknown-field handling, build a seed: `DynamicMessageSeed::new(pool, index).ignore_unknown_fields(true).with_element_memory_limit(n).parse_json(json)`. `parse_json` consumes the seed, so a server that sets the options once builds the seed once and calls `seed.clone().parse_json(json)` for each request. A parse that exceeds the limit fails with a `serde_json::Error`, and `DynamicMessageSeed::is_element_memory_limit_error(&err)` tells that error from a malformed-input one, for a server that answers the two differently. The recursion and message-size limits still do not reach this parser, and generated-message JSON is unbounded as described above.
 
@@ -1364,16 +1404,18 @@ Reflective JSON *serialization* is bounded too, by nesting rather than by footpr
 
 If you accept untrusted JSON into a *generated* message, impose your own bound before parsing; capping the input length is the simplest form. [#330](https://github.com/anthropics/buffa/issues/330) tracks a built-in limit for that path.
 
-### `Any` expansion is separately capped
+### `Any` and extension expansion is separately capped
 
-Serializing a `google.protobuf.Any` through the generated `buffa-types` impls expands it: the payload is decoded and then serialized in turn. An `Any` whose payload is another `Any` therefore recurses once per level, and the decode limits cannot see it — `Any` is a flat two-field message, so a chain of any length costs the decoder a single recursion level and hides entirely inside the opaque `value` bytes. (The reflective `DynamicMessage` codec has the same shape and bounds it with the serialization budget described above.)
+Serializing a generated message as JSON or textproto expands the `google.protobuf.Any` payloads and registered message extensions in it: each is decoded and then serialized in turn. The decode limits cannot see that nesting, because both are stored as encoded bytes and a chain of any length costs the decoder a single recursion level. (The reflective `DynamicMessage` JSON codec bounds the same nesting with the serialization budget described above.)
 
-Expansion depth is capped at `buffa::type_registry::MAX_ANY_EXPANSION_DEPTH` (100, the same value as `RECURSION_LIMIT`). The cap is a constant and `DecodeOptions::with_recursion_limit` does not move it, because it bounds serialization rather than decoding. Past the cap:
+Expansion depth is capped at `buffa::type_registry::MAX_ANY_EXPANSION_DEPTH` (10), with `Any` payloads and extensions counted together. The cap is a constant and `DecodeOptions::with_recursion_limit` does not move it, because that bounds the binary decoder. Without the `std` feature, the constant is 100 and applies only to JSON serialization, because all threads share one count for that; text format and JSON parsing keep a cap of 10. Past the cap:
 
-- **JSON** serialization returns an error.
-- **Textproto** falls back to the unexpanded `type_url: "..." value: "..."` form, which is still valid textproto — there is no error channel in that path beyond a writer failure.
+- **JSON** serialization returns an error. Parsing JSON into a generated message has a cap of 10 and also returns an error, and so does any other serde format, such as YAML through `buffa-yaml`. Without `std`, a parse counts from the JSON alone, so it also counts what looks like a registered `Any` or extension inside a `google.protobuf.Struct`, in the keys of a map field or under a key that it ignores.
+- **Textproto** writes an `Any` in the unexpanded `type_url: "..." value: "..."` form, and an extension as a bytes literal that holds its records in wire format, `[pkg.ext]: "..."`. There is no error channel in that path beyond a writer failure. The literal keeps the extension's data, but a parser refuses it. Parsing text has a cap of 10 too, so buffa's parser returns `ParseErrorKind::RecursionLimitExceeded` for anything nested deeper, that literal included.
 
-Legitimate `Any` nesting is one or two levels, so the cap is not a limit you should meet in practice.
+Some output of buffa nests deeper than a parse into a generated message accepts: JSON from a `DynamicMessage` (whose own limit is 100 levels of messages, `Any` payloads and extensions together), JSON from a build without `std`, and JSON and text from release 0.9.2. Read such JSON with `DynamicMessage::from_json` and convert the result with `to_message`. The descriptor pool must have the type of every nested `Any`, and unknown fields are an error unless you use `from_json_ignoring_unknown`. Text format has no such way.
+
+If your own data nests deeper, flatten it. Ordinary message fields don't count towards the cap, but they take stack too: the only limit on their nesting is the parser's, 128 levels for JSON and 100 for text. JSON parsing reads most of them in place, which takes little stack. It reads a message by value if you add serde attributes to it, and in an unboxed oneof variant, a custom list type, and some custom or `bytes`-keyed map types. With large structs, that many levels can then overflow a 2 MiB stack, and so can text format. So for untrusted input, moving the nesting from `Any` values or extensions to ordinary fields is not a fix. Limit its depth before you parse it, or parse it on a thread with a larger stack.
 
 ## Zero-copy views
 
@@ -1427,8 +1469,8 @@ buffa_build::Config::new()
 
 Each message additionally gets a `PersonLazyView<'a>` (the eager `PersonView`
 is unchanged) implementing `buffa::LazyMessageView`: `decode_lazy` records
-singular/repeated message fields as undecoded byte ranges and decodes them
-on access — by value, fallibly:
+singular/repeated message fields and oneof message variants as undecoded byte
+ranges and decodes them on access — by value, fallibly:
 
 ```rust,ignore
 use buffa::LazyMessageView;
@@ -1451,13 +1493,28 @@ Note the `get` shapes differ between the two lazy field types — singular
 `get(i)` returns `Option<Result<V, _>>` ("in range, then valid");
 `try_get(i)` offers the singular-shaped spelling on repeated fields.
 
+A oneof with such variants has an enum of its own on the lazy view, named
+`KindLazyView` for a oneof `kind`. If the message also has a nested message
+`Kind`, the enum is only at `__buffa::lazy_view::person::Kind`. Matching on it
+decodes nothing:
+
+```rust,ignore
+use person::KindLazyView;
+
+match &view.kind {
+    Some(KindLazyView::Employee(e)) => println!("{}", e.get_or_default()?.title),
+    Some(KindLazyView::Nickname(name)) => println!("{name}"),
+    None => {}
+}
+```
+
 Trade-offs to know about: sub-message bytes are validated on *access*, not at
 `decode_lazy` (so `to_owned_message` is fallible and the lazy `Serialize`
 impl reports deferred errors as serde errors); repeated access re-decodes (no
 caching — bind the result when reading several fields); lazy repeated fields
 are not slice-backed (`.get(i)`/`.iter()`/`.len()` instead of indexing);
-groups, oneof message variants, map message values, and extern-typed fields
-(WKTs, `extern_path`) stay eagerly decoded inside the lazy view; re-encoding
+groups, map message values, and extern-typed fields (WKTs, `extern_path`)
+stay eagerly decoded inside the lazy view; re-encoding
 replays the recorded bytes verbatim without validating them; and the lazy
 family has no reflection, `OwnedView`, or text-format surface — use the
 eager `PersonView` for those. The recursion and unknown-field budgets
@@ -1501,6 +1558,8 @@ for tag in person.tags.iter() { /* ... */ }
 // the handle always holds a wire-decoded view
 let owned: Person = view.to_owned_message();
 ```
+
+If a sibling message named `PersonOwned` also generates a view, its borrowed view is `PersonOwnedView` and the owned wrapper for `Person` is `PersonOwnedView_`. The wrapper is always accessible as `<Person as buffa::HasMessageView>::ViewHandle`.
 
 When working with the generic `OwnedView<V>` directly (for example, a request type handed to you by an RPC framework), reach the inner view with `reborrow()`, which ties the borrow to the `OwnedView` itself: `let person = view.reborrow();` then `person.name`. Field access directly on the handle is deliberately not provided — the stored view's lifetime is a synthetic `'static`, and exposing it would let field borrows outlive the buffer they point into.
 
@@ -1722,7 +1781,7 @@ cargo add serde --features derive
 cargo add serde_json
 ```
 
-The direct `serde` dependency is required: the generated `#[derive(::serde::Serialize, ::serde::Deserialize)]` expands to `extern crate serde as _serde;`, so the consuming crate must depend on `serde` itself. `serde_json` is *not* required by generated code (buffa re-exports it where it needs `Value`); add it only if you call `serde_json::to_string` / `from_str` directly, as below.
+The direct `serde` dependency is required: the generated `#[derive(::serde::Serialize)]` expands to `extern crate serde as _serde;`, so the consuming crate must depend on `serde` itself. `serde_json` is *not* required by generated code (buffa re-exports it where it needs `Value`); add it only if you call `serde_json::to_string` / `from_str` directly, as below.
 
 ```rust,ignore
 // build.rs
@@ -1760,7 +1819,11 @@ too, so `serde_json::to_string(&owned_view)` works the same way. Two limitations
 relative to the owned form: extension fields are not included in view JSON output
 (serialize the owned form to include them), and the view impl uses
 `serialize_map(None)`, which `serde_json` accepts but length-prefixed formats like
-`bincode` reject — use the owned form for those serializers.
+`bincode` reject.
+
+The serde impls are for JSON and formats like it, such as YAML. A format that
+stores a struct as a plain sequence of values, such as `bincode`, can't read a
+generated message back. Use the protobuf binary format there.
 
 Because JSON parsing goes straight from `serde_json` into the generated
 `Deserialize` impls, buffa is never handed a `DecodeOptions` on this path, so
@@ -1771,13 +1834,12 @@ reflective parser (`DynamicMessage::from_json`) applies an element-memory
 limit of its own; see
 [the limits section](#what-these-limits-do-and-do-not-bound).
 
-buffa does not support `serde_json`'s `arbitrary_precision` feature. When any
-crate in the build enables it, buffa rejects every number that has a fraction
-or an exponent, and every whole number outside the `i64` and `u64` ranges. It
-reads such a number in a `google.protobuf.Value` as a struct. To check your
-build, run `cargo tree -e features -i serde_json` in your workspace, and look
-for `arbitrary_precision` in the output. Tracked in
-[#482](https://github.com/anthropics/buffa/issues/482).
+buffa decodes numbers the same way whether or not a crate in the build enables
+`serde_json`'s `arbitrary_precision` feature, with two exceptions. In a build
+with the feature, an unquoted `-0` decodes to `0.0`, because `serde_json` hands
+it over as an integer. An object with the one key
+`$serde_json::private::Number` and a number in a string as its value is read as
+that number, as `serde_json::Value` reads it.
 
 An unquoted `float` value with a fraction or exponent is parsed as an `f64`
 and then narrowed to `f32`, so it is rounded twice. A quoted one is parsed
@@ -1843,26 +1905,20 @@ unknown field `maxItemsTypo`, expected one of `maxItems`, `max_items`, `name`, `
 ```
 
 Both spellings of every field stay accepted — the option rejects keys that
-match *no* field, not the proto-name spelling. Messages whose `Deserialize` is
-hand-written (those with a oneof, or with extension ranges under preservation)
-report through the same serde constructor as the derived ones, so the
-diagnostic does not depend on a message's shape.
+match *no* field, not the proto-name spelling. Messages that derive
+`Deserialize` (those to which you add serde attributes) report through the same
+serde constructor as the others, so the diagnostic does not depend on how the
+impl is generated.
 
 The option is a codegen-time switch rather than a
-[`JsonParseOptions`](#json-parse-options) flag, because serde's derive has no
-runtime hook. A runtime flag has two possible designs. The first leaves
-derive-path messages lenient, which makes strictness depend on whether a
-message happens to declare a oneof. The second emits the hand-written visitor
-for the messages a rule names, so their terminal arm can consult the ambient
-state. The codegen-time switch costs nothing when off and needs no ambient
-state on `no_std`.
+[`JsonParseOptions`](#json-parse-options) flag, so it costs nothing when off and
+needs no ambient state on `no_std`.
 
 A codegen-time switch fixes strictness in the generated type. A library crate
 that publishes those types decides for its consumers, who have no override
 short of regenerating, and one process cannot hold both behaviours for the
 same type. A caller that must be lenient for some inputs and strict for others
-needs a runtime override, which buffa does not have yet. The second design
-would provide one, and only opted-in messages would pay for it;
+needs a runtime override, which buffa does not have yet;
 [#444](https://github.com/anthropics/buffa/issues/444) tracks it.
 
 Weigh these consequences before you enable the option for every message:
@@ -1944,6 +2000,16 @@ discarded. Names the message declares as `reserved` are still accepted and
 their values discarded, matching upstream parsers. A hand-written `TextFormat`
 implementation can opt into lenient parsing by calling
 `TextDecoder::skip_value()` for names it does not recognize.
+
+An editions `DELIMITED` field is written under its type name (`Payload { ... }`)
+only when the field name is the lowercased type name and the type is nested in
+the field's own message, and otherwise under the field name (`payload { ... }`).
+buffa 0.9 and earlier ignored where the type was declared, and by default the
+parser rejects the names they wrote for types declared elsewhere. To read that
+text, generate with `.text_accept_delimited_type_names(true)`: the parser then
+accepts both names, and the encoder still writes the field name. A type name
+that is also the name of another field keeps selecting that field, and one that
+the message declares as `reserved` is read as the `DELIMITED` field.
 
 For streaming to a `Write` sink or tuning options (e.g. printing unknown
 fields), use `TextEncoder` / `TextDecoder` directly:
@@ -2158,7 +2224,7 @@ In `no_std` mode:
 
 - Map fields use `hashbrown::HashMap` instead of `std::collections::HashMap`
 - `Timestamp` conversions to/from `std::time::SystemTime` are unavailable; `Duration` conversions to/from `core::time::Duration` remain available
-- Scoped [`with_json_parse_options`] is unavailable (requires thread-local); use [`set_global_json_parse_options`] to set options process-wide once at startup. The options cannot vary between individual parse calls. The `buffa::json` module docs list how `ignore_unknown_enum_values` treats each field shape, and the one shape where `no_std` differs.
+- Scoped [`with_json_parse_options`] is unavailable (requires thread-local); use [`set_global_json_parse_options`] to set options process-wide once at startup. The options cannot vary between individual parse calls. The `buffa::json` module docs list how `ignore_unknown_enum_values` treats each field shape.
 - JSON serialization via serde works fully (both `serde` and `serde_json` support `no_std` + `alloc`)
 
 [`with_json_parse_options`]: https://docs.rs/buffa/latest/buffa/json/fn.with_json_parse_options.html
@@ -2239,27 +2305,42 @@ field_opts.set_extension(&FIELD, my_rules);
 field_opts.clear_extension(&FIELD);
 ```
 
-`extension()` decodes under the default decode limits, whatever
-`DecodeOptions` decoded the extendee, and it has no error channel. For a
-repeated message or group extension it charges each element's `size_of` to
-`DEFAULT_ELEMENT_MEMORY_LIMIT` and stops at the first element that exceeds
-the budget, so the `Vec<T>` can be shorter than the list on the wire. Each
-record of such an extension is one element: compare the returned length with
-the number of `unknown_fields()` records whose `number` is the extension's to
-learn whether elements are missing.
+`extension()` ignores the `DecodeOptions` that decoded the extendee, and it has
+no error channel. The element-memory limit of a message or group extension is 32
+bytes for each encoded byte, but at least `DEFAULT_ELEMENT_MEMORY_LIMIT` (32
+MiB) and at most 256 MiB. A singular extension over the limit reads as `None`. A repeated one is
+charged each element's `size_of` and stops at the first element that does not
+fit, so the `Vec<T>` can be shorter than the list on the wire. To get an error
+for a value over the element-memory, recursion or unknown-field limit, or to
+change these limits, use `extension_with_options()`:
 
-Message-typed extension values are encoded to wire bytes on `set`, so
-`set_extension()` panics if the value's encoded size exceeds the 2 GiB
-protobuf limit; `try_set_extension()` returns
-`Err(EncodeError::MessageTooLarge)` instead and leaves the extendee
-unchanged. (Scalar-typed extensions cannot fail.)
+```rust,ignore
+// This schema is trusted, so its options need no memory limit.
+let options = DecodeOptions::new().with_element_memory_limit(usize::MAX);
+let rules = field.options.extension_with_options(&FIELD, &options)?;
+```
+
+It applies the limits as given and does not raise them for large records, so
+`DecodeOptions::new()` can reject a value that `extension()` returns whole.
+
+Message-typed extension values are encoded on `set`, which can fail.
+`try_set_extension()` then returns one of these errors and leaves the extendee
+unchanged, and `set_extension()` panics:
+
+- `EncodeError::MessageTooLarge`: the value's encoded size exceeds the 2 GiB
+  protobuf limit.
+- `EncodeError::InvalidGroup`: a group-encoded value has 1,000,000 field
+  records or more, or groups nested 100 levels deep or more. A decoder with the
+  default limits could not read it back.
+
+Scalar-typed extensions cannot fail.
 
 ### Extendee identity check
 
 The accessors that read, write or clear an extension (`extension()`,
-`extension_or_default()`, `set_extension()`, `try_set_extension()` and
-`clear_extension()`; the `buffa::extension` module docs keep the list under
-"Panics") **panic** if you pass an extension declared for a different message
+`extension_with_options()`, `extension_or_default()`, `set_extension()`,
+`try_set_extension()` and `clear_extension()`; the `buffa::extension` module
+docs keep the list under "Panics") **panic** if you pass an extension declared for a different message
 — for example, passing a message-level option to a field-level options struct:
 
 ```rust,ignore
@@ -2466,7 +2547,8 @@ reflection surface:
 - **In-place mutation** — `field_mut(&FieldDescriptor)` /
   `field_by_number_mut(u32)` return `Option<&mut Value>`, so an interceptor
   can redact or rewrite a field at any nesting depth without a
-  read-clone-set-back dance.
+  read-clone-set-back dance. They don't reach
+  [undecoded fields](#undecoded-fields).
 - **Lenient JSON** — `from_json_ignoring_unknown` discards unknown JSON keys
   (recursively, including inside `Any`); the strict form rejects them, and
   both reject duplicate keys per the proto3 JSON spec.
@@ -2487,8 +2569,23 @@ reflection surface:
   `try_from_message` resolves the descriptor from the type's `MessageName`
   and returns a `BridgeError` when the pool lacks the type or the encoded
   bytes fail to decode against its descriptor
-  (`try_from_message_with_index` is the fallible index-taking form;
-  `from_message` is the panicking one).
+  (`try_from_message_with_index` is the same with an index). `from_message`
+  doesn't return an error: it keeps a field that doesn't decode against the
+  descriptor as an unknown field (see
+  [undecoded fields](#undecoded-fields)).
+
+#### Undecoded fields
+
+`to_dynamic()`, `from_message` and, in bridge mode, `reflect()` on a generated message keep a field that the reflective decoder can't read as an unknown field. A peer can send one: a `string` that isn't UTF-8 under `strict_utf8_mapping`, a malformed extension, or messages nested more than 100 levels deep. The generated type can still give your code its value, so a check or a redaction that works by reflection would miss it. Reject such a message before the check:
+
+```rust,ignore
+let snapshot = msg.reflect().to_dynamic();
+if snapshot.has_undecoded_fields() {
+    return Err(/* reject the message */);
+}
+```
+
+`has_undecoded_fields()` looks at every message in the snapshot. It is also `true` if a later value replaced one that didn't decode. `try_from_message` also returns an error for these messages. Setting or clearing a field drops what was kept of it, so the old value is not sent on. Changing a value in place through `field_mut` doesn't.
 
 ### Reflecting generated types
 
@@ -2576,11 +2673,13 @@ Two Cargo notes:
   feature, and generated reflection requires `std` (the embedded pool sits
   behind a `std::sync::OnceLock`).
 - Messages that embed well-known types reflect end to end when `buffa-types`
-  is built with its `reflect` feature. A custom
+  is built with its `reflect` feature. Under vtable reflection (what
+  `generate_reflection(true)` selects), a custom
   [string/bytes representation](#string-and-bytes-field-representations) used as
-  a `repeated` element gets its `ReflectElement` impl emitted by codegen and so
-  must be a crate-local type (the orphan rule forbids it for a foreign type);
-  singular/optional/oneof uses need nothing extra.
+  a `repeated` element or as a `map` key or value gets its `ReflectElement` (or,
+  for a `string` map key, `ReflectMapKey`) impl emitted by codegen and so must
+  be a crate-local type (the orphan rule forbids it for a foreign type); bridge
+  reflection and singular/optional/oneof uses need nothing extra.
 
 For the cost of reflection relative to the generated codec — and when to
 prefer views instead — see the [README's reflection
@@ -2709,6 +2808,24 @@ buffa_build::Config::new()
 - A rule that matches no generated message (a typo, a field path, a package
   mapped through `extern_path`) produces a build warning.
 
+### Unexpected wire types
+
+A known field that arrives with an unexpected wire type is an unknown field, and
+the real field keeps its default or an earlier value. Without preservation,
+nothing shows that another value was sent. To get an error instead:
+
+```rust,ignore
+buffa_build::Config::new()
+    .preserve_unknown_fields(false)
+    .reject_wire_type_mismatch(true)
+    // ...
+```
+
+The option also works with preservation on. It applies to the messages, views and
+lazy views that you generate with it, and keeps them on the unrolled codec.
+Extensions aren't checked, and neither are the well-known types and
+`DynamicMessage`.
+
 ## Custom type implementations
 
 Sometimes you want a custom Rust representation for a type that's defined in a `.proto` file — for example, mapping a proto `Duration` to `std::time::Duration` instead of the generated struct, or adding validation logic to a message's decode path.
@@ -2814,9 +2931,10 @@ impl Message for Int64Range {
         buf: &mut impl bytes::Buf,
         _ctx: buffa::DecodeContext<'_>,
     ) -> Result<(), DecodeError> {
-        match tag.field_number() {
-            1 => self.inner.start = buffa::types::decode_int64(buf)?,
-            2 => self.inner.end = buffa::types::decode_int64(buf)?,
+        use buffa::encoding::WireType::Varint;
+        match (tag.field_number(), tag.wire_type()) {
+            (1, Varint) => self.inner.start = buffa::types::decode_int64(buf)?,
+            (2, Varint) => self.inner.end = buffa::types::decode_int64(buf)?,
             _ => buffa::encoding::skip_field(tag, buf)?,
         }
         Ok(())

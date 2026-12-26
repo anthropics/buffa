@@ -48,25 +48,43 @@ fn any_type_name(type_url: &str) -> Option<&str> {
     (!type_name.is_empty()).then_some(type_name)
 }
 
-/// Maximum nesting depth of `google.protobuf.Any` expansions in one
-/// serialization.
+/// Maximum nesting depth of expansions in one JSON or text serialization, and
+/// in one parse into a generated message. An expansion is a
+/// `google.protobuf.Any` payload or the value of a message extension.
 ///
-/// `Any` is a flat two-field message (`string type_url`, `bytes value`) whose
-/// nesting lives entirely inside the opaque `value` bytes. A decoder therefore
-/// spends a single [`RECURSION_LIMIT`](crate::RECURSION_LIMIT) level on a chain
-/// of any length — the recursion happens later, when a serializer expands each
-/// level in turn by decoding it and serializing the result. That expansion is
-/// what this bounds.
+/// Both are stored as encoded bytes, so a decoder spends one
+/// [`RECURSION_LIMIT`](crate::RECURSION_LIMIT) level on a chain of any length.
+/// The recursion happens later, when a serializer decodes each level in turn
+/// and serializes the result. That expansion is what this bounds.
 ///
-/// Set to the same value as [`RECURSION_LIMIT`](crate::RECURSION_LIMIT): both
-/// bound how deeply one message may nest inside another, and one number is
-/// easier to reason about than two. Legitimate `Any` nesting is one or two
-/// levels.
+/// Each expanded message can itself nest
+/// [`RECURSION_LIMIT`](crate::RECURSION_LIMIT) levels before the next
+/// expansion, so the stack that a serialization needs grows with the product
+/// of the two limits.
 ///
-/// This cap is a constant.
+/// A parse reads each expanded message by value, which takes stack in
+/// proportion to the size of the message's struct.
+///
+/// The cap is 10. Without the `std` feature, this constant is 100, but it then
+/// applies only to JSON serialization, because all threads share one count for
+/// that. Text format and JSON parsing have a cap of 10 with or without `std`.
 /// [`DecodeOptions::with_recursion_limit`](crate::DecodeOptions::with_recursion_limit)
-/// does not move it, since it bounds serialization rather than decoding.
-pub const MAX_ANY_EXPANSION_DEPTH: u32 = crate::RECURSION_LIMIT;
+/// does not move it, since that bounds the binary decoder.
+///
+/// Past the cap, JSON serialization and all parsing return an error. Text output
+/// has an `Any` unexpanded and an extension as a bytes literal of its records,
+/// which a parser refuses.
+///
+/// Some output of buffa nests deeper than a parse accepts: JSON written without
+/// `std`, the JSON of a `DynamicMessage`, and what releases before 0.10.0 wrote.
+/// For JSON, `DynamicMessage::from_json` in `buffa-descriptor` does not have
+/// this cap, but its descriptor pool must have the type of every nested `Any`.
+pub const MAX_ANY_EXPANSION_DEPTH: u32 = if cfg!(feature = "std") { 10 } else { 100 };
+
+/// [`MAX_ANY_EXPANSION_DEPTH`] for a conversion that counts only its own
+/// expansions, with or without `std`: text format and JSON parsing.
+#[cfg(any(feature = "text", all(feature = "json", not(feature = "std"))))]
+pub(crate) const MAX_OWN_EXPANSION_DEPTH: u32 = 10;
 
 // ── Any-expansion depth tracking ───────────────────────────────────────────
 //
@@ -75,6 +93,8 @@ pub const MAX_ANY_EXPANSION_DEPTH: u32 = crate::RECURSION_LIMIT;
 // user state, and the registry hop is a bare `fn(&[u8]) -> Value` pointer. So
 // JSON needs ambient depth, scoped the same way `json::with_json_parse_options`
 // scopes its own: thread-local under `std`, a single global under `no_std`.
+// A JSON parse under `no_std` does not use the global: see
+// `enter_parse_expansion`.
 
 #[cfg(all(feature = "json", feature = "std"))]
 mod any_depth {
@@ -95,6 +115,9 @@ mod any_depth {
     }
     pub(crate) fn leave() {
         DEPTH.with(|c| c.set(c.get().saturating_sub(1)));
+    }
+    pub(crate) fn is_outermost() -> bool {
+        DEPTH.with(core::cell::Cell::get) <= 1
     }
 }
 
@@ -130,10 +153,15 @@ mod any_depth {
             Some(v.saturating_sub(1))
         });
     }
+    /// Always `false`: the count includes other threads, and the limit for a
+    /// value must not depend on what they do.
+    pub(crate) fn is_outermost() -> bool {
+        false
+    }
 }
 
 /// Scope guard that releases one level of `Any` expansion depth on drop,
-/// including when the serializer returns early with an error.
+/// including when the conversion returns early with an error.
 #[cfg(feature = "json")]
 #[doc(hidden)]
 #[derive(Debug)]
@@ -146,9 +174,9 @@ impl Drop for AnyExpansionGuard {
     }
 }
 
-/// Enter one level of `Any` JSON expansion, or return `None` at the cap.
+/// Enter one level of JSON expansion, or return `None` at the cap.
 ///
-/// Hold the returned guard for the duration of the nested serialization. A
+/// Hold the returned guard for the duration of the nested conversion. A
 /// `None` return means the caller should refuse rather than recurse — see
 /// [`MAX_ANY_EXPANSION_DEPTH`] for why the decoder's recursion limit does not
 /// already cover this.
@@ -162,10 +190,109 @@ pub fn enter_any_expansion() -> Option<AnyExpansionGuard> {
     any_depth::enter(MAX_ANY_EXPANSION_DEPTH).then(|| AnyExpansionGuard(()))
 }
 
-// A cap this high stops bounding anything: 100 levels of expansion is already
-// two orders of magnitude past any legitimate `Any` nesting, and the whole
-// point of the constant is that the stack cost stays bounded.
-const _: () = assert!(MAX_ANY_EXPANSION_DEPTH <= 128);
+/// Enter one level of expansion to parse `value`, the JSON of an `Any` payload
+/// or of a message extension, or return the error for nesting past the cap.
+///
+/// Hold the returned guard for the duration of the nested conversion.
+///
+/// Without `std`, all threads share the count behind [`enter_any_expansion`],
+/// and whether a document parses must not depend on what they do. So this
+/// counts the expansions nested in `value` instead, and returns no guard. At
+/// most 10 expansions nest in a document that passes, so the count visits each
+/// JSON value at most 10 times.
+///
+/// `#[doc(hidden)]` — support for the hand-written `Any` impls in
+/// `buffa-types`, not public API.
+#[cfg(feature = "json")]
+#[doc(hidden)]
+pub fn enter_parse_expansion(
+    value: &serde_json::Value,
+) -> Result<Option<AnyExpansionGuard>, &'static str> {
+    #[cfg(feature = "std")]
+    {
+        let _ = value;
+        enter_any_expansion()
+            .map(Some)
+            .ok_or(ANY_EXPANSION_TOO_DEEP)
+    }
+    #[cfg(not(feature = "std"))]
+    if expansions_fit(value, MAX_OWN_EXPANSION_DEPTH - 1) {
+        Ok(None)
+    } else {
+        Err("Any values and extensions nested deeper than 10 levels")
+    }
+}
+
+/// Whether at most `levels` expansions nest in `value`.
+///
+/// This knows the JSON but not the message it is for, so it also counts what
+/// looks like an expansion in a `google.protobuf.Struct`, in the keys of a map
+/// field or under a key that the parse ignores. It does not count a message extension whose JSON holds no
+/// object, such as a `Timestamp`: nothing can nest in that, and it looks like a
+/// scalar extension, which is not an expansion.
+#[cfg(all(feature = "json", not(feature = "std")))]
+fn expansions_fit(value: &serde_json::Value, levels: u32) -> bool {
+    use serde_json::Value;
+    let members = match value {
+        Value::Array(items) => return items.iter().all(|item| expansions_fit(item, levels)),
+        Value::Object(members) => members,
+        _ => return true,
+    };
+    let is_any = members
+        .get("@type")
+        .and_then(Value::as_str)
+        .is_some_and(|url| {
+            crate::any_registry::with_any_registry(|reg| {
+                reg.is_some_and(|reg| reg.lookup(url).is_some())
+            })
+        });
+    let Some(levels) = levels.checked_sub(u32::from(is_any)) else {
+        return false;
+    };
+    members.iter().all(|(key, member)| {
+        levels
+            .checked_sub(u32::from(is_message_extension(key, member)))
+            .is_some_and(|levels| expansions_fit(member, levels))
+    })
+}
+
+/// Whether a JSON member is a registered extension that holds an object.
+#[cfg(all(feature = "json", not(feature = "std")))]
+fn is_message_extension(key: &str, value: &serde_json::Value) -> bool {
+    let Some(name) = key.strip_prefix('[').and_then(|key| key.strip_suffix(']')) else {
+        return false;
+    };
+    holds_object(value)
+        && crate::extension_registry::extension_registry()
+            .is_some_and(|reg| reg.by_name(name).is_some())
+}
+
+/// Whether `value` is an object, or has one in its arrays at any depth. A
+/// derived `Deserialize` also reads a message from an array of its fields, so
+/// the object can be several arrays down.
+#[cfg(all(feature = "json", not(feature = "std")))]
+fn holds_object(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Array(items) => items.iter().any(holds_object),
+        value => value.is_object(),
+    }
+}
+
+/// Whether the JSON expansion in progress is known to be inside no other one.
+#[cfg(feature = "json")]
+pub(crate) fn is_outermost_expansion() -> bool {
+    any_depth::is_outermost()
+}
+
+/// The error where [`enter_any_expansion`] returns `None`.
+#[cfg(feature = "json")]
+#[doc(hidden)]
+pub const ANY_EXPANSION_TOO_DEEP: &str = if cfg!(feature = "std") {
+    "Any values and extensions nested deeper than 10 levels (MAX_ANY_EXPANSION_DEPTH)"
+} else {
+    "Any values and extensions nested deeper than 100 levels (MAX_ANY_EXPANSION_DEPTH), \
+     which all threads share without the `std` feature"
+};
 
 // ── JSON re-exports ────────────────────────────────────────────────────────
 
@@ -628,7 +755,10 @@ where
     M: crate::Message + serde::Serialize,
 {
     use alloc::format;
-    let m = M::decode_from_slice(bytes).map_err(|e| format!("{e}"))?;
+    let options = crate::DecodeOptions::for_stored_bytes(bytes.len(), is_outermost_expansion());
+    let m: M = options
+        .decode_from_slice(bytes)
+        .map_err(|e| options.describe_error(&e))?;
     serde_json::to_value(&m).map_err(|e| format!("{e}"))
 }
 
@@ -655,8 +785,15 @@ where
 /// `Any.value` bytes → textproto: decode `M`, write its fields as a
 /// `{ ... }` message body.
 ///
+/// For a payload over a decode limit it writes nothing, and
+/// [`TextEncoder::try_write_any_expanded`] returns `false`. If it is called
+/// directly, after a name that the caller wrote, it writes the payload as a
+/// bytes literal, `: "..."`.
+///
 /// Codegen emits `text_encode: ::buffa::type_registry::any_encode_text::<Foo>`
 /// in each message's `TextAnyEntry` const when `generate_text` is on.
+///
+/// [`TextEncoder::try_write_any_expanded`]: crate::text::TextEncoder::try_write_any_expanded
 #[cfg(feature = "text")]
 pub fn any_encode_text<M>(bytes: &[u8], enc: &mut crate::text::TextEncoder<'_>) -> core::fmt::Result
 where
@@ -671,7 +808,14 @@ where
     // property of untrusted input, not an invariant this library maintains;
     // asserting on it makes a single malformed byte a panic wherever debug
     // assertions are on.
-    let m = M::decode_from_slice(bytes).unwrap_or_default();
+    //
+    // A payload over a decode limit can be valid, so its bytes are written
+    // instead.
+    let options = crate::DecodeOptions::for_stored_bytes(bytes.len(), enc.is_outermost_expansion());
+    let m: M = match options.decode_from_slice(bytes) {
+        Err(e) if e.is_limit() => return enc.write_undecoded_any(bytes),
+        decoded => decoded.unwrap_or_default(),
+    };
     enc.write_map_entry(|enc| m.encode_text(enc))
 }
 
@@ -704,6 +848,30 @@ fn oversized_message_error() -> crate::text::ParseError {
     )
 }
 
+/// Decode extension `n` with `decode` and pass its value to `write`.
+///
+/// For an extension that exceeds the element-memory limit, write its records
+/// in wire format as one bytes literal. That keeps the data, and a parser
+/// rejects it because it is not a message.
+#[cfg(feature = "text")]
+fn extension_encode_text<T>(
+    n: u32,
+    f: &crate::unknown_fields::UnknownFields,
+    enc: &mut crate::text::TextEncoder<'_>,
+    decode: impl FnOnce(
+        u32,
+        &crate::unknown_fields::UnknownFields,
+        &crate::DecodeOptions,
+    ) -> Result<T, crate::DecodeError>,
+    write: impl FnOnce(T, &mut crate::text::TextEncoder<'_>) -> core::fmt::Result,
+) -> core::fmt::Result {
+    let options = crate::extension::codecs::stored_options(n, f, enc.is_outermost_expansion());
+    if let Ok(value) = decode(n, f, &options) {
+        return write(value, enc);
+    }
+    enc.write_extension_records(n, f)
+}
+
 // ── Text extension converters (codegen points TextExtEntry fields here) ────
 //
 // Message- and group-typed extensions only, singular and repeated. Scalar
@@ -734,6 +902,10 @@ fn oversized_message_error() -> crate::text::ParseError {
 /// it. When every record is skipped the value is the empty list `: []` in
 /// both cases, which parses to zero elements.
 ///
+/// If the list exceeds the element-memory limit of
+/// [`ExtensionSet::extension`], its records are written in wire format as one
+/// bytes literal, which does not parse as a message.
+///
 /// # Errors
 ///
 /// Propagates [`core::fmt::Error`] from the underlying writer.
@@ -741,6 +913,7 @@ fn oversized_message_error() -> crate::text::ParseError {
 /// [`TextEncoder::write_extension_fields`]: crate::text::TextEncoder::write_extension_fields
 /// [`TextEncoder::write_extension_name`]: crate::text::TextEncoder::write_extension_name
 /// [`Repeated`]: crate::extension::codecs::Repeated
+/// [`ExtensionSet::extension`]: crate::ExtensionSet::extension
 #[cfg(feature = "text")]
 pub fn repeated_message_encode_text<M>(
     n: u32,
@@ -750,9 +923,11 @@ pub fn repeated_message_encode_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
-    use crate::extension::codecs::{MessageCodec, Repeated};
-    use crate::extension::ExtensionCodec;
-    enc.write_repeated_extension(&Repeated::<MessageCodec<M>>::decode(n, f))
+    use crate::extension::codecs::{decode_repeated_for_output, MessageCodec};
+    let decode = decode_repeated_for_output::<MessageCodec<M>>;
+    extension_encode_text(n, f, enc, decode, |messages, enc| {
+        enc.write_repeated_extension(&messages)
+    })
 }
 
 /// Textproto encode for a repeated group extension. Writes the same text as
@@ -778,9 +953,11 @@ pub fn repeated_group_encode_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
-    use crate::extension::codecs::{GroupCodec, Repeated};
-    use crate::extension::ExtensionCodec;
-    enc.write_repeated_extension(&Repeated::<GroupCodec<M>>::decode(n, f))
+    use crate::extension::codecs::{decode_repeated_for_output, GroupCodec};
+    let decode = decode_repeated_for_output::<GroupCodec<M>>;
+    extension_encode_text(n, f, enc, decode, |messages, enc| {
+        enc.write_repeated_extension(&messages)
+    })
 }
 
 /// Textproto merge for a repeated message extension. Accepts a message list
@@ -837,7 +1014,9 @@ where
 }
 
 /// Textproto encode for a message-typed extension: decode `M` from the
-/// unknown fields (merge semantics), write as a `{ ... }` message body.
+/// unknown fields (merge semantics), write as a `{ ... }` message body. One that
+/// exceeds the element-memory limit is written as a bytes literal, as for
+/// [`repeated_message_encode_text`].
 #[cfg(feature = "text")]
 pub fn message_encode_text<M>(
     n: u32,
@@ -847,14 +1026,20 @@ pub fn message_encode_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
-    use crate::extension::codecs::MessageCodec;
-    use crate::extension::ExtensionCodec;
-    let m = MessageCodec::<M>::decode(n, f).unwrap_or_default();
-    enc.write_map_entry(|enc| m.encode_text(enc))
+    use crate::extension::codecs::{decode_for_output, MessageCodec};
+    let decode = decode_for_output::<M, MessageCodec<M>>;
+    extension_encode_text(n, f, enc, decode, |m, enc| {
+        enc.write_message(&m.unwrap_or_default())
+    })
 }
 
 /// Textproto merge for a message-typed extension: consume `{ ... }`,
 /// re-encode to a `LengthDelimited` unknown-field record.
+///
+/// # Errors
+///
+/// Returns a parse error for invalid text, an exceeded decode budget, or a
+/// message that exceeds the protobuf encode-size limit.
 #[cfg(feature = "text")]
 pub fn message_merge_text<M>(
     dec: &mut crate::text::TextDecoder<'_>,
@@ -863,6 +1048,8 @@ pub fn message_merge_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
+    // Each occurrence of the extension adds a record.
+    dec.charge_element::<crate::unknown_fields::UnknownField>()?;
     Ok(alloc::vec![message_record::<M>(dec, n)?])
 }
 
@@ -900,10 +1087,11 @@ pub fn group_encode_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
-    use crate::extension::codecs::GroupCodec;
-    use crate::extension::ExtensionCodec;
-    let m = GroupCodec::<M>::decode(n, f).unwrap_or_default();
-    enc.write_map_entry(|enc| m.encode_text(enc))
+    use crate::extension::codecs::{decode_for_output, GroupCodec};
+    let decode = decode_for_output::<M, GroupCodec<M>>;
+    extension_encode_text(n, f, enc, decode, |m, enc| {
+        enc.write_message(&m.unwrap_or_default())
+    })
 }
 
 /// Textproto merge for a group-encoded extension: consume `{ ... }`,
@@ -914,6 +1102,10 @@ where
 /// inner `UnknownFields` then serialize as `SGROUP … EGROUP` on binary
 /// output.
 ///
+/// # Errors
+///
+/// The same errors as [`message_merge_text`].
+///
 /// [`GroupCodec::encode`]: crate::extension::codecs::GroupCodec
 #[cfg(feature = "text")]
 pub fn group_merge_text<M>(
@@ -923,6 +1115,8 @@ pub fn group_merge_text<M>(
 where
     M: crate::Message + crate::text::TextFormat + Default,
 {
+    // Each occurrence of the extension adds a record.
+    dec.charge_element::<crate::unknown_fields::UnknownField>()?;
     Ok(alloc::vec![group_record::<M>(dec, n)?])
 }
 
@@ -942,18 +1136,23 @@ where
     let bytes = m
         .try_encode_to_vec()
         .map_err(|_| oversized_message_error())?;
-    // Freshly-encoded → re-decode cannot fail short of an encoder bug.
-    // Surface as Internal rather than panicking so a library caller
-    // isn't taken down by it.
-    let inner = UnknownFields::decode_from_slice(&bytes).map_err(|_| {
-        crate::text::ParseError::new(
+    // The group's fields are charged too. The caller charged the group itself,
+    // which takes a slot of `limit` as well.
+    let slots = dec.elements_left::<UnknownField>().saturating_add(1);
+    let limit = core::cell::Cell::new(slots);
+    let inner = UnknownFields::decode_in_group(&bytes, &limit).map_err(|err| match err {
+        crate::DecodeError::UnknownFieldLimitExceeded => dec.element_memory_error(),
+        // The text parser allows no deeper nesting than this decoder, and the
+        // bytes are freshly encoded, so only an encoder bug gets here.
+        _ => crate::text::ParseError::new(
             0,
             0,
             crate::text::ParseErrorKind::Internal(
                 "re-decoding freshly-encoded group message bytes failed",
             ),
-        )
+        ),
     })?;
+    dec.charge_elements::<UnknownField>(slots - 1 - limit.get())?;
     Ok(UnknownField {
         number: n,
         data: UnknownFieldData::Group(inner),
@@ -1202,6 +1401,45 @@ mod tests {
             enc.write_extension_name("pkg.groupfield").unwrap();
             group_encode_text::<Inner>(121, &fields, &mut enc).unwrap();
             assert_eq!(s, "[pkg.groupfield] {n: 7}");
+        }
+
+        #[test]
+        fn each_singular_extension_record_is_charged() {
+            for merge in [message_merge_text::<Inner>, group_merge_text::<Inner>] {
+                let record = core::mem::size_of::<crate::unknown_fields::UnknownField>();
+                let mut dec = crate::text::TextDecoder::new("a {} b {} c {}")
+                    .with_element_memory_limit(2 * record);
+                for _ in 0..2 {
+                    dec.read_field_name().unwrap();
+                    assert_eq!(merge(&mut dec, 120).unwrap().len(), 1);
+                }
+                dec.read_field_name().unwrap();
+                let err = merge(&mut dec, 120).unwrap_err();
+                assert_eq!(
+                    err.kind,
+                    crate::text::ParseErrorKind::ElementMemoryLimitExceeded
+                );
+            }
+        }
+
+        #[test]
+        fn fields_of_a_group_extension_are_charged() {
+            let record = core::mem::size_of::<crate::unknown_fields::UnknownField>();
+            let merge = |records: usize| {
+                let mut dec = crate::text::TextDecoder::new("a {n: 1} b {n: 2}")
+                    .with_element_memory_limit(records * record);
+                dec.read_field_name().unwrap();
+                group_merge_text::<Inner>(&mut dec, 120)?;
+                dec.read_field_name().unwrap();
+                group_merge_text::<Inner>(&mut dec, 120)
+            };
+            // A record for each group, and one for the field in it.
+            merge(4).unwrap();
+            let err = merge(3).unwrap_err();
+            assert_eq!(
+                err.kind,
+                crate::text::ParseErrorKind::ElementMemoryLimitExceeded
+            );
         }
 
         type RepeatedHelpers = (

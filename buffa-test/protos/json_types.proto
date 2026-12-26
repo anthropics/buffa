@@ -32,6 +32,14 @@ message WithEnum {
   repeated Color colors = 2;
 }
 
+// A `null` inside a list or map is valid only for NullValue.
+message EnumCollections {
+  repeated Color colors = 1;
+  map<string, Color> colors_by_name = 2;
+  repeated google.protobuf.NullValue nulls = 3;
+  map<string, google.protobuf.NullValue> nulls_by_name = 4;
+}
+
 message WithOneof {
   oneof value {
     string text = 1;
@@ -123,4 +131,64 @@ message MixedOneofAndFields {
     string text = 10;
     int32 num = 11;
   }
+}
+
+// Generated deserializers once declared helper types with these names, which
+// hid a message of the same name.
+message _V {
+  int32 value = 1;
+  oneof kind {
+    _S seed = 2;
+    string text = 3;
+  }
+}
+
+message _S {
+  optional int32 value = 1;
+  repeated _V items = 2;
+  oneof kind {
+    _V visitor = 3;
+  }
+}
+
+message __Visitor {
+  __Visitor nested = 1;
+  repeated __Seed items = 2;
+}
+
+message __Seed {
+  map<string, __Visitor> by_name = 1;
+}
+
+// A message that contains itself through every kind of field, and is several
+// KB in size because its other message fields are stored inline.
+message Deep {
+  Deep singular = 1;
+  repeated Deep repeated = 2;
+  map<string, Deep> by_name = 3;
+  map<int32, Deep> by_number = 4;
+  oneof choice {
+    Deep member = 5;
+    string text = 6;
+  }
+  DeepList list = 7;
+  ScalarRow a = 8;
+  ScalarRow b = 9;
+  ScalarRow c = 10;
+  ScalarRow d = 11;
+}
+
+message DeepList {
+  repeated Deep items = 1;
+}
+
+message ScalarRow {
+  Scalar a = 1;
+  Scalar b = 2;
+  Scalar c = 3;
+  Scalar d = 4;
+  Scalar e = 5;
+  Scalar f = 6;
+  Scalar g = 7;
+  Scalar h = 8;
 }
