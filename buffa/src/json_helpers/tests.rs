@@ -403,6 +403,22 @@ fn double_serializes_infinity_as_string() {
     assert_eq!(json, r#""Infinity""#);
 }
 
+/// Every finite `f64` that is written is read back unchanged. `serde_json`'s
+/// default float parser returns a neighbour of each value below.
+#[test]
+fn double_json_round_trip_is_exact() {
+    for v in [
+        0.942_450_283_777_050_3,
+        -62.915_740_187_596_796,
+        3.402_823_466_385_288_6e38,
+        5.584_244_555_169_331e-191,
+    ] {
+        let json = serde_json::to_string(&SerdeDouble(v)).unwrap();
+        let back: SerdeDouble = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.0.to_bits(), v.to_bits(), "{json}");
+    }
+}
+
 #[test]
 fn double_finite_roundtrip() {
     let val: SerdeDouble = serde_json::from_str("2.5").unwrap();

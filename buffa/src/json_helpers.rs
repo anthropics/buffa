@@ -1134,10 +1134,11 @@ fn is_exact_integer(f: f64) -> bool {
 /// decimal/exponent token: 2^52 - 1.
 ///
 /// The hazard is not only f64 representability (integers up to 2^53 are
-/// exact) but `serde_json`'s *default* float parsing, which is not
-/// correctly rounded (that is its opt-in `float_roundtrip` feature) and can
-/// be off by an ulp. In `[2^52, 2^53)` an ulp is exactly 1, so a one-ulp
-/// parse error silently turns an integer token into the *adjacent* integer
+/// exact) but a deserializer whose float parsing is not correctly rounded
+/// and can be off by an ulp, as `serde_json`'s is without the
+/// `float_roundtrip` feature that this crate enables. In `[2^52, 2^53)` an
+/// ulp is exactly 1, so a one-ulp parse error silently turns an integer
+/// token into the *adjacent* integer
 /// — observed: `"9007199254740991.0"` parsing as `…990.0`. Below 2^52 an
 /// ulp is at most 0.5, so the same parse error breaks integrality instead
 /// and the exactness check below rejects the token loudly rather than
@@ -1428,10 +1429,9 @@ int_serde_module!(
 /// ulp, when a decimal close to the midpoint between two adjacent `f32` values
 /// becomes that midpoint as an `f64`, which then rounds to even:
 /// `1.0000000596046448` decodes to `1.0` unquoted and to its nearest `f32`,
-/// `1.0000001`, quoted. How close is close enough depends on the `f64` parse
-/// (half an `f64` ulp with `serde_json`'s `float_roundtrip` feature, somewhat
-/// more without it). Just below the `f32` overflow threshold, the same effect
-/// makes an unquoted value an error that parses when quoted.
+/// `1.0000001`, quoted. Close enough is half an `f64` ulp. Just below the
+/// `f32` overflow threshold, the same effect makes an unquoted value an error
+/// that parses when quoted.
 ///
 /// protobuf C++ also narrows a parsed `double`; protobuf-go rounds once. The
 /// `f64` does not identify the decimal it came from, so the decoding side

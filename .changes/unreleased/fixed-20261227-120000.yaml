@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **ProtoJSON decoding of an unquoted `double` returns the nearest `f64`.** Previously, `serde_json`'s default float parser could return a neighbour of it, so a value that buffa wrote did not always read back unchanged: `0.9424502837770503` decoded to `0.9424502837770504`. The `json` feature now enables `serde_json/float_roundtrip`, which Cargo also applies to the other uses of `serde_json` in the same build. Parsing a number with many digits takes longer.
+time: 2026-12-27T12:00:00Z
