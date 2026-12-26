@@ -1104,11 +1104,11 @@ fn map_encode_stmt(
     let val_ty = effective_type_in_map_entry(ctx, val_fd, features);
     let val_features = crate::features::resolve_field(ctx, val_fd, features);
 
-    // Key: integral/bool/string only. `__k` is a reference from the iterator.
-    let key_write = if key_ty == Type::TYPE_STRING {
-        write_call(key_ty, &quote! { __k })
-    } else {
-        write_call(key_ty, &quote! { *__k })
+    // Key: integral/bool/string, or bytes for a string key normalized by
+    // `strict_utf8_mapping`. `__k` is a reference from the iterator.
+    let key_write = match key_ty {
+        Type::TYPE_STRING | Type::TYPE_BYTES => write_call(key_ty, &quote! { __k }),
+        _ => write_call(key_ty, &quote! { *__k }),
     };
 
     // Value: `__v` is a reference. Message values are `&M` directly (map
@@ -1171,6 +1171,8 @@ fn map_merge_arm(
             map_string_repr(ctx, key_ty, proto_fqn, proto_name),
             quote! { __d.read_string()?.into_owned() },
         ),
+        // A string key normalized by `strict_utf8_mapping`, always `Vec<u8>`.
+        Type::TYPE_BYTES => quote! { __d.read_bytes()? },
         Type::TYPE_INT32 | Type::TYPE_SINT32 | Type::TYPE_SFIXED32 => quote! { __d.read_i32()? },
         Type::TYPE_INT64 | Type::TYPE_SINT64 | Type::TYPE_SFIXED64 => quote! { __d.read_i64()? },
         Type::TYPE_UINT32 | Type::TYPE_FIXED32 => quote! { __d.read_u32()? },
