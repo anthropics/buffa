@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **JSON leaves out an unset `required` message or group field instead of writing it as `null`.** The generated `Serialize` impl of an owned message wrote `"field":null` for a proto2 `required` message or group, or an editions field with `LEGACY_REQUIRED` presence, that was not set. The binary encoder, the view and the reflective serializer already left it out. For a `google.protobuf.Value` field the round trip changed the message, because `null` is a valid `Value` and read back as a set field. Required scalar and enum fields are still always written. The fix is in generated code, so regenerate to get it; a consumer that expects the `null` key for an unset field no longer finds it.
+time: 2026-12-26T14:18:48+02:00

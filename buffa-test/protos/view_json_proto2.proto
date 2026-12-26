@@ -1,11 +1,14 @@
 // Proto2 companion to `view_json.proto`: exercises proto2-specific branches
-// in `generate_view_serialize` — `required` fields (always emitted, and the
-// `_W` block-scoping fix for adjacent required helper-typed fields), proto2
-// `optional` (explicit presence), and closed enums.
+// in `generate_view_serialize` — `required` fields (scalars always emitted,
+// unset messages and groups left out, and the `_W` block-scoping fix for
+// adjacent required helper-typed fields), proto2 `optional` (explicit
+// presence), and closed enums.
 
 syntax = "proto2";
 
 package test.viewjson.p2;
+
+import "google/protobuf/struct.proto";
 
 // Closed enum without a 0 value (allowed in proto2 for non-map fields).
 enum Tier {
@@ -30,6 +33,17 @@ message AllRequired {
   required double d = 4;
   required string e = 5;
   required Tier tier = 6;
+}
+
+// Unset `required` messages and groups are left out. For `Value` a `null`
+// would change the message, because it reads back as a set field.
+message RequiredMessages {
+  required AllRequired msg = 1;
+  required google.protobuf.Value value = 2;
+  required group Grp = 3 {
+    optional int32 x = 1;
+  }
+  required int32 n = 4;
 }
 
 message Optionals {
