@@ -697,6 +697,20 @@ fn json_float_special_values_keep_the_protojson_tokens() {
     }
 }
 
+/// A `double` read from JSON is the nearest `f64`, not a neighbour of it.
+#[test]
+fn json_double_parses_to_the_nearest_f64() {
+    let p = pool();
+    let idx = p.message_index("reflect.test.Scalars").unwrap();
+    let md = p.message_by_name("reflect.test.Scalars").unwrap();
+    let v = 0.942_450_283_777_050_3_f64;
+    let mut expected = DynamicMessage::new(Arc::clone(&p), idx);
+    expected.set(md.field(1).unwrap(), Value::F64(v));
+    let json = expected.to_json().unwrap();
+    let parsed = DynamicMessage::from_json(p, idx, &json).unwrap();
+    assert_eq!(parsed.encode_to_vec(), expected.encode_to_vec(), "{json}");
+}
+
 /// `double` keeps its own `f64`-precision text: the fix is `f32`-specific, so
 /// the shared `float` helper must not be applied to the `double` branch.
 #[test]

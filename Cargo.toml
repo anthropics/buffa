@@ -86,7 +86,9 @@ jiff = { version = "0.2", default-features = false, features = ["alloc"] }
 once_cell = { version = "1", default-features = false }
 rustversion = { version = "1" }
 serde = { version = "1", default-features = false }
-serde_json = { version = "1", default-features = false, features = ["alloc"] }
+# `float_roundtrip`: the default float parser can return a neighbour of the
+# nearest `f64`, so a `double` would not survive a ProtoJSON round trip.
+serde_json = { version = "1", default-features = false, features = ["alloc", "float_roundtrip"] }
 serde_norway = { version = "0.9" }
 arbitrary = { version = "1", default-features = false, features = ["derive"] }
 smoothutf8 = { version = "0.2.3", default-features = false }
