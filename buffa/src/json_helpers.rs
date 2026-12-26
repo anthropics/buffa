@@ -617,6 +617,12 @@ pub mod proto_enum {
                 })?;
                 Ok(crate::EnumValue::from(i))
             }
+            fn visit_f64<Err: serde::de::Error>(self, v: f64) -> Result<crate::EnumValue<E>, Err> {
+                match super::f64_to_int::<i32>(v) {
+                    Some(n) => self.visit_i64(n.into()),
+                    None => Err(Err::invalid_type(serde::de::Unexpected::Float(v), &self)),
+                }
+            }
             fn visit_str<Err: serde::de::Error>(self, v: &str) -> Result<crate::EnumValue<E>, Err> {
                 match E::from_proto_name(v) {
                     Some(e) => Ok(crate::EnumValue::from(e)),
@@ -679,8 +685,8 @@ enum ClosedEnumError {
     /// A name, or a number in `i32` range, that the enum does not declare.
     /// Lenient parsing drops the value.
     Unknown(serde_json::Error),
-    /// Null, a float, a number outside `i32`, a bool, an object or an array. An
-    /// error whether or not parsing is lenient.
+    /// Null, a fraction, a number outside `i32`, a bool, an object or an array.
+    /// An error whether or not parsing is lenient.
     Malformed(serde_json::Error),
 }
 
@@ -715,22 +721,18 @@ fn decode_closed_enum<E: crate::Enumeration + Default>(
                 &"a known enum variant name",
             ))
         }),
-        Value::Number(n) if n.is_f64() => {
-            Err(malformed(Unexpected::Float(n.as_f64().unwrap_or(f64::NAN))))
-        }
         Value::Number(n) => {
-            // `as_i64()` / `as_u64()` are exclusive (a `Number` is stored
-            // as exactly one of i64 / u64 / f64; the float case is handled
-            // above). Try both before declaring it un-coerceable.
-            let v32 = n
-                .as_i64()
-                .and_then(|v| i32::try_from(v).ok())
-                .or_else(|| n.as_u64().and_then(|v| i32::try_from(v).ok()))
-                .ok_or_else(|| {
+            // Every `i32` is exact as an `f64`, whichever way `n` is stored.
+            let number = n.as_f64().unwrap_or(f64::NAN);
+            let v32 = f64_to_int::<i32>(number).ok_or_else(|| {
+                if n.is_f64() {
+                    malformed(Unexpected::Float(number))
+                } else {
                     ClosedEnumError::Malformed(serde_json::Error::custom(alloc::format!(
                         "enum value {n} out of i32 range"
                     )))
-                })?;
+                }
+            })?;
             E::from_i32(v32).ok_or_else(|| {
                 ClosedEnumError::Unknown(serde_json::Error::custom(alloc::format!(
                     "unknown enum value {v32}"
@@ -1229,7 +1231,7 @@ fn parse_exact_decimal_int(v: &str) -> Option<i128> {
 /// Try to interpret an f64 as an exact integer, rejecting magnitudes above
 /// [`MAX_SAFE_JSON_INTEGER_F64`] where the value no longer uniquely
 /// identifies the JSON token it was parsed from.
-fn f64_to_int<I: TryFrom<i128>>(v: f64) -> Option<I> {
+pub(crate) fn f64_to_int<I: TryFrom<i128>>(v: f64) -> Option<I> {
     if !(-MAX_SAFE_JSON_INTEGER_F64..=MAX_SAFE_JSON_INTEGER_F64).contains(&v) {
         return None;
     }
@@ -2470,6 +2472,12 @@ pub mod closed_enum {
                 E::from_i32(v32).ok_or_else(|| {
                     serde::de::Error::custom(alloc::format!("unknown enum value {}", v32))
                 })
+            }
+            fn visit_f64<Err: serde::de::Error>(self, v: f64) -> Result<E, Err> {
+                match super::f64_to_int::<i32>(v) {
+                    Some(n) => self.visit_i64(n.into()),
+                    None => Err(Err::invalid_type(serde::de::Unexpected::Float(v), &self)),
+                }
             }
             fn visit_str<Err: serde::de::Error>(self, v: &str) -> Result<E, Err> {
                 match E::from_proto_name(v) {

@@ -1262,6 +1262,10 @@ fn deserialize_enum<'de, D: Deserializer<'de>>(
         fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
             self.visit_i64(i64::try_from(v).map_err(de::Error::custom)?)
         }
+        fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
+            // `1.0` and `1e0` are integers, as for an `int32` field.
+            self.visit_i64(json_helpers::int32::deserialize(v.into_deserializer())?.into())
+        }
         fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
             // null for an enum: NullValue gets `None` from a unit; other
             // enums treat null as unset.

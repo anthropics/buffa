@@ -612,8 +612,8 @@ pub mod helpers {
                 .map(|e| e.to_i32())
                 .ok_or_else(|| format!("field {n}: unknown enum variant `{s}`"))?,
             serde_json::Value::Number(num) => num
-                .as_i64()
-                .and_then(|x| i32::try_from(x).ok())
+                .as_f64()
+                .and_then(crate::json_helpers::f64_to_int::<i32>)
                 .ok_or_else(|| format!("field {n}: not an i32"))?,
             _ => return Err(format!("field {n}: expected string or number")),
         };
@@ -634,7 +634,7 @@ pub mod helpers {
         match v {
             serde_json::Value::Null => {}
             serde_json::Value::String(s) if s == "NULL_VALUE" => {}
-            serde_json::Value::Number(num) if num.as_i64() == Some(0) => {}
+            serde_json::Value::Number(num) if num.as_f64() == Some(0.0) => {}
             _ => {
                 return Err(format!("field {n}: expected null, `NULL_VALUE`, or 0"));
             }
@@ -1564,8 +1564,13 @@ mod tests {
     fn enum_from_json_accepts_name_and_number() {
         let by_name = enum_from_json::<Color>(serde_json::json!("BLUE"), 1).unwrap();
         assert_eq!(by_name[0].data, UnknownFieldData::Varint(2));
-        let by_num = enum_from_json::<Color>(serde_json::json!(1), 1).unwrap();
-        assert_eq!(by_num[0].data, UnknownFieldData::Varint(1));
+        for number in [serde_json::json!(1), serde_json::json!(1.0)] {
+            let by_num = enum_from_json::<Color>(number, 1).unwrap();
+            assert_eq!(by_num[0].data, UnknownFieldData::Varint(1));
+        }
+        for number in [serde_json::json!(1.5), serde_json::json!(2_147_483_648_i64)] {
+            assert!(enum_from_json::<Color>(number, 1).is_err());
+        }
     }
 
     #[test]
@@ -1589,6 +1594,7 @@ mod tests {
             serde_json::Value::Null,
             serde_json::json!("NULL_VALUE"),
             serde_json::json!(0),
+            serde_json::json!(0.0),
         ] {
             let records = null_value_from_json(value, 5).unwrap();
             assert_eq!(records.len(), 1);

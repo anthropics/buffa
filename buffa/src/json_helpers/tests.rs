@@ -1642,6 +1642,51 @@ fn closed_enum_unknown_string_error_names_the_value() {
     );
 }
 
+/// ProtoJSON accepts a zero fraction or an exponent in an integer, and an enum
+/// number is read as an `int32`.
+#[test]
+fn enum_fields_accept_an_integral_number_with_fraction_or_exponent() {
+    use alloc::collections::BTreeMap;
+    type Open = crate::EnumValue<Color>;
+    fn de<'a>(json: &'a str) -> serde_json::Deserializer<serde_json::de::StrRead<'a>> {
+        serde_json::Deserializer::from_str(json)
+    }
+    for json in ["2.0", "2e0", "20e-1"] {
+        let list = alloc::format!("[{json}]");
+        let map = alloc::format!(r#"{{"a":{json}}}"#);
+        let open = Open::from(Color::Blue);
+
+        let got = proto_enum::deserialize::<Color, _>(&mut de(json));
+        assert_eq!(got.unwrap(), open, "{json}");
+        let got = opt_enum::deserialize::<Color, _>(&mut de(json));
+        assert_eq!(got.unwrap(), Some(open), "{json}");
+        let got = repeated_enum::deserialize::<Color, Vec<_>, _>(&mut de(&list));
+        assert_eq!(got.unwrap(), [open], "{json}");
+        let got = map_enum::deserialize::<BTreeMap<String, Open>, _>(&mut de(&map));
+        assert_eq!(got.unwrap()["a"], open, "{json}");
+
+        let got = closed_enum::deserialize::<Color, _>(&mut de(json));
+        assert_eq!(got.unwrap(), Color::Blue, "{json}");
+        let got = opt_closed_enum::deserialize::<Color, _>(&mut de(json));
+        assert_eq!(got.unwrap(), Some(Color::Blue), "{json}");
+        let got = repeated_closed_enum::deserialize::<Color, Vec<_>, _>(&mut de(&list));
+        assert_eq!(got.unwrap(), [Color::Blue], "{json}");
+        let got = map_closed_enum::deserialize::<BTreeMap<String, Color>, _>(&mut de(&map));
+        assert_eq!(got.unwrap()["a"], Color::Blue, "{json}");
+    }
+
+    let unknown = proto_enum::deserialize::<Color, _>(&mut de("99.0"));
+    assert_eq!(unknown.unwrap(), Open::from(99));
+    assert!(closed_enum::deserialize::<Color, _>(&mut de("99.0")).is_err());
+
+    for json in ["1.5", "1e-1", "2147483648.0", "1e300"] {
+        assert!(proto_enum::deserialize::<Color, _>(&mut de(json)).is_err());
+        assert!(opt_enum::deserialize::<Color, _>(&mut de(json)).is_err());
+        assert!(closed_enum::deserialize::<Color, _>(&mut de(json)).is_err());
+        assert!(opt_closed_enum::deserialize::<Color, _>(&mut de(json)).is_err());
+    }
+}
+
 // ── opt_closed_enum tests ─────────────────────────────────────────────
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -1820,7 +1865,7 @@ fn opt_closed_enum_works_without_deserialize_impl() {
         ("9999999999999",     Err(())),                   // > i32::MAX (i64-stored)
         ("-9999999999999",    Err(())),                   // < i32::MIN (i64-stored)
         ("18446744073709551615", Err(())),                // u64::MAX (u64-stored)
-        ("1.0",               Err(())),                   // integer-valued float
+        ("1.0",               Ok(Some(BareEnum::One))),   // integral number, as for int32
         ("1.5",               Err(())),                   // float
         ("true",              Err(())),                   // bool
         (r#"{"x":1}"#,        Err(())),                   // object

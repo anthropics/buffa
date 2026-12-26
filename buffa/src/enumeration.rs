@@ -235,6 +235,13 @@ impl<'de, E: Enumeration> serde::Deserialize<'de> for EnumValue<E> {
                 }
             }
 
+            fn visit_f64<Err: serde::de::Error>(self, v: f64) -> Result<EnumValue<E>, Err> {
+                match crate::json_helpers::f64_to_int::<i32>(v) {
+                    Some(n) => self.visit_i64(n.into()),
+                    None => Err(Err::invalid_type(serde::de::Unexpected::Float(v), &self)),
+                }
+            }
+
             fn visit_i64<Err: serde::de::Error>(self, v: i64) -> Result<EnumValue<E>, Err> {
                 let n = i32::try_from(v).map_err(|_| {
                     serde::de::Error::invalid_value(

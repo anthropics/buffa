@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **ProtoJSON decoding accepts an enum number written with a zero fraction or an exponent**, such as `1.0` or `1e0`, as it does for an `int32` field and as the C++, Java, Go and Python implementations do. Previously, it was a parse error. This applies to every enum field, enum extensions and `DynamicMessage`. A number with a fraction, such as `1.5`, and a number outside the `i32` range are still errors.
+time: 2026-12-27T12:15:00Z

@@ -710,6 +710,22 @@ fn json_double_text_is_f64_precision() {
     assert_eq!(msg.to_json().unwrap(), r#"{"fDouble":0.1}"#);
 }
 
+/// An enum number is read as an `int32` is, which may have a zero fraction or
+/// an exponent.
+#[test]
+fn json_enum_accepts_an_integral_number_with_fraction_or_exponent() {
+    let p = pool();
+    let idx = p.message_index("reflect.test.Containers").unwrap();
+    let parse = |json| DynamicMessage::from_json(Arc::clone(&p), idx, json);
+    for json in [r#"{"color": 2.0}"#, r#"{"color": 2e0}"#] {
+        let msg = parse(json).unwrap();
+        assert_eq!(msg.to_json().unwrap(), r#"{"color":"GREEN"}"#, "{json}");
+    }
+    for json in [r#"{"color": 1.5}"#, r#"{"color": 2147483648.0}"#] {
+        assert!(parse(json).is_err(), "{json}");
+    }
+}
+
 #[test]
 fn json_unknown_enum_name_error_names_the_value() {
     let p = pool();

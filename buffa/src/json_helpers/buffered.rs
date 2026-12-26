@@ -221,7 +221,7 @@ pub(super) struct BufferedEnum(pub(super) Value);
 
 impl<'de> Deserialize<'de> for BufferedEnum {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        d.deserialize_any(EnumVisitor).map(Self)
+        super::number::deserialize_any(d, EnumVisitor).map(Self)
     }
 }
 
@@ -264,7 +264,7 @@ impl<'de> Visitor<'de> for EnumVisitor {
         ValueVisitor.visit_none()
     }
     fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
-        d.deserialize_any(self)
+        super::number::deserialize_any(d, self)
     }
     fn visit_unit<E: Error>(self) -> Result<Value, E> {
         ValueVisitor.visit_unit()
