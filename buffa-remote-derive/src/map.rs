@@ -42,6 +42,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     );
 
     let serde_impl = forwarders::serde(&remote, forwarders::SerdeForm::Wrapped);
+    let reflect_impl = forwarders::reflect_map(&remote, &key_ty, &value_ty);
 
     Ok(quote! {
         impl #impl_generics ::buffa::MapStorage for #ident #ty_generics #where_clause {
@@ -77,5 +78,6 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
 
         #arbitrary_impl
         #serde_impl
+        #reflect_impl
     })
 }

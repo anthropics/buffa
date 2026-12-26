@@ -2,7 +2,7 @@
 //!
 //! A family is selected with a bare `#[buffa(<name>)]` key and its impl is
 //! emitted unconditionally. The crate docs show how a consumer makes it
-//! conditional with `cfg_attr`. Reflection impls are written by hand.
+//! conditional with `cfg_attr`.
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
@@ -19,6 +19,10 @@ pub struct Flags {
     /// The span of the `serde` key, when the newtype carries
     /// `#[buffa(serde)]` — see [`serde`].
     pub serde: Option<Span>,
+    /// The span of the `reflect` key, when the newtype carries
+    /// `#[buffa(reflect)]` — see [`reflect_list`] and [`reflect_map`]. The
+    /// string, bytes and box derives reject it, see [`reject_reflect`].
+    pub reflect: Option<Span>,
 }
 
 /// The JSON form the `serde` impls give a newtype, chosen per family.
@@ -302,6 +306,145 @@ pub fn arbitrary(
     }
 }
 
+/// Emits `impl buffa_descriptor::reflect::ReflectList` for a list newtype, or
+/// nothing when `#[buffa(reflect)]` is absent.
+///
+/// The impl reads the elements through the newtype's own `Deref<Target = [T]>`,
+/// so the remote collection needs no reflection support. A forward to the
+/// remote type's `ReflectList` would work only for `Vec` and for collections
+/// whose own crate implements the trait, because of the orphan rule.
+pub fn reflect_list(remote: &RemoteField, element_ty: &Ident) -> TokenStream {
+    let Some(span) = remote.flags.reflect else {
+        return quote! {};
+    };
+    let RemoteField {
+        ident, generics, ..
+    } = remote;
+    let krate = Ident::new("buffa_descriptor", span);
+    let mut list_generics = generics.clone();
+    {
+        let predicates = &mut list_generics.make_where_clause().predicates;
+        predicates.push(parse_quote! { #element_ty: ::#krate::reflect::ReflectElement });
+        predicates.push(parse_quote! { Self: ::core::fmt::Debug });
+    }
+    let (impl_generics, ty_generics, where_clause) = list_generics.split_for_impl();
+    let elements = quote! { <Self as ::core::ops::Deref>::deref(self) };
+    let as_value_ref = quote! { ::#krate::reflect::ReflectElement::as_value_ref };
+
+    quote! {
+        impl #impl_generics ::#krate::reflect::ReflectList for #ident #ty_generics #where_clause {
+            fn len(&self) -> ::core::primitive::usize {
+                <[#element_ty]>::len(#elements)
+            }
+
+            fn get(
+                &self,
+                __buffa_index: ::core::primitive::usize,
+            ) -> ::core::option::Option<::#krate::reflect::ValueRef<'_>> {
+                <[#element_ty]>::get(#elements, __buffa_index).map(#as_value_ref)
+            }
+
+            fn for_each(
+                &self,
+                __buffa_visit: &mut dyn ::core::ops::FnMut(::#krate::reflect::ValueRef<'_>),
+            ) {
+                for __buffa_element in #elements {
+                    __buffa_visit(#as_value_ref(__buffa_element));
+                }
+            }
+        }
+    }
+}
+
+/// Emits `impl buffa_descriptor::reflect::ReflectMap` for a map newtype, or
+/// nothing when `#[buffa(reflect)]` is absent.
+///
+/// The impl reads the entries through the newtype's own `MapStorage`, for the
+/// reason given on [`reflect_list`]. `get` and `get_str` scan the entries, as
+/// the `HashMap` and `BTreeMap` impls in `buffa-descriptor` do: a reflective
+/// key is compared as a `MapKeyRef`, not as the map's own key type.
+pub fn reflect_map(remote: &RemoteField, key_ty: &Ident, value_ty: &Ident) -> TokenStream {
+    let Some(span) = remote.flags.reflect else {
+        return quote! {};
+    };
+    let RemoteField {
+        ident, generics, ..
+    } = remote;
+    let krate = Ident::new("buffa_descriptor", span);
+    let mut map_generics = generics.clone();
+    {
+        let predicates = &mut map_generics.make_where_clause().predicates;
+        predicates.push(parse_quote! { #key_ty: ::#krate::reflect::ReflectMapKey });
+        predicates.push(parse_quote! { #value_ty: ::#krate::reflect::ReflectElement });
+        predicates.push(parse_quote! { Self: ::core::fmt::Debug });
+    }
+    let (impl_generics, ty_generics, where_clause) = map_generics.split_for_impl();
+    let entries = quote! { <Self as ::buffa::MapStorage>::storage_iter(self) };
+    let as_map_key_ref = quote! { ::#krate::reflect::ReflectMapKey::as_map_key_ref };
+    let as_value_ref = quote! { ::#krate::reflect::ReflectElement::as_value_ref };
+    let value_ref = quote! { ::#krate::reflect::ValueRef<'_> };
+
+    quote! {
+        impl #impl_generics ::#krate::reflect::ReflectMap for #ident #ty_generics #where_clause {
+            fn len(&self) -> ::core::primitive::usize {
+                <Self as ::buffa::MapStorage>::storage_len(self)
+            }
+
+            fn get(
+                &self,
+                __buffa_key: &::#krate::reflect::MapKey,
+            ) -> ::core::option::Option<#value_ref> {
+                let __buffa_want = ::#krate::reflect::MapKey::as_ref(__buffa_key);
+                for (__buffa_entry_key, __buffa_value) in #entries {
+                    if #as_map_key_ref(__buffa_entry_key) == __buffa_want {
+                        return ::core::option::Option::Some(#as_value_ref(__buffa_value));
+                    }
+                }
+                ::core::option::Option::None
+            }
+
+            fn get_str(
+                &self,
+                __buffa_key: &::core::primitive::str,
+            ) -> ::core::option::Option<#value_ref> {
+                let __buffa_want = ::#krate::reflect::MapKeyRef::String(__buffa_key);
+                for (__buffa_entry_key, __buffa_value) in #entries {
+                    if #as_map_key_ref(__buffa_entry_key) == __buffa_want {
+                        return ::core::option::Option::Some(#as_value_ref(__buffa_value));
+                    }
+                }
+                ::core::option::Option::None
+            }
+
+            fn for_each(
+                &self,
+                __buffa_visit: &mut dyn ::core::ops::FnMut(
+                    ::#krate::reflect::MapKeyRef<'_>,
+                    #value_ref,
+                ),
+            ) {
+                for (__buffa_entry_key, __buffa_value) in #entries {
+                    __buffa_visit(#as_map_key_ref(__buffa_entry_key), #as_value_ref(__buffa_value));
+                }
+            }
+        }
+    }
+}
+
+/// Rejects the `reflect` key on a derive that has no reflection impl to emit.
+/// For a string, bytes or box newtype, codegen covers reflection itself, so a
+/// second impl here would conflict with it.
+pub fn reject_reflect(remote: &RemoteField) -> syn::Result<()> {
+    match remote.flags.reflect {
+        Some(span) => Err(syn::Error::new(
+            span,
+            "`reflect` applies to the `ProtoList` and `MapStorage` derives only; codegen \
+             emits any reflection impl that this newtype needs",
+        )),
+        None => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use syn::parse_quote;
@@ -336,6 +479,88 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("`serde` takes no value; write it as a bare key"));
+    }
+
+    /// Expands the two derives that accept the `reflect` key. Returns
+    /// `(family, expansion)`.
+    fn reflect_expansions() -> [(&'static str, String); 2] {
+        let list = parse_quote! {
+            #[buffa(remote = Remote, reflect)]
+            #[buffa(reflect)]
+            struct L<T>(Remote);
+        };
+        let map = parse_quote! {
+            #[buffa(remote = Remote, reflect)]
+            #[buffa(reflect)]
+            struct M<K, V>(Remote);
+        };
+        [
+            ("list", crate::list::derive(list).unwrap().to_string()),
+            ("map", crate::map::derive(map).unwrap().to_string()),
+        ]
+    }
+
+    /// The impl appears once per key, a repeated key included, and not at all
+    /// without the key.
+    #[test]
+    fn reflect_opt_in_is_per_type_and_repeatable() {
+        for (name, keyed) in reflect_expansions() {
+            let header = match name {
+                "list" => ":: buffa_descriptor :: reflect :: ReflectList for L < T >",
+                _ => ":: buffa_descriptor :: reflect :: ReflectMap for M < K , V >",
+            };
+            assert_eq!(keyed.matches(header).count(), 1, "{name}:\n{keyed}");
+            assert!(
+                !keyed.contains("cfg") && !keyed.contains("std ::"),
+                "{name}"
+            );
+        }
+        let plain = parse_quote! {
+            #[buffa(remote = Remote)]
+            struct L<T>(Remote);
+        };
+        assert!(!crate::list::derive(plain)
+            .unwrap()
+            .to_string()
+            .contains("buffa_descriptor"));
+    }
+
+    #[test]
+    fn reflect_rejects_a_value() {
+        let input = parse_quote! {
+            #[buffa(remote = Remote, reflect = true)]
+            struct L<T>(Remote);
+        };
+        assert!(crate::list::derive(input)
+            .unwrap_err()
+            .to_string()
+            .contains("`reflect` takes no value; write it as a bare key"));
+    }
+
+    #[test]
+    fn reflect_is_rejected_where_there_is_no_impl_to_emit() {
+        let string = parse_quote! {
+            #[buffa(remote = Remote, reflect)]
+            struct S(Remote);
+        };
+        let bytes = parse_quote! {
+            #[buffa(remote = Remote, reflect)]
+            struct B(Remote);
+        };
+        let pointer = parse_quote! {
+            #[buffa(remote = Remote, reflect)]
+            struct P<T>(Remote);
+        };
+        for result in [
+            crate::string::derive(string),
+            crate::bytes::derive(bytes),
+            crate::box_ptr::derive(pointer),
+        ] {
+            assert!(result
+                .unwrap_err()
+                .to_string()
+                .contains("applies to the `ProtoList` and `MapStorage` derives only"));
+        }
     }
 
     /// Expands every derive with the `serde` key. Returns `(family, expansion)`.
@@ -422,7 +647,7 @@ mod tests {
                 "list",
                 crate::list::derive,
                 parse_quote! {
-                    #[buffa(remote = Remote, arbitrary, serde)]
+                    #[buffa(remote = Remote, arbitrary, serde, reflect)]
                     struct L<T> { inner: Remote }
                 },
             ),
@@ -440,7 +665,7 @@ mod tests {
                 parse_quote! {
                     #[buffa(
                         remote = Remote, len = count, insert = put, clear = wipe, iter = entries,
-                        arbitrary, serde,
+                        arbitrary, serde, reflect,
                     )]
                     struct M<K, V> { inner: Remote }
                 },
@@ -457,6 +682,7 @@ mod tests {
             .map(|(name, _, keyed)| (name, keyed));
         arbitrary
             .chain(serde_expansions())
+            .chain(reflect_expansions())
             .chain(overridden)
             .collect()
     }

@@ -1651,9 +1651,9 @@ impl Config {
     ///   `#[buffa(remote = ..., serde)]`, which forward to the remote map's own
     ///   (so it must implement serde, usually through its crate's `serde`
     ///   feature), and the `Arbitrary` impl from the `arbitrary` key, which
-    ///   needs nothing from the remote map. The `MapStorage` derive does not
-    ///   generate `Default`, `FromIterator<(K, V)>` or `ReflectMap`; write those
-    ///   by hand.
+    ///   needs nothing from the remote map. The `reflect` key likewise emits
+    ///   `ReflectMap`. The `MapStorage` derive does not generate `Default` or
+    ///   `FromIterator<(K, V)>`; write those by hand.
     /// - A path that does not parse as a Rust type is reported as a codegen
     ///   error from [`compile`](Self::compile).
     #[must_use]
@@ -1897,8 +1897,9 @@ impl Config {
     ///   collection's own (so it must implement serde, usually through its
     ///   crate's `serde` feature), and the `Arbitrary` impl from the
     ///   `arbitrary` key, which needs nothing from the remote collection. The
-    ///   `ProtoList` derive does not generate `Default` or `ReflectList`; write
-    ///   those by hand. See `buffa::ProtoList` for a worked newtype example.
+    ///   `reflect` key likewise emits `ReflectList`. The `ProtoList` derive does
+    ///   not generate `Default`; write it by hand. See `buffa::ProtoList` for a
+    ///   worked newtype example.
     #[must_use]
     pub fn repeated_type_custom_in(self, template: &str, paths: &[impl AsRef<str>]) -> Self {
         self.repeated_type_in(RepeatedRepr::Custom(template.to_string()), paths)

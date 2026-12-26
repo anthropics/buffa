@@ -141,6 +141,7 @@ version = "0.10.0"
 dependencies = [
  "arbitrary",
  "buffa",
+ "buffa-descriptor",
  "ecow",
  "indexmap",
  "proc-macro2",

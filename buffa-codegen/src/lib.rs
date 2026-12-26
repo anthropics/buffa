@@ -711,9 +711,9 @@ pub enum MapRepr {
     ///   from `#[buffa(remote = ..., serde)]`, which forward to the remote
     ///   map's own (so it must implement serde, usually through its crate's
     ///   `serde` feature), and the `Arbitrary` impl from the `arbitrary` key,
-    ///   which needs nothing from the remote map. The `MapStorage` derive does
-    ///   not generate `Default`, `FromIterator<(K, V)>` or `ReflectMap`; write
-    ///   those by hand.
+    ///   which needs nothing from the remote map. The `reflect` key likewise
+    ///   emits `ReflectMap`. The `MapStorage` derive does not generate `Default`
+    ///   or `FromIterator<(K, V)>`; write those by hand.
     Custom(String),
 }
 
@@ -979,8 +979,8 @@ pub enum RepeatedRepr {
     ///   collection's own (so it must implement serde, usually through its
     ///   crate's `serde` feature), and the `Arbitrary` impl from the
     ///   `arbitrary` key, which needs nothing from the remote collection. The
-    ///   `ProtoList` derive does not generate `Default` or `ReflectList`; write
-    ///   those by hand.
+    ///   `reflect` key likewise emits `ReflectList`. The `ProtoList` derive does
+    ///   not generate `Default`; write it by hand.
     /// - A `repeated <self-type>` field becomes `Collection<Self>`, so the
     ///   collection must be heap-backed; an inline collection (`SmallVec<[Self;
     ///   N]>`) would be infinitely sized and fail to compile.

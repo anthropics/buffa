@@ -74,6 +74,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     );
 
     let serde_impl = forwarders::serde(&remote, forwarders::SerdeForm::Wrapped);
+    let reflect_impl = forwarders::reflect_list(&remote, &element_ty);
 
     Ok(quote! {
         impl #impl_generics ::core::ops::Deref for #ident #ty_generics #where_clause {
@@ -122,5 +123,6 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
 
         #arbitrary_impl
         #serde_impl
+        #reflect_impl
     })
 }

@@ -539,6 +539,43 @@ pub mod map_type_custom {
     buffa::include_proto!("map_type_custom");
 }
 
+/// `remote_derive_reflect` fixture: list and map newtypes that take their
+/// `ReflectList` / `ReflectMap` impls from the remote derive's `reflect` key.
+/// The crate compiling shows that the impls satisfy generated vtable code;
+/// `src/tests/remote_derive_reflect.rs` reads through them.
+#[allow(clippy::derivable_impls)]
+pub mod remote_derive_reflect {
+    use ::buffa::alloc::{collections::BTreeMap, vec::Vec};
+
+    #[derive(Clone, PartialEq, Debug, ::buffa_remote_derive::ProtoList)]
+    #[buffa(remote = Vec<T>, reflect)]
+    pub struct List<T>(pub Vec<T>);
+
+    impl<T> ::core::default::Default for List<T> {
+        fn default() -> Self {
+            List(Vec::new())
+        }
+    }
+
+    #[derive(Clone, PartialEq, Debug, ::buffa_remote_derive::MapStorage)]
+    #[buffa(remote = BTreeMap<K, V>, reflect)]
+    pub struct Map<K: ::core::cmp::Ord, V>(pub BTreeMap<K, V>);
+
+    impl<K: ::core::cmp::Ord, V> ::core::default::Default for Map<K, V> {
+        fn default() -> Self {
+            Map(BTreeMap::new())
+        }
+    }
+
+    impl<K: ::core::cmp::Ord, V> ::core::iter::FromIterator<(K, V)> for Map<K, V> {
+        fn from_iter<I: ::core::iter::IntoIterator<Item = (K, V)>>(iter: I) -> Self {
+            Map(BTreeMap::from_iter(iter))
+        }
+    }
+
+    buffa::include_proto!("remote_derive_reflect");
+}
+
 #[allow(
     clippy::derivable_impls,
     clippy::match_single_binding,

@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package remote_derive_reflect;
+
+// Compiled with vtable reflection and with the crate-local `List<T>` and
+// `Map<K, V>` newtypes for every `repeated` and `map` field. Both take their
+// `ReflectList` / `ReflectMap` impl from the `reflect` key of
+// `buffa-remote-derive`.
+message Containers {
+  repeated int32 numbers = 1;
+  repeated string names = 2;
+  repeated Item items = 3;
+  map<string, int32> scores = 4;
+  map<int32, Item> by_id = 5;
+}
+
+message Item {
+  int32 id = 1;
+}
