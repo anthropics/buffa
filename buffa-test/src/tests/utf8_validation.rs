@@ -197,6 +197,29 @@ fn json_none_fields_base64_encode() {
     assert_eq!(decoded.raw_labels.get(&b"k".to_vec()), Some(&b"v".to_vec()));
 }
 
+/// A string key without UTF-8 validation is a `Vec<u8>` key. The text format
+/// writes it as a quoted string, as it does any `string` or `bytes` value.
+#[test]
+fn text_none_map_keys_round_trip() {
+    use buffa::text::{decode_from_str, encode_to_string};
+
+    let msg = StringNoValidation {
+        raw_labels: [(b"k".to_vec(), b"v".to_vec())].into_iter().collect(),
+        raw_blobs: [(b"\xFF\"".to_vec(), b"\0".to_vec())].into_iter().collect(),
+        ..Default::default()
+    };
+    let text = encode_to_string(&msg);
+    assert_eq!(
+        text,
+        r#"raw_labels {key: "k" value: "v"} raw_blobs {key: "\377\"" value: "\000"}"#
+    );
+    assert_eq!(decode_from_str::<StringNoValidation>(&text).unwrap(), msg);
+
+    // The key keeps its default when the entry does not have one.
+    let msg: StringNoValidation = decode_from_str(r#"raw_labels { value: "v" }"#).unwrap();
+    assert_eq!(msg.raw_labels.get(&Vec::new()), Some(&b"v".to_vec()));
+}
+
 #[test]
 fn json_none_bytes_key_map_values_use_proto_json_and_reject_null() {
     use buffa_types::google::protobuf::{

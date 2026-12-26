@@ -1019,6 +1019,7 @@ fn main() {
         .includes(&["protos/"])
         .strict_utf8_mapping(true)
         .generate_json(true)
+        .generate_text(true)
         .compile()
         .expect("buffa_build failed for utf8_validation.proto");
 
@@ -1192,6 +1193,7 @@ fn main() {
         .strict_utf8_mapping(true)
         .use_bytes_type()
         .generate_json(true)
+        .generate_text(true)
         .out_dir(utf8_bytes_out)
         .compile()
         .expect("buffa_build failed for utf8_validation.proto with strict_utf8_mapping + use_bytes_type");

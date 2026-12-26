@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **Code generation with both `strict_utf8_mapping` and `generate_text` accepts a map with a `string` key that has no UTF-8 validation**, which is every `map<string, V>` in a proto2 file. Previously, it failed with `unsupported map key type TYPE_BYTES`. The text format writes such a key, a `Vec<u8>` in the generated code, as a quoted string.
+time: 2026-12-27T12:30:00Z
