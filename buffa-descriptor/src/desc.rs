@@ -395,9 +395,10 @@ impl MessageDescriptor {
     /// CEL evaluators look fields up by name in a hot loop; this is the
     /// supported path. Both the proto field name and the JSON name resolve.
     ///
-    /// Where JSON-name conflicts are allowed (proto2, or
-    /// `deprecated_legacy_json_field_conflicts`), a name can match more than
-    /// one field. The field with that proto name is returned, as C++'s
+    /// A name can match more than one field: it can be the proto name of one
+    /// and the JSON name of another, or, where JSON-name conflicts are allowed
+    /// (proto2, or `deprecated_legacy_json_field_conflicts`), the JSON name of
+    /// several. The field with that proto name is returned, as C++'s
     /// `FindFieldByName` returns it, and among fields sharing a JSON name the
     /// first declared. The reflective JSON parser (`DynamicMessage::from_json`)
     /// resolves object keys JSON name first instead, as protobuf-go's
