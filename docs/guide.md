@@ -663,7 +663,7 @@ Passed via `opt:` (works for `remote:` and `local:`):
 | `deprecated_markers=false` | Leave `#[deprecated]` off `[deprecated = true]` fields, oneof variants and enum values (default: marked) |
 | `map_entries_omit_defaults=true` | Encode map entries as prost does: an entry's key or value at its default is left out, the entry itself is kept, in the messages generated with it (default: both written). Maps with several entries keep `HashMap` order, so they match prost's `btree_map` bytes only through `buffa-build`'s `map_type` — see [Map entries](migration-from-prost.md#map-entries) |
 | `lazy_views=true` | Generate the lazy view family alongside the strict views (default: false) — see [Lazy views](#lazy-views--lazy_viewstrue) |
-| `register_types=false` | Disable the per-package `register_types()` helper that populates a `MessageRegistry` (default: emitted) |
+| `register_types=false` | Disable the per-package `register_types()` helper that populates a `TypeRegistry` (default: emitted) |
 | `allow_message_set=true` | Permit `option message_set_wire_format = true;` instead of rejecting it (default: false) |
 | `strict_utf8=true` | Map `string` fields to `Vec<u8>`/`&[u8]` (no UTF-8 validation) instead of `String`/`&str`. Alias: `strict_utf8_mapping`. |
 | `type_name_prefix=<prefix>` | Prepend a PascalCase prefix (`[A-Z][A-Za-z0-9]*`; anything else is rejected at generation time) to every generated message/enum type name (`message User` → `struct RpcUser`) |
@@ -2444,7 +2444,7 @@ over many descriptors), hoist the call:
 
 ```rust,ignore
 let rules = field.options.extension(&FIELD);  // decode once
-for constraint in &rules.as_ref().map(|r| &r.constraints).unwrap_or_default() {
+for constraint in rules.iter().flat_map(|r| &r.constraints) {
     // ...
 }
 ```
