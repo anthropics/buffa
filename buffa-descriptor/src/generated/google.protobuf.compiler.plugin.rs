@@ -252,12 +252,23 @@ impl ::buffa::text::TextFormat for Version {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "major" => self.major = ::core::option::Option::Some(dec.read_i32()?),
-                "minor" => self.minor = ::core::option::Option::Some(dec.read_i32()?),
-                "patch" => self.patch = ::core::option::Option::Some(dec.read_i32()?),
+                "major" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    self.major = ::core::option::Option::Some(dec.read_i32()?);
+                }
+                "minor" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
+                    self.minor = ::core::option::Option::Some(dec.read_i32()?);
+                }
+                "patch" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
+                    self.patch = ::core::option::Option::Some(dec.read_i32()?);
+                }
                 "suffix" => {
+                    dec.note_field(&mut __seen_fields, 4u32)?;
                     self.suffix = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
@@ -719,15 +730,18 @@ impl ::buffa::text::TextFormat for CodeGeneratorRequest {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "parameter" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
                     self.parameter = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "compiler_version" => {
-                    dec.merge_message(self.compiler_version.get_or_insert_default())?
+                    dec.note_field(&mut __seen_fields, 3u32)?;
+                    dec.merge_message(self.compiler_version.get_or_insert_default())?;
                 }
                 "file_to_generate" => {
                     dec.read_repeated_scalar_into(
@@ -1214,22 +1228,27 @@ impl ::buffa::text::TextFormat for CodeGeneratorResponse {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "error" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.error = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "supported_features" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
                     self.supported_features = ::core::option::Option::Some(
                         dec.read_u64()?,
                     );
                 }
                 "minimum_edition" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
                     self.minimum_edition = ::core::option::Option::Some(dec.read_i32()?);
                 }
                 "maximum_edition" => {
+                    dec.note_field(&mut __seen_fields, 4u32)?;
                     self.maximum_edition = ::core::option::Option::Some(dec.read_i32()?);
                 }
                 "file" => {
@@ -1887,27 +1906,32 @@ pub mod code_generator_response {
         ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
+            let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
             while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
                 match __name {
                     "name" => {
+                        dec.note_field(&mut __seen_fields, 1u32)?;
                         self.name = ::core::option::Option::Some(
                             dec.read_string()?.into_owned(),
                         );
                     }
                     "insertion_point" => {
+                        dec.note_field(&mut __seen_fields, 2u32)?;
                         self.insertion_point = ::core::option::Option::Some(
                             dec.read_string()?.into_owned(),
                         );
                     }
                     "content" => {
+                        dec.note_field(&mut __seen_fields, 15u32)?;
                         self.content = ::core::option::Option::Some(
                             dec.read_string()?.into_owned(),
                         );
                     }
                     "generated_code_info" => {
+                        dec.note_field(&mut __seen_fields, 16u32)?;
                         dec.merge_message(
                             self.generated_code_info.get_or_insert_default(),
-                        )?
+                        )?;
                     }
                     _ => return ::core::result::Result::Err(dec.unknown_field()),
                 }

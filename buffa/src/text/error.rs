@@ -73,6 +73,13 @@ pub enum ParseErrorKind {
     #[error("unknown field")]
     UnknownField,
 
+    /// A non-repeated field, or a oneof, was specified more than once.
+    ///
+    /// Only the `decode_from_str`-style entry points produce this; merge
+    /// keeps overwrite semantics.
+    #[error("field specified multiple times")]
+    DuplicateField,
+
     /// An enum variant name was not recognised, or a closed enum received a
     /// numeric value outside its defined set.
     ///

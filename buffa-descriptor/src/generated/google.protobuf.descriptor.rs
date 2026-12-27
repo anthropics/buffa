@@ -1459,28 +1459,37 @@ impl ::buffa::text::TextFormat for FileDescriptorProto {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "name" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.name = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "package" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
                     self.package = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
-                "options" => dec.merge_message(self.options.get_or_insert_default())?,
+                "options" => {
+                    dec.note_field(&mut __seen_fields, 8u32)?;
+                    dec.merge_message(self.options.get_or_insert_default())?;
+                }
                 "source_code_info" => {
-                    dec.merge_message(self.source_code_info.get_or_insert_default())?
+                    dec.note_field(&mut __seen_fields, 9u32)?;
+                    dec.merge_message(self.source_code_info.get_or_insert_default())?;
                 }
                 "syntax" => {
+                    dec.note_field(&mut __seen_fields, 12u32)?;
                     self.syntax = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "edition" => {
+                    dec.note_field(&mut __seen_fields, 14u32)?;
                     self.edition = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<Edition>()?,
                     );
@@ -2349,15 +2358,21 @@ impl ::buffa::text::TextFormat for DescriptorProto {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "name" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.name = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
-                "options" => dec.merge_message(self.options.get_or_insert_default())?,
+                "options" => {
+                    dec.note_field(&mut __seen_fields, 7u32)?;
+                    dec.merge_message(self.options.get_or_insert_default())?;
+                }
                 "visibility" => {
+                    dec.note_field(&mut __seen_fields, 11u32)?;
                     self.visibility = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<SymbolVisibility>()?,
                     );
@@ -2885,11 +2900,21 @@ pub mod descriptor_proto {
         ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
+            let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
             while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
                 match __name {
-                    "start" => self.start = ::core::option::Option::Some(dec.read_i32()?),
-                    "end" => self.end = ::core::option::Option::Some(dec.read_i32()?),
-                    "options" => dec.merge_message(self.options.get_or_insert_default())?,
+                    "start" => {
+                        dec.note_field(&mut __seen_fields, 1u32)?;
+                        self.start = ::core::option::Option::Some(dec.read_i32()?);
+                    }
+                    "end" => {
+                        dec.note_field(&mut __seen_fields, 2u32)?;
+                        self.end = ::core::option::Option::Some(dec.read_i32()?);
+                    }
+                    "options" => {
+                        dec.note_field(&mut __seen_fields, 3u32)?;
+                        dec.merge_message(self.options.get_or_insert_default())?;
+                    }
                     _ => return ::core::result::Result::Err(dec.unknown_field()),
                 }
             }
@@ -3190,10 +3215,17 @@ pub mod descriptor_proto {
         ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
+            let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
             while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
                 match __name {
-                    "start" => self.start = ::core::option::Option::Some(dec.read_i32()?),
-                    "end" => self.end = ::core::option::Option::Some(dec.read_i32()?),
+                    "start" => {
+                        dec.note_field(&mut __seen_fields, 1u32)?;
+                        self.start = ::core::option::Option::Some(dec.read_i32()?);
+                    }
+                    "end" => {
+                        dec.note_field(&mut __seen_fields, 2u32)?;
+                        self.end = ::core::option::Option::Some(dec.read_i32()?);
+                    }
                     _ => return ::core::result::Result::Err(dec.unknown_field()),
                 }
             }
@@ -3600,10 +3632,15 @@ impl ::buffa::text::TextFormat for ExtensionRangeOptions {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "features" => dec.merge_message(self.features.get_or_insert_default())?,
+                "features" => {
+                    dec.note_field(&mut __seen_fields, 50u32)?;
+                    dec.merge_message(self.features.get_or_insert_default())?;
+                }
                 "verification" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
                     self.verification = ::core::option::Option::Some(
                         dec
                             .read_closed_enum_by_name::<
@@ -4289,25 +4326,31 @@ pub mod extension_range_options {
         ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
+            let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
             while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
                 match __name {
                     "number" => {
+                        dec.note_field(&mut __seen_fields, 1u32)?;
                         self.number = ::core::option::Option::Some(dec.read_i32()?);
                     }
                     "full_name" => {
+                        dec.note_field(&mut __seen_fields, 2u32)?;
                         self.full_name = ::core::option::Option::Some(
                             dec.read_string()?.into_owned(),
                         );
                     }
                     "type" => {
+                        dec.note_field(&mut __seen_fields, 3u32)?;
                         self.r#type = ::core::option::Option::Some(
                             dec.read_string()?.into_owned(),
                         );
                     }
                     "reserved" => {
+                        dec.note_field(&mut __seen_fields, 5u32)?;
                         self.reserved = ::core::option::Option::Some(dec.read_bool()?);
                     }
                     "repeated" => {
+                        dec.note_field(&mut __seen_fields, 6u32)?;
                         self.repeated = ::core::option::Option::Some(dec.read_bool()?);
                     }
                     _ => return ::core::result::Result::Err(dec.unknown_field()),
@@ -5038,50 +5081,68 @@ impl ::buffa::text::TextFormat for FieldDescriptorProto {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "name" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.name = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
-                "number" => self.number = ::core::option::Option::Some(dec.read_i32()?),
+                "number" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
+                    self.number = ::core::option::Option::Some(dec.read_i32()?);
+                }
                 "label" => {
+                    dec.note_field(&mut __seen_fields, 4u32)?;
                     self.label = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<field_descriptor_proto::Label>()?,
                     );
                 }
                 "type" => {
+                    dec.note_field(&mut __seen_fields, 5u32)?;
                     self.r#type = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<field_descriptor_proto::Type>()?,
                     );
                 }
                 "type_name" => {
+                    dec.note_field(&mut __seen_fields, 6u32)?;
                     self.type_name = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "extendee" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
                     self.extendee = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "default_value" => {
+                    dec.note_field(&mut __seen_fields, 7u32)?;
                     self.default_value = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "oneof_index" => {
+                    dec.note_field(&mut __seen_fields, 9u32)?;
                     self.oneof_index = ::core::option::Option::Some(dec.read_i32()?);
                 }
                 "json_name" => {
+                    dec.note_field(&mut __seen_fields, 10u32)?;
                     self.json_name = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
-                "options" => dec.merge_message(self.options.get_or_insert_default())?,
+                "options" => {
+                    dec.note_field(&mut __seen_fields, 8u32)?;
+                    dec.merge_message(self.options.get_or_insert_default())?;
+                }
                 "proto3_optional" => {
-                    self.proto3_optional = ::core::option::Option::Some(dec.read_bool()?);
+                    dec.note_field(&mut __seen_fields, 17u32)?;
+                    self.proto3_optional = ::core::option::Option::Some(
+                        dec.read_bool()?,
+                    );
                 }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
@@ -5927,14 +5988,19 @@ impl ::buffa::text::TextFormat for OneofDescriptorProto {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "name" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.name = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
-                "options" => dec.merge_message(self.options.get_or_insert_default())?,
+                "options" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
+                    dec.merge_message(self.options.get_or_insert_default())?;
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }
@@ -6387,15 +6453,21 @@ impl ::buffa::text::TextFormat for EnumDescriptorProto {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "name" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.name = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
-                "options" => dec.merge_message(self.options.get_or_insert_default())?,
+                "options" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
+                    dec.merge_message(self.options.get_or_insert_default())?;
+                }
                 "visibility" => {
+                    dec.note_field(&mut __seen_fields, 6u32)?;
                     self.visibility = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<SymbolVisibility>()?,
                     );
@@ -6775,10 +6847,17 @@ pub mod enum_descriptor_proto {
         ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
+            let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
             while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
                 match __name {
-                    "start" => self.start = ::core::option::Option::Some(dec.read_i32()?),
-                    "end" => self.end = ::core::option::Option::Some(dec.read_i32()?),
+                    "start" => {
+                        dec.note_field(&mut __seen_fields, 1u32)?;
+                        self.start = ::core::option::Option::Some(dec.read_i32()?);
+                    }
+                    "end" => {
+                        dec.note_field(&mut __seen_fields, 2u32)?;
+                        self.end = ::core::option::Option::Some(dec.read_i32()?);
+                    }
                     _ => return ::core::result::Result::Err(dec.unknown_field()),
                 }
             }
@@ -7107,15 +7186,23 @@ impl ::buffa::text::TextFormat for EnumValueDescriptorProto {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "name" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.name = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
-                "number" => self.number = ::core::option::Option::Some(dec.read_i32()?),
-                "options" => dec.merge_message(self.options.get_or_insert_default())?,
+                "number" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
+                    self.number = ::core::option::Option::Some(dec.read_i32()?);
+                }
+                "options" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
+                    dec.merge_message(self.options.get_or_insert_default())?;
+                }
                 _ => return ::core::result::Result::Err(dec.unknown_field()),
             }
         }
@@ -7453,14 +7540,19 @@ impl ::buffa::text::TextFormat for ServiceDescriptorProto {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "name" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.name = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
-                "options" => dec.merge_message(self.options.get_or_insert_default())?,
+                "options" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
+                    dec.merge_message(self.options.get_or_insert_default())?;
+                }
                 "method" => {
                     dec.read_repeated_into(
                         &mut self.method,
@@ -7925,30 +8017,39 @@ impl ::buffa::text::TextFormat for MethodDescriptorProto {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "name" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.name = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "input_type" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
                     self.input_type = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "output_type" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
                     self.output_type = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
-                "options" => dec.merge_message(self.options.get_or_insert_default())?,
+                "options" => {
+                    dec.note_field(&mut __seen_fields, 4u32)?;
+                    dec.merge_message(self.options.get_or_insert_default())?;
+                }
                 "client_streaming" => {
+                    dec.note_field(&mut __seen_fields, 5u32)?;
                     self.client_streaming = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
                 }
                 "server_streaming" => {
+                    dec.note_field(&mut __seen_fields, 6u32)?;
                     self.server_streaming = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
@@ -9147,102 +9248,125 @@ impl ::buffa::text::TextFormat for FileOptions {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "java_package" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.java_package = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "java_outer_classname" => {
+                    dec.note_field(&mut __seen_fields, 8u32)?;
                     self.java_outer_classname = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "java_multiple_files" => {
+                    dec.note_field(&mut __seen_fields, 10u32)?;
                     self.java_multiple_files = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
                 }
                 "java_generate_equals_and_hash" => {
+                    dec.note_field(&mut __seen_fields, 20u32)?;
                     self.java_generate_equals_and_hash = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
                 }
                 "java_string_check_utf8" => {
+                    dec.note_field(&mut __seen_fields, 27u32)?;
                     self.java_string_check_utf8 = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
                 }
                 "optimize_for" => {
+                    dec.note_field(&mut __seen_fields, 9u32)?;
                     self.optimize_for = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<file_options::OptimizeMode>()?,
                     );
                 }
                 "go_package" => {
+                    dec.note_field(&mut __seen_fields, 11u32)?;
                     self.go_package = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "cc_generic_services" => {
+                    dec.note_field(&mut __seen_fields, 16u32)?;
                     self.cc_generic_services = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
                 }
                 "java_generic_services" => {
+                    dec.note_field(&mut __seen_fields, 17u32)?;
                     self.java_generic_services = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
                 }
                 "py_generic_services" => {
+                    dec.note_field(&mut __seen_fields, 18u32)?;
                     self.py_generic_services = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
                 }
                 "deprecated" => {
+                    dec.note_field(&mut __seen_fields, 23u32)?;
                     self.deprecated = ::core::option::Option::Some(dec.read_bool()?);
                 }
                 "cc_enable_arenas" => {
+                    dec.note_field(&mut __seen_fields, 31u32)?;
                     self.cc_enable_arenas = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
                 }
                 "objc_class_prefix" => {
+                    dec.note_field(&mut __seen_fields, 36u32)?;
                     self.objc_class_prefix = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "csharp_namespace" => {
+                    dec.note_field(&mut __seen_fields, 37u32)?;
                     self.csharp_namespace = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "swift_prefix" => {
+                    dec.note_field(&mut __seen_fields, 39u32)?;
                     self.swift_prefix = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "php_class_prefix" => {
+                    dec.note_field(&mut __seen_fields, 40u32)?;
                     self.php_class_prefix = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "php_namespace" => {
+                    dec.note_field(&mut __seen_fields, 41u32)?;
                     self.php_namespace = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "php_metadata_namespace" => {
+                    dec.note_field(&mut __seen_fields, 44u32)?;
                     self.php_metadata_namespace = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "ruby_package" => {
+                    dec.note_field(&mut __seen_fields, 45u32)?;
                     self.ruby_package = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
-                "features" => dec.merge_message(self.features.get_or_insert_default())?,
+                "features" => {
+                    dec.note_field(&mut __seen_fields, 50u32)?;
+                    dec.merge_message(self.features.get_or_insert_default())?;
+                }
                 "uninterpreted_option" => {
                     dec.read_repeated_into(
                         &mut self.uninterpreted_option,
@@ -10240,30 +10364,39 @@ impl ::buffa::text::TextFormat for MessageOptions {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "message_set_wire_format" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.message_set_wire_format = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
                 }
                 "no_standard_descriptor_accessor" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
                     self.no_standard_descriptor_accessor = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
                 }
                 "deprecated" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
                     self.deprecated = ::core::option::Option::Some(dec.read_bool()?);
                 }
                 "map_entry" => {
+                    dec.note_field(&mut __seen_fields, 7u32)?;
                     self.map_entry = ::core::option::Option::Some(dec.read_bool()?);
                 }
                 "deprecated_legacy_json_field_conflicts" => {
+                    dec.note_field(&mut __seen_fields, 11u32)?;
                     self.deprecated_legacy_json_field_conflicts = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
                 }
-                "features" => dec.merge_message(self.features.get_or_insert_default())?,
+                "features" => {
+                    dec.note_field(&mut __seen_fields, 12u32)?;
+                    dec.merge_message(self.features.get_or_insert_default())?;
+                }
                 "uninterpreted_option" => {
                     dec.read_repeated_into(
                         &mut self.uninterpreted_option,
@@ -11261,38 +11394,60 @@ impl ::buffa::text::TextFormat for FieldOptions {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "ctype" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.ctype = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<field_options::CType>()?,
                     );
                 }
-                "packed" => self.packed = ::core::option::Option::Some(dec.read_bool()?),
+                "packed" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
+                    self.packed = ::core::option::Option::Some(dec.read_bool()?);
+                }
                 "jstype" => {
+                    dec.note_field(&mut __seen_fields, 6u32)?;
                     self.jstype = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<field_options::JSType>()?,
                     );
                 }
-                "lazy" => self.lazy = ::core::option::Option::Some(dec.read_bool()?),
+                "lazy" => {
+                    dec.note_field(&mut __seen_fields, 5u32)?;
+                    self.lazy = ::core::option::Option::Some(dec.read_bool()?);
+                }
                 "unverified_lazy" => {
-                    self.unverified_lazy = ::core::option::Option::Some(dec.read_bool()?);
+                    dec.note_field(&mut __seen_fields, 15u32)?;
+                    self.unverified_lazy = ::core::option::Option::Some(
+                        dec.read_bool()?,
+                    );
                 }
                 "deprecated" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
                     self.deprecated = ::core::option::Option::Some(dec.read_bool()?);
                 }
-                "weak" => self.weak = ::core::option::Option::Some(dec.read_bool()?),
+                "weak" => {
+                    dec.note_field(&mut __seen_fields, 10u32)?;
+                    self.weak = ::core::option::Option::Some(dec.read_bool()?);
+                }
                 "debug_redact" => {
+                    dec.note_field(&mut __seen_fields, 16u32)?;
                     self.debug_redact = ::core::option::Option::Some(dec.read_bool()?);
                 }
                 "retention" => {
+                    dec.note_field(&mut __seen_fields, 17u32)?;
                     self.retention = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<field_options::OptionRetention>()?,
                     );
                 }
-                "features" => dec.merge_message(self.features.get_or_insert_default())?,
+                "features" => {
+                    dec.note_field(&mut __seen_fields, 21u32)?;
+                    dec.merge_message(self.features.get_or_insert_default())?;
+                }
                 "feature_support" => {
-                    dec.merge_message(self.feature_support.get_or_insert_default())?
+                    dec.note_field(&mut __seen_fields, 22u32)?;
+                    dec.merge_message(self.feature_support.get_or_insert_default())?;
                 }
                 "targets" => {
                     dec.read_repeated_scalar_into(
@@ -12540,14 +12695,17 @@ pub mod field_options {
         ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
+            let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
             while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
                 match __name {
                     "edition" => {
+                        dec.note_field(&mut __seen_fields, 3u32)?;
                         self.edition = ::core::option::Option::Some(
                             dec.read_closed_enum_by_name::<super::Edition>()?,
                         );
                     }
                     "value" => {
+                        dec.note_field(&mut __seen_fields, 2u32)?;
                         self.value = ::core::option::Option::Some(
                             dec.read_string()?.into_owned(),
                         );
@@ -12962,24 +13120,29 @@ pub mod field_options {
         ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
+            let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
             while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
                 match __name {
                     "edition_introduced" => {
+                        dec.note_field(&mut __seen_fields, 1u32)?;
                         self.edition_introduced = ::core::option::Option::Some(
                             dec.read_closed_enum_by_name::<super::Edition>()?,
                         );
                     }
                     "edition_deprecated" => {
+                        dec.note_field(&mut __seen_fields, 2u32)?;
                         self.edition_deprecated = ::core::option::Option::Some(
                             dec.read_closed_enum_by_name::<super::Edition>()?,
                         );
                     }
                     "deprecation_warning" => {
+                        dec.note_field(&mut __seen_fields, 3u32)?;
                         self.deprecation_warning = ::core::option::Option::Some(
                             dec.read_string()?.into_owned(),
                         );
                     }
                     "edition_removed" => {
+                        dec.note_field(&mut __seen_fields, 4u32)?;
                         self.edition_removed = ::core::option::Option::Some(
                             dec.read_closed_enum_by_name::<super::Edition>()?,
                         );
@@ -13332,9 +13495,13 @@ impl ::buffa::text::TextFormat for OneofOptions {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "features" => dec.merge_message(self.features.get_or_insert_default())?,
+                "features" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
+                    dec.merge_message(self.features.get_or_insert_default())?;
+                }
                 "uninterpreted_option" => {
                     dec.read_repeated_into(
                         &mut self.uninterpreted_option,
@@ -13851,20 +14018,27 @@ impl ::buffa::text::TextFormat for EnumOptions {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "allow_alias" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
                     self.allow_alias = ::core::option::Option::Some(dec.read_bool()?);
                 }
                 "deprecated" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
                     self.deprecated = ::core::option::Option::Some(dec.read_bool()?);
                 }
                 "deprecated_legacy_json_field_conflicts" => {
+                    dec.note_field(&mut __seen_fields, 6u32)?;
                     self.deprecated_legacy_json_field_conflicts = ::core::option::Option::Some(
                         dec.read_bool()?,
                     );
                 }
-                "features" => dec.merge_message(self.features.get_or_insert_default())?,
+                "features" => {
+                    dec.note_field(&mut __seen_fields, 7u32)?;
+                    dec.merge_message(self.features.get_or_insert_default())?;
+                }
                 "uninterpreted_option" => {
                     dec.read_repeated_into(
                         &mut self.uninterpreted_option,
@@ -14405,17 +14579,24 @@ impl ::buffa::text::TextFormat for EnumValueOptions {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "deprecated" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.deprecated = ::core::option::Option::Some(dec.read_bool()?);
                 }
-                "features" => dec.merge_message(self.features.get_or_insert_default())?,
+                "features" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
+                    dec.merge_message(self.features.get_or_insert_default())?;
+                }
                 "debug_redact" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
                     self.debug_redact = ::core::option::Option::Some(dec.read_bool()?);
                 }
                 "feature_support" => {
-                    dec.merge_message(self.feature_support.get_or_insert_default())?
+                    dec.note_field(&mut __seen_fields, 4u32)?;
+                    dec.merge_message(self.feature_support.get_or_insert_default())?;
                 }
                 "uninterpreted_option" => {
                     dec.read_repeated_into(
@@ -14879,10 +15060,15 @@ impl ::buffa::text::TextFormat for ServiceOptions {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
-                "features" => dec.merge_message(self.features.get_or_insert_default())?,
+                "features" => {
+                    dec.note_field(&mut __seen_fields, 34u32)?;
+                    dec.merge_message(self.features.get_or_insert_default())?;
+                }
                 "deprecated" => {
+                    dec.note_field(&mut __seen_fields, 33u32)?;
                     self.deprecated = ::core::option::Option::Some(dec.read_bool()?);
                 }
                 "uninterpreted_option" => {
@@ -15375,12 +15561,15 @@ impl ::buffa::text::TextFormat for MethodOptions {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "deprecated" => {
+                    dec.note_field(&mut __seen_fields, 33u32)?;
                     self.deprecated = ::core::option::Option::Some(dec.read_bool()?);
                 }
                 "idempotency_level" => {
+                    dec.note_field(&mut __seen_fields, 34u32)?;
                     self.idempotency_level = ::core::option::Option::Some(
                         dec
                             .read_closed_enum_by_name::<
@@ -15388,7 +15577,10 @@ impl ::buffa::text::TextFormat for MethodOptions {
                             >()?,
                     );
                 }
-                "features" => dec.merge_message(self.features.get_or_insert_default())?,
+                "features" => {
+                    dec.note_field(&mut __seen_fields, 35u32)?;
+                    dec.merge_message(self.features.get_or_insert_default())?;
+                }
                 "uninterpreted_option" => {
                     dec.read_repeated_into(
                         &mut self.uninterpreted_option,
@@ -16147,30 +16339,37 @@ impl ::buffa::text::TextFormat for UninterpretedOption {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "identifier_value" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
                     self.identifier_value = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
                 }
                 "positive_int_value" => {
+                    dec.note_field(&mut __seen_fields, 4u32)?;
                     self.positive_int_value = ::core::option::Option::Some(
                         dec.read_u64()?,
                     );
                 }
                 "negative_int_value" => {
+                    dec.note_field(&mut __seen_fields, 5u32)?;
                     self.negative_int_value = ::core::option::Option::Some(
                         dec.read_i64()?,
                     );
                 }
                 "double_value" => {
+                    dec.note_field(&mut __seen_fields, 6u32)?;
                     self.double_value = ::core::option::Option::Some(dec.read_f64()?);
                 }
                 "string_value" => {
+                    dec.note_field(&mut __seen_fields, 7u32)?;
                     self.string_value = ::core::option::Option::Some(dec.read_bytes()?);
                 }
                 "aggregate_value" => {
+                    dec.note_field(&mut __seen_fields, 8u32)?;
                     self.aggregate_value = ::core::option::Option::Some(
                         dec.read_string()?.into_owned(),
                     );
@@ -16510,10 +16709,17 @@ pub mod uninterpreted_option {
         ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
+            let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
             while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
                 match __name {
-                    "name_part" => self.name_part = dec.read_string()?.into_owned(),
-                    "is_extension" => self.is_extension = dec.read_bool()?,
+                    "name_part" => {
+                        dec.note_field(&mut __seen_fields, 1u32)?;
+                        self.name_part = dec.read_string()?.into_owned();
+                    }
+                    "is_extension" => {
+                        dec.note_field(&mut __seen_fields, 2u32)?;
+                        self.is_extension = dec.read_bool()?;
+                    }
                     _ => return ::core::result::Result::Err(dec.unknown_field()),
                 }
             }
@@ -17139,19 +17345,23 @@ impl ::buffa::text::TextFormat for FeatureSet {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "field_presence" => {
+                    dec.note_field(&mut __seen_fields, 1u32)?;
                     self.field_presence = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<feature_set::FieldPresence>()?,
                     );
                 }
                 "enum_type" => {
+                    dec.note_field(&mut __seen_fields, 2u32)?;
                     self.enum_type = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<feature_set::EnumType>()?,
                     );
                 }
                 "repeated_field_encoding" => {
+                    dec.note_field(&mut __seen_fields, 3u32)?;
                     self.repeated_field_encoding = ::core::option::Option::Some(
                         dec
                             .read_closed_enum_by_name::<
@@ -17160,21 +17370,25 @@ impl ::buffa::text::TextFormat for FeatureSet {
                     );
                 }
                 "utf8_validation" => {
+                    dec.note_field(&mut __seen_fields, 4u32)?;
                     self.utf8_validation = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<feature_set::Utf8Validation>()?,
                     );
                 }
                 "message_encoding" => {
+                    dec.note_field(&mut __seen_fields, 5u32)?;
                     self.message_encoding = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<feature_set::MessageEncoding>()?,
                     );
                 }
                 "json_format" => {
+                    dec.note_field(&mut __seen_fields, 6u32)?;
                     self.json_format = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<feature_set::JsonFormat>()?,
                     );
                 }
                 "enforce_naming_style" => {
+                    dec.note_field(&mut __seen_fields, 7u32)?;
                     self.enforce_naming_style = ::core::option::Option::Some(
                         dec
                             .read_closed_enum_by_name::<
@@ -17183,6 +17397,7 @@ impl ::buffa::text::TextFormat for FeatureSet {
                     );
                 }
                 "default_symbol_visibility" => {
+                    dec.note_field(&mut __seen_fields, 8u32)?;
                     self.default_symbol_visibility = ::core::option::Option::Some(
                         dec
                             .read_closed_enum_by_name::<
@@ -19197,14 +19412,17 @@ impl ::buffa::text::TextFormat for FeatureSetDefaults {
     ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
+        let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
         while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
             match __name {
                 "minimum_edition" => {
+                    dec.note_field(&mut __seen_fields, 4u32)?;
                     self.minimum_edition = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<Edition>()?,
                     );
                 }
                 "maximum_edition" => {
+                    dec.note_field(&mut __seen_fields, 5u32)?;
                     self.maximum_edition = ::core::option::Option::Some(
                         dec.read_closed_enum_by_name::<Edition>()?,
                     );
@@ -19602,20 +19820,24 @@ pub mod feature_set_defaults {
         ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
+            let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
             while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
                 match __name {
                     "edition" => {
+                        dec.note_field(&mut __seen_fields, 3u32)?;
                         self.edition = ::core::option::Option::Some(
                             dec.read_closed_enum_by_name::<super::Edition>()?,
                         );
                     }
                     "overridable_features" => {
+                        dec.note_field(&mut __seen_fields, 4u32)?;
                         dec.merge_message(
                             self.overridable_features.get_or_insert_default(),
-                        )?
+                        )?;
                     }
                     "fixed_features" => {
-                        dec.merge_message(self.fixed_features.get_or_insert_default())?
+                        dec.note_field(&mut __seen_fields, 5u32)?;
+                        dec.merge_message(self.fixed_features.get_or_insert_default())?;
                     }
                     "features" => dec.skip_value()?,
                     _ => return ::core::result::Result::Err(dec.unknown_field()),
@@ -20572,14 +20794,17 @@ pub mod source_code_info {
         ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
+            let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
             while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
                 match __name {
                     "leading_comments" => {
+                        dec.note_field(&mut __seen_fields, 3u32)?;
                         self.leading_comments = ::core::option::Option::Some(
                             dec.read_string()?.into_owned(),
                         );
                     }
                     "trailing_comments" => {
+                        dec.note_field(&mut __seen_fields, 4u32)?;
                         self.trailing_comments = ::core::option::Option::Some(
                             dec.read_string()?.into_owned(),
                         );
@@ -21365,16 +21590,25 @@ pub mod generated_code_info {
         ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
+            let mut __seen_fields: ::buffa::text::SeenFields = ::buffa::text::SeenFields::new();
             while let ::core::option::Option::Some(__name) = dec.read_field_name()? {
                 match __name {
                     "source_file" => {
+                        dec.note_field(&mut __seen_fields, 2u32)?;
                         self.source_file = ::core::option::Option::Some(
                             dec.read_string()?.into_owned(),
                         );
                     }
-                    "begin" => self.begin = ::core::option::Option::Some(dec.read_i32()?),
-                    "end" => self.end = ::core::option::Option::Some(dec.read_i32()?),
+                    "begin" => {
+                        dec.note_field(&mut __seen_fields, 3u32)?;
+                        self.begin = ::core::option::Option::Some(dec.read_i32()?);
+                    }
+                    "end" => {
+                        dec.note_field(&mut __seen_fields, 4u32)?;
+                        self.end = ::core::option::Option::Some(dec.read_i32()?);
+                    }
                     "semantic" => {
+                        dec.note_field(&mut __seen_fields, 5u32)?;
                         self.semantic = ::core::option::Option::Some(
                             dec
                                 .read_closed_enum_by_name::<

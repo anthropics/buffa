@@ -348,7 +348,10 @@ fn oneof_variants() {
     );
 
     // Last-wins when both variants appear (textproto merge semantics).
-    let p: Person = decode_from_str(r#"email: "a" phone: "b""#).unwrap();
+    // decode_from_str is strict about duplicate fields; merging into a
+    // default value keeps the last-wins semantics this checks.
+    let mut p = Person::default();
+    buffa::text::merge_from_str(&mut p, r#"email: "a" phone: "b""#).unwrap();
     assert_eq!(
         p.contact,
         Some(crate::basic::__buffa::oneof::person::Contact::Phone(

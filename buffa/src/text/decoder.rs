@@ -9,6 +9,50 @@
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
 
+/// Set of field numbers already read in one message instance during
+/// duplicate-rejection decode, owned by the generated `merge_text`
+/// frame. Inline storage covers the common case so strict decode
+/// allocates nothing unless a message reads more distinct tracked
+/// fields than the inline capacity.
+///
+/// `#[doc(hidden)]` — codegen support, not public API.
+#[doc(hidden)]
+pub struct SeenFields {
+    inline: [u32; 32],
+    len: u32,
+    overflow: Vec<u32>,
+}
+
+impl SeenFields {
+    /// Create an empty set.
+    pub fn new() -> Self {
+        Self {
+            inline: [0; 32],
+            len: 0,
+            overflow: Vec::new(),
+        }
+    }
+
+    fn contains(&self, number: u32) -> bool {
+        self.inline[..self.len as usize].contains(&number) || self.overflow.contains(&number)
+    }
+
+    fn push(&mut self, number: u32) {
+        if self.len < 32 {
+            self.inline[self.len as usize] = number;
+            self.len += 1;
+        } else {
+            self.overflow.push(number);
+        }
+    }
+}
+
+impl Default for SeenFields {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 use super::error::{ParseError, ParseErrorKind};
 use super::string::{unescape, unescape_str, UnescapeError};
 use super::token::{
@@ -36,6 +80,10 @@ pub struct TextDecoder<'a> {
     /// [`ParseErrorKind::ElementMemoryLimitExceeded`] for the amplification
     /// it bounds.
     elem_remaining: usize,
+    /// Reject a second specification of a non-repeated field or oneof
+    /// within one message instance. Set by the decode entry points;
+    /// merge parses without it.
+    strict: bool,
     /// Nesting depth of the `Any` and extension values being read. Each is
     /// read into a message by value, which takes stack in proportion to the
     /// size of its struct.
@@ -49,6 +97,7 @@ impl<'a> TextDecoder<'a> {
             tok: Tokenizer::new(input),
             last_name_pos: 0,
             elem_remaining: crate::DEFAULT_ELEMENT_MEMORY_LIMIT,
+            strict: false,
             expansion_depth: 0,
         }
     }
@@ -74,6 +123,47 @@ impl<'a> TextDecoder<'a> {
     pub fn with_element_memory_limit(mut self, bytes: usize) -> Self {
         self.elem_remaining = bytes;
         self
+    }
+
+    /// Reject duplicate specifications of non-repeated fields and oneofs.
+    ///
+    /// Generated `merge_text` arms call `note_field` for every singular
+    /// field and oneof
+    /// they read; with this set, a second specification of the same field
+    /// (or another member of the same oneof) is a
+    /// [`ParseErrorKind::DuplicateField`] error instead of an overwrite.
+    /// The decode entry points set it (`decode_from_str` and friends);
+    /// `merge_from_str` does not.
+    #[must_use]
+    pub fn with_duplicate_field_rejection(mut self) -> Self {
+        self.strict = true;
+        self
+    }
+
+    /// Record that the field identified by `number` was just read,
+    /// erroring if strict mode already recorded it in this message
+    /// instance.
+    ///
+    /// Generated code passes a per-message [`SeenFields`] set it owns —
+    /// one for singular field numbers, one for oneof indices — so the
+    /// check costs one branch when strict mode is off.
+    ///
+    /// `#[doc(hidden)]` — codegen support, not public API.
+    ///
+    /// # Errors
+    ///
+    /// [`ParseErrorKind::DuplicateField`] when strict mode is on and
+    /// `number` was already recorded for this message instance.
+    #[doc(hidden)]
+    pub fn note_field(&mut self, seen: &mut SeenFields, number: u32) -> Result<(), ParseError> {
+        if self.strict {
+            if seen.contains(number) {
+                let (line, col) = self.tok.line_col(self.last_name_pos);
+                return Err(ParseError::new(line, col, ParseErrorKind::DuplicateField));
+            }
+            seen.push(number);
+        }
+        Ok(())
     }
 
     /// Charge one element of type `T` against the budget.

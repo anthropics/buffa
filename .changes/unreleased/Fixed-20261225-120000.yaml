@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **Text-format decode now rejects duplicate singular fields and repeated oneof specification** (#819). `buffa::text::decode_from_str` and `decode_from_str_with_element_memory_limit` previously accepted a non-repeated field given twice and two members of the same oneof, matching neither the text format spec, protoc, nor Go's prototext. Decode now returns `ParseErrorKind::DuplicateField` for either case, while `merge_from_str` keeps its overwrite merge semantics.
+time: 2026-12-25T00:00:00-06:00

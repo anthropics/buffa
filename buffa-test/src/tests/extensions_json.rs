@@ -332,7 +332,11 @@ fn text_reads_nested_expansions_up_to_the_cap() {
         buffa::text::decode_from_str::<Tree>(&written).expect("what the encoder writes");
         // Nesting in an earlier value doesn't count for the next one.
         let twice = format!("{} {}", nest(deepest), nest(deepest));
-        buffa::text::decode_from_str::<Tree>(&twice).expect("within the cap twice");
+        // Merge, not decode: the repeated singular `any` field is a strict
+        // duplicate for decode_from_str, while merging keeps the per-copy
+        // depth counting this checks.
+        let mut pair = Tree::default();
+        buffa::text::merge_from_str(&mut pair, &twice).expect("within the cap twice");
 
         let err = buffa::text::decode_from_str::<Tree>(&nest(deepest + 1)).unwrap_err();
         assert_eq!(
