@@ -5,13 +5,16 @@
 //! The option is path-scoped in `build.rs`, so `Strict*` and `Lenient*` come
 //! from one codegen run over one proto file — the difference in behaviour is
 //! the rule, not the configuration around it. Both codegen paths are covered:
-//! `StrictPlain` gets `#[serde(deny_unknown_fields)]` on its derived
-//! `Deserialize`, while `StrictOneof` and `StrictExt` get the strict terminal
-//! arm in the hand-written visitor that oneofs and extension ranges force.
+//! `StrictDerived` has a serde attribute from the user, so it derives
+//! `Deserialize` and gets `#[serde(deny_unknown_fields)]`, while the other
+//! messages get the strict terminal arm in the generated impl.
 
 use super::install_type_registry;
 use crate::strictjson::__buffa::ext::LABEL;
-use crate::strictjson::{LenientOneof, LenientPlain, StrictExt, StrictOneof, StrictPlain};
+use crate::strictjson::{
+    LenientDerived, LenientOneof, LenientPlain, StrictDerived, StrictEmpty, StrictExt, StrictOneof,
+    StrictPlain,
+};
 use buffa::ExtensionSet;
 
 /// The `expected one of ...` tail of a serde unknown-field message.
@@ -27,7 +30,72 @@ fn expected_list(msg: &str) -> &str {
 }
 
 #[test]
-fn derive_path_rejects_an_unknown_key() {
+fn derived_messages_honour_the_serde_attribute_and_the_rule() {
+    let parsed: StrictDerived = serde_json::from_str(r#"{"val": 3}"#).unwrap();
+    assert_eq!(parsed.value, Some(3));
+    let err = serde_json::from_str::<StrictDerived>(r#"{"typo": 7}"#).unwrap_err();
+    assert!(err.to_string().contains("unknown field `typo`"), "{err}");
+
+    let parsed: LenientDerived = serde_json::from_str(r#"{"val": 3, "typo": 7}"#).unwrap();
+    assert_eq!(parsed.value, Some(3));
+}
+
+#[test]
+fn an_empty_message_rejects_every_key() {
+    serde_json::from_str::<StrictEmpty>("{}").unwrap();
+    let err = serde_json::from_str::<StrictEmpty>(r#"{"typo": 7}"#).unwrap_err();
+    assert!(err.to_string().contains("unknown field `typo`"), "{err}");
+}
+
+/// serde passes a flattened message only the keys it lists, or all that are
+/// left if it asks for a map. A message with a oneof must see them all.
+#[test]
+fn a_flattened_oneof_message_rejects_an_unknown_key() {
+    #[derive(Debug, serde::Deserialize)]
+    struct Outer {
+        id: i32,
+        #[serde(flatten)]
+        inner: StrictOneof,
+    }
+
+    let outer: Outer = serde_json::from_str(r#"{"id": 1, "plainNode": 2}"#).unwrap();
+    assert!(outer.id == 1 && outer.inner.node.is_some());
+    let err = serde_json::from_str::<Outer>(r#"{"id": 1, "plainNodeTypo": 2}"#).unwrap_err();
+    assert!(
+        err.to_string().contains("unknown field `plainNodeTypo`"),
+        "{err}"
+    );
+}
+
+/// The derived `Serialize` writes a message with a oneof as a map, so some
+/// formats, such as RON, can only read it back as a map.
+#[test]
+fn a_oneof_message_is_read_as_a_map() {
+    use serde::de::value::{Error, MapDeserializer};
+    use serde::de::{Deserializer, Visitor};
+
+    struct MapOnly;
+    impl<'de> Deserializer<'de> for MapOnly {
+        type Error = Error;
+        fn deserialize_any<V: Visitor<'de>>(self, _: V) -> Result<V::Value, Error> {
+            Err(serde::de::Error::custom("not a map"))
+        }
+        fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+            visitor.visit_map(MapDeserializer::new(std::iter::empty::<(&str, i32)>()))
+        }
+        serde::forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+            bytes byte_buf option unit unit_struct newtype_struct seq tuple
+            tuple_struct struct enum identifier ignored_any
+        }
+    }
+
+    let message: StrictOneof = serde::Deserialize::deserialize(MapOnly).unwrap();
+    assert_eq!(message, StrictOneof::default());
+}
+
+#[test]
+fn plain_message_rejects_an_unknown_key() {
     let err = serde_json::from_str::<StrictPlain>(r#"{"valueTypo": 7}"#)
         .expect_err("unknown key must be rejected");
     let msg = err.to_string();

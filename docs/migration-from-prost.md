@@ -15,12 +15,12 @@ A limited derive for self-contained tests and examples is under discussion in [#
  [dependencies]
 -prost = "0.13"
 -prost-types = "0.13"
-+buffa = "0.9"
-+buffa-types = "0.9"
++buffa = "0.10"
++buffa-types = "0.10"
 
  [build-dependencies]
 -prost-build = "0.13"
-+buffa-build = "0.9"
++buffa-build = "0.10"
 ```
 
 If you use JSON serialization via `pbjson`:
@@ -29,8 +29,8 @@ If you use JSON serialization via `pbjson`:
  [dependencies]
 -pbjson = "0.7"
 -pbjson-types = "0.7"
-+buffa = { version = "0.9", features = ["json"] }
-+buffa-types = { version = "0.9", features = ["json"] }
++buffa = { version = "0.10", features = ["json"] }
++buffa-types = { version = "0.10", features = ["json"] }
  serde_json = "1"
 -
 -[build-dependencies]
@@ -86,7 +86,7 @@ Or use `.include_file("_include.rs")` in the build config and `include!` that si
 
 ## 3. Optional message fields
 
-This is the biggest API change. Prost uses `Option<Box<M>>`, which requires explicit unwrapping. Buffa uses `MessageField<M>`, which derefs to a default instance when unset.
+For a singular proto3 message field, prost normally generates `Option<M>`. It generates `Option<Box<M>>` when it needs to break a recursive type cycle or when the field is configured with `prost_build::Config::boxed`. Buffa's `MessageField` dereferences to the default message when unset.
 
 ```diff
  // Reading a sub-message field
@@ -99,10 +99,10 @@ This is the biggest API change. Prost uses `Option<Box<M>>`, which requires expl
 +}
 
  // Setting
--msg.address = Some(Box::new(Address {
+-msg.address = Some(Address {
 -    street: "123 Main".into(),
 -    ..Default::default()
--}));
+-});
 +msg.address = Address {
 +    street: "123 Main".into(),
 +    ..Default::default()
@@ -116,7 +116,7 @@ This is the biggest API change. Prost uses `Option<Box<M>>`, which requires expl
 +msg.address = buffa::MessageField::none();
 
  // Converting to Option for interop
--let opt: Option<&Address> = msg.address.as_deref();
+-let opt: Option<&Address> = msg.address.as_ref();
 +let opt: Option<&Address> = msg.address.as_option();
 
  // Converting an Option<&Address> back to a field (clones the Address)
@@ -127,7 +127,9 @@ This is the biggest API change. Prost uses `Option<Box<M>>`, which requires expl
 +let addr = msg.address.ok_or_else(|| Error::missing("address"))?;  // same
 ```
 
-`==` on a `MessageField` includes presence, as it does on prost's `Option<Box<M>>`: an unset field differs from one set to `M::default()`.
+For a boxed prost field, use `as_deref()` in place of `as_ref()` to get an `Option<&Address>`. The buffa examples are the same whether prost boxes the field or not.
+
+As with prost's `Option`, equality on a `MessageField` includes presence. An unset field differs from one set to the default message. Dereferencing both sides ignores presence only at that level. For example, if `a.person` is unset and `b.person` contains only an explicitly set, empty `address`, then `*a.person != *b.person` because the addresses differ in presence. Comparing `*a.person.address == *b.person.address` gives `true`.
 
 ## 4. Enum fields
 
@@ -305,7 +307,7 @@ The buffa equivalent of each prost-build feature, or a note that there is none:
 | `extern_path(proto, rust)` | Supported. Same API, both package-level (`.extern_path(".pkg", "::crate")`) and per-type (`.extern_path(".google.protobuf.Timestamp", "::pbjson_types::Timestamp")`) mappings. A per-type mapping to a non-buffa crate requires `.generate_views(false)`, or map to a buffa-generated crate instead — see [External type paths](guide.md#external-type-paths). |
 | `type_attribute(path, attr)` | Supported. Same API, plus `message_attribute` / `enum_attribute` / `oneof_attribute` for narrower targeting. (For serde, prefer `generate_json(true)`, which emits the proto3-canonical JSON impls.) |
 | `field_attribute(path, attr)` | Supported. Same API, with one difference: on a oneof's path (`".pkg.Msg.my_oneof"`), prost-build puts the attribute on the struct field holding the oneof and on every variant, buffa on the variants only. Use `oneof_struct_field_attribute` for the struct field. |
-| `skip_debug(&[...])` | Supported. `buffa_build::Config::skip_debug(&[...])` omits the generated `Debug` for matching messages and their oneof enums, so you can write your own. Four differences from prost-build. Paths must be fully qualified (`".my_pkg.Uuid4"`): a prost suffix path (`"Uuid4"`) matches nothing and produces a build warning. Repeated calls accumulate, where prost-build's replace the list. An enum loses its `Debug` only when a path is its exact name, and then needs a hand-written impl, because `buffa::Enumeration` requires `Debug`. View types keep their generated `Debug`, so `skip_debug(&["."])` removes the impls of owned messages and their oneof enums only. |
+| `skip_debug(&[...])` | Supported. `buffa_build::Config::skip_debug(&[...])` omits the generated `Debug` for matching messages and their oneof enums, so you can write your own. Four differences from prost-build. Paths must be fully qualified (`".my_pkg.Uuid4"`): a prost suffix path (`"Uuid4"`) matches nothing and produces a build warning. Repeated calls accumulate, where prost-build's replace the list. An enum loses its `Debug` only when a path is its exact name, and then needs a hand-written impl, because `buffa::Enumeration` requires `Debug`. Matched views and view oneofs retain `Debug` with fully redacted output. |
 | `service_generator(...)` | Not supported. Services codegen is planned. |
 | `#[derive(prost::Message)]` | No derive; generate from `.proto` or use `extern_path` for an existing Rust type. See [Where is `#[derive(Message)]`?](#where-is-derivemessage). |
 | `prost::Name` trait | `buffa::MessageName` — same shape (`PACKAGE`, `NAME`, plus `FULL_NAME` and `TYPE_URL`), but all four are `&'static str` consts computed at codegen time rather than runtime `format!` calls. Replace `M::full_name()` with `M::FULL_NAME` and `M::type_url()` with `M::TYPE_URL`. Implemented for both owned messages and view types. |
@@ -314,7 +316,7 @@ Features that buffa has but prost does not:
 
 | buffa feature | prost equivalent |
 |---------------|-----------------|
-| `MessageField<T>` (deref to default) | `Option<Box<T>>` (manual unwrap) |
+| `MessageField` (deref to default) | `Option<T>`, or `Option<Box<T>>` for boxed fields |
 | `EnumValue<E>` (typed open enums) | `i32` (raw integer) |
 | Zero-copy `MessageView` types | None |
 | Unknown field preservation | None |

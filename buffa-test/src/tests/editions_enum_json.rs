@@ -12,7 +12,7 @@
 //!
 //! Compilation of the `edenumjson` module is the primary assertion.
 
-use crate::edenumjson::{ClosedFlavour, EnumJsonContexts, OpenFlavour};
+use crate::edenumjson::{ClosedFlavour, EnumJsonContexts, EnumJsonOneof, OpenFlavour};
 use buffa::{EnumValue, Message};
 
 #[test]
@@ -125,4 +125,23 @@ fn closed_enum_map_binary_roundtrip() {
     let back = EnumJsonContexts::decode(&mut wire.as_slice()).expect("decode");
     assert_eq!(back.by_key, msg.by_key);
     assert_eq!(back.by_id, msg.by_id);
+}
+
+#[test]
+fn unknown_enum_value_leaves_the_oneof_unset_in_lenient_mode() {
+    for json in [
+        r#"{"open":"UNKNOWN"}"#,
+        r#"{"closed":"UNKNOWN"}"#,
+        r#"{"closed":99}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<EnumJsonOneof>(json).is_err(),
+            "{json}"
+        );
+
+        let lenient = buffa::json::JsonParseOptions::new().ignore_unknown_enum_values(true);
+        let msg: EnumJsonOneof =
+            buffa::json::with_json_parse_options(&lenient, || serde_json::from_str(json)).unwrap();
+        assert_eq!(msg.choice, None, "{json}");
+    }
 }

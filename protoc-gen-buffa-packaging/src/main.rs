@@ -69,7 +69,8 @@ use std::io::{self, Read, Write};
 use buffa::Message;
 use buffa_codegen::generated::compiler::code_generator_response::File as CodeGeneratorResponseFile;
 use buffa_codegen::generated::compiler::{CodeGeneratorRequest, CodeGeneratorResponse};
-use buffa_codegen::generated::descriptor::{Edition, FileDescriptorProto};
+use buffa_codegen::generated::descriptor::FileDescriptorProto;
+use buffa_codegen::idents::is_proto_identifier;
 
 /// File-inclusion filter. Extend with new variants as downstream packaging
 /// needs emerge (e.g., `has_ext:<name>` for extension-gated output).
@@ -165,10 +166,10 @@ fn main() {
     match run() {
         Ok(()) => {}
         Err(e) => {
+            // It carries the edition range too, or buf rejects it unread.
             let response = CodeGeneratorResponse {
                 error: Some(e),
-                supported_features: Some(feature_flags()),
-                ..Default::default()
+                ..buffa_codegen::plugin_response()
             };
             write_response(&response).unwrap_or_else(|io_err| {
                 eprintln!(
@@ -206,7 +207,14 @@ fn generate(request: &CodeGeneratorRequest) -> Result<CodeGeneratorResponse, Str
             format!("file_to_generate entry {proto_name:?} has no FileDescriptorProto")
         })?;
         if selection.include(fd) {
-            packages.insert(fd.package.as_deref().unwrap_or("").to_string());
+            let package = fd.package.as_deref().unwrap_or("");
+            // `generate_module_tree` panics on a name that protoc rejects.
+            if !package.is_empty() && !package.split('.').all(is_proto_identifier) {
+                return Err(format!(
+                    "{proto_name:?}: package {package:?} is not a valid protobuf name"
+                ));
+            }
+            packages.insert(package.to_string());
         }
     }
     let entries: Vec<(String, String)> = packages
@@ -245,15 +253,12 @@ fn generate(request: &CodeGeneratorRequest) -> Result<CodeGeneratorResponse, Str
     }
 
     Ok(CodeGeneratorResponse {
-        supported_features: Some(feature_flags()),
-        minimum_edition: Some(Edition::EDITION_PROTO2 as i32),
-        maximum_edition: Some(Edition::EDITION_2024 as i32),
         file: vec![CodeGeneratorResponseFile {
             name: Some("mod.rs".to_string()),
             content: Some(content),
             ..Default::default()
         }],
-        ..Default::default()
+        ..buffa_codegen::plugin_response()
     })
 }
 
@@ -330,12 +335,6 @@ fn write_response(response: &CodeGeneratorResponse) -> io::Result<()> {
     io::stdout().flush()
 }
 
-fn feature_flags() -> u64 {
-    const FEATURE_PROTO3_OPTIONAL: u64 = 1;
-    const FEATURE_SUPPORTS_EDITIONS: u64 = 2;
-    FEATURE_PROTO3_OPTIONAL | FEATURE_SUPPORTS_EDITIONS
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,6 +380,12 @@ mod tests {
         // Module tree wires up one `<pkg>.mod.rs` per package.
         assert!(content.contains("foo.v1.mod.rs"));
         assert!(content.contains("bar.v1.mod.rs"));
+    }
+
+    #[test]
+    fn invalid_package_returns_error() {
+        let req = request(None, vec![file("a.proto", "two words", false)]);
+        assert!(generate(&req).unwrap_err().contains("two words"));
     }
 
     #[test]

@@ -332,7 +332,7 @@ fn unknown_fields_are_kept() {
 }
 
 #[test]
-fn a_known_field_with_the_wrong_wire_type_is_rejected_alike() {
+fn a_known_field_with_the_wrong_wire_type_is_unknown_alike() {
     // `i32` (field 1) as a length-delimited record, `s` (field 14) as a varint.
     let mut wire = length_delimited_field(1, b"ab");
     wire.extend(varint_field(14, 3));
@@ -1633,6 +1633,67 @@ fn the_element_memory_limit_covers_repeated_children_without_a_table() {
 }
 
 #[test]
+fn the_element_memory_limit_covers_boxed_messages() {
+    use core::mem::size_of;
+    // `Held.leaf` (2) and `Held.again` (3) are in a oneof, `Held.single` (5) is
+    // not. Each occurs twice, and only the first allocates.
+    for (tag, size) in [
+        (0x12, size_of::<crate::tc5t::Leaf>()),
+        (0x1a, size_of::<crate::tc5t::Held>()),
+        (0x2a, size_of::<crate::tc5t::Leaf>()),
+    ] {
+        for limit in [size, size - 1] {
+            let options = buffa::DecodeOptions::new().with_element_memory_limit(limit);
+            let wire = [tag, 0, tag, 0];
+            let u = options.decode_from_slice::<crate::tc5u::Held>(&wire);
+            let t = options.decode_from_slice::<crate::tc5t::Held>(&wire);
+            assert_eq!(u.is_ok(), limit == size, "unrolled, tag {tag:#x}");
+            assert_eq!(t.is_ok(), limit == size, "table, tag {tag:#x}");
+        }
+    }
+}
+
+/// Boxed messages can have a budget of their own, which also covers those under
+/// a nested message, a list element and a map value.
+#[test]
+fn boxed_messages_can_have_their_own_budget() {
+    use core::{cell::Cell, mem::size_of};
+
+    /// The charges for elements and for boxed messages.
+    fn charge<M: Message>(wire: &[u8]) -> (usize, usize) {
+        let (elements, boxed) = (Cell::new(usize::MAX), Cell::new(usize::MAX));
+        let unknown_fields = Cell::new(0);
+        let ctx = buffa::DecodeContext::new(buffa::RECURSION_LIMIT, &unknown_fields)
+            .with_element_memory(&elements)
+            .with_boxed_message_memory(&boxed);
+        M::default().merge(&mut &wire[..], ctx).unwrap();
+        (usize::MAX - elements.get(), usize::MAX - boxed.get())
+    }
+
+    // `Held.again.leaf` and `Held.single`.
+    let held = [0x1a, 2, 0x12, 0, 0x2a, 0];
+    let element = size_of::<crate::tc5t::Held>();
+    let boxed = element + 2 * size_of::<crate::tc5t::Leaf>();
+    assert_eq!(charge::<crate::tc5u::Held>(&held), (0, boxed));
+    assert_eq!(charge::<crate::tc5t::Held>(&held), (0, boxed));
+
+    // `HoldsHeld.list` and `HoldsHeld.by_id`, with `held` as the message.
+    let list = [&[0x12, 6][..], &held].concat();
+    let by_id = [&[0x0a, 10, 0x08, 1, 0x12, 6][..], &held].concat();
+    assert_eq!(charge::<crate::tc5u::HoldsHeld>(&list), (element, boxed));
+    assert_eq!(charge::<crate::tc5t::HoldsHeld>(&list), (element, boxed));
+    let entry = size_of::<i32>() + element;
+    assert_eq!(charge::<crate::tc5u::HoldsHeld>(&by_id), (entry, boxed));
+    assert_eq!(charge::<crate::tc5t::HoldsHeld>(&by_id), (entry, boxed));
+
+    // A group, `Grouped.choice`, with a message in its oneof.
+    assert_eq!(
+        charge::<crate::stored_bytes::Grouped>(&[0x0b, 0x0a, 0, 0x0c]),
+        (0, size_of::<crate::stored_bytes::Small>())
+    );
+}
+
+#[test]
 fn a_child_split_across_occurrences_merges_alike() {
     // `Cold.hot` (1) twice: {a = 1}, then {leaf = {x = 5}}; and `Cold.leaf` (3).
     let wire = [
@@ -2184,8 +2245,8 @@ fn kinds_wire_type(number: u32) -> u32 {
 }
 
 /// Inputs that fail in a member of every kind, in each of the ways it can: a
-/// tag with nothing after it, a value that is cut short, a wire type the
-/// member does not have, and a string that is not UTF-8.
+/// tag with nothing after it, a value that is cut short, and a string that is
+/// not UTF-8.
 fn failing_kinds_wires() -> Vec<Vec<u8>> {
     let mut wires = Vec::new();
     for number in 1..=17 {
@@ -2193,11 +2254,6 @@ fn failing_kinds_wires() -> Vec<Vec<u8>> {
         wires.push(tag(number, wt));
         wires.push([tag(number, wt), vec![0x80]].concat());
         wires.push([tag(number, wt), vec![0x05, 0x01]].concat());
-        for other in [0, 1, 2, 5] {
-            if other != wt {
-                wires.push([tag(number, other), vec![0; 10]].concat());
-            }
-        }
     }
     wires.push([tag(14, 2), vec![0x01, 0xff]].concat());
     // The message member: a length that is not a message's, one that is too

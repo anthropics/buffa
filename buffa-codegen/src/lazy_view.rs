@@ -10,9 +10,11 @@
 //! Everything that is not a singular/repeated message field reuses the eager
 //! machinery verbatim: scalars/strings/bytes borrow identically, groups and
 //! editions `DELIMITED` fields decode eagerly into the eager view types,
-//! oneofs reuse the eager view-oneof enums, and map fields reuse `MapView`
-//! with eager value views. The lazy structs are emitted into their own
-//! `__buffa::lazy_view::` tree, beside the eager `__buffa::view::` tree.
+//! oneofs without a deferred variant reuse the eager view-oneof enums, and map
+//! fields reuse `MapView` with eager value views. The lazy structs are emitted
+//! into their own `__buffa::lazy_view::` tree, beside the eager
+//! `__buffa::view::` tree. A oneof with message variants gets an enum there too,
+//! inside its message's module.
 
 use crate::generated::descriptor::field_descriptor_proto::{Label, Type};
 use crate::generated::descriptor::{DescriptorProto, FieldDescriptorProto};
@@ -21,27 +23,27 @@ use quote::{format_ident, quote};
 
 use crate::context::{ancillary_prefix, AncillaryKind, MessageScope};
 use crate::impl_message::{
-    effective_type, is_real_oneof_member, is_supported_field_type, validated_field_number,
-    wire_type_check,
+    effective_type, field_arm_pattern, is_real_oneof_member, is_supported_field_type,
+    validated_field_number,
 };
 use crate::message::{is_map_field, rust_path_to_tokens};
 use crate::view::{
     custom_view_default_impl, map_decode_arm, map_to_owned_expr, message_view_anchors_lifetime,
     oneof_decode_arms, oneof_variant_to_owned, oneof_view_struct_fields, repeated_decode_arm,
     repeated_to_owned, required_presence, resolve_lazy_view_path, resolve_lazy_view_ty_tokens,
-    resolve_owned_path, scalar_decode_arm, singular_to_owned, view_field_serialize_stmt,
-    view_map_type, view_repeated_type, view_singular_type,
+    resolve_owned_path, resolve_owned_self_path, scalar_decode_arm, singular_to_owned,
+    view_field_serialize_stmt, view_map_type, view_repeated_type, view_singular_type,
 };
 use crate::CodeGenError;
 
 /// Is this field stored lazily on the lazy view? Singular/repeated message
-/// fields only — groups and editions `DELIMITED` fields resolve to
-/// `TYPE_GROUP` via `effective_type` and stay eager (no length prefix to
-/// defer), and map/oneof message values are reached through eager types.
+/// fields and oneof message variants only — groups and editions `DELIMITED`
+/// fields resolve to `TYPE_GROUP` via `effective_type` and stay eager (no length prefix to
+/// defer), and map message values are reached through eager types.
 /// Fields resolving to **extern** types (WKTs via `buffa-types`,
 /// `extern_path`-mapped crates) also stay eager: the target crate may not
 /// ship a lazy family, and WKT JSON needs the hand-written eager impls.
-fn is_lazy_field(scope: MessageScope<'_>, field: &FieldDescriptorProto) -> bool {
+pub(crate) fn is_lazy_field(scope: MessageScope<'_>, field: &FieldDescriptorProto) -> bool {
     let features = crate::features::resolve_field(scope.ctx, field, scope.features);
     if effective_type(scope.ctx, field, &features) != Type::TYPE_MESSAGE {
         return false;
@@ -55,11 +57,44 @@ fn is_lazy_field(scope: MessageScope<'_>, field: &FieldDescriptorProto) -> bool 
         .is_some_and(|split| !split.is_extern)
 }
 
+/// Does the lazy view defer any of these variants of one oneof? It then needs an
+/// enum of its own.
+pub(crate) fn has_lazy_variant(scope: MessageScope<'_>, fields: &[&FieldDescriptorProto]) -> bool {
+    fields.iter().any(|f| is_lazy_field(scope, f))
+}
+
+/// The oneofs of `msg` that have members, each with its index.
+pub(crate) fn oneof_groups(
+    msg: &DescriptorProto,
+) -> impl Iterator<Item = (usize, Vec<&FieldDescriptorProto>)> {
+    (0..msg.oneof_decl.len()).filter_map(|idx| {
+        let fields: Vec<_> = msg
+            .field
+            .iter()
+            .filter(|f| is_real_oneof_member(f) && f.oneof_index == Some(idx as i32))
+            .collect();
+        (!fields.is_empty()).then_some((idx, fields))
+    })
+}
+
+/// Generate the enums of the oneofs that have a deferred variant, for the
+/// message's module in the `__buffa::lazy_view::` tree.
+pub(crate) fn generate_lazy_oneof_enums(
+    scope: MessageScope<'_>,
+    msg: &DescriptorProto,
+    oneof_idents: &std::collections::HashMap<usize, proc_macro2::Ident>,
+) -> Result<TokenStream, CodeGenError> {
+    oneof_groups(msg)
+        .filter(|(_, fields)| has_lazy_variant(scope, fields))
+        .map(|(idx, _)| crate::view::generate_oneof_view_enum(scope, msg, idx, oneof_idents, true))
+        .collect()
+}
+
 /// Generate the `FooLazyView` struct + impls for `msg`.
 ///
 /// Returns the top-level token stream, destined for the mirrored
-/// `__buffa::lazy_view::` position. The oneof view enums are shared with
-/// the eager family, so no ancillary stream is produced.
+/// `__buffa::lazy_view::` position. The oneof enums that aren't shared with the
+/// eager family come from [`generate_lazy_oneof_enums`].
 pub(crate) fn generate_lazy_view_with_nesting(
     scope: MessageScope<'_>,
     msg: &DescriptorProto,
@@ -90,6 +125,20 @@ pub(crate) fn generate_lazy_view_with_nesting(
         proto_fqn,
         view_depth,
     );
+    let lazy_oneof_prefix = ancillary_prefix(
+        ctx,
+        AncillaryKind::LazyView,
+        current_package,
+        proto_fqn,
+        view_depth,
+    );
+    let oneof_prefix = |fields: &[&FieldDescriptorProto]| {
+        if has_lazy_variant(scope, fields) {
+            lazy_oneof_prefix.clone()
+        } else {
+            view_oneof_prefix.clone()
+        }
+    };
     let owned_oneof_prefix = ancillary_prefix(
         ctx,
         AncillaryKind::Oneof,
@@ -111,7 +160,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
         lazy_fields.iter().map(|(tokens, _, _)| tokens).collect();
 
     let oneof_view_fields =
-        oneof_view_struct_fields(ctx, msg, &view_oneof_prefix, features, &oneof_idents)?;
+        oneof_view_struct_fields(ctx, msg, &oneof_prefix, features, &oneof_idents)?;
     let oneof_struct_fields: Vec<&TokenStream> =
         oneof_view_fields.iter().map(|(tokens, _)| tokens).collect();
 
@@ -124,7 +173,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
     let (scalar_arms, repeated_arms, oneof_arms) = build_lazy_decode_arms(
         view_scope,
         msg,
-        &view_oneof_prefix,
+        &oneof_prefix,
         &oneof_idents,
         &required.bit_stmts,
     )?;
@@ -132,7 +181,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
     let owned_fields = build_lazy_to_owned_fields(
         view_scope,
         msg,
-        &view_oneof_prefix,
+        &oneof_prefix,
         &owned_oneof_prefix,
         &oneof_idents,
     )?;
@@ -149,7 +198,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
         preserve_unknown_fields,
         features,
         &oneof_idents,
-        &view_oneof_prefix,
+        &oneof_prefix,
         Some(&is_lazy),
         &quote! { pub },
     )?;
@@ -167,7 +216,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
                 view_scope,
                 msg,
                 &lazy_ident,
-                &view_oneof_prefix,
+                &oneof_prefix,
                 &oneof_idents,
             )?,
             ctx.config.feature_gates().json,
@@ -202,26 +251,16 @@ pub(crate) fn generate_lazy_view_with_nesting(
         quote! {}
     };
 
-    let owned_path: TokenStream = {
-        let dotted = format!(".{proto_fqn}");
-        let p = ctx
-            .rust_type_relative(&dotted, current_package, view_depth)
-            .ok_or_else(|| {
-                CodeGenError::Other(format!(
-                    "owned type for '{proto_fqn}' not resolvable from lazy view tree"
-                ))
-            })?;
-        rust_path_to_tokens(&p)
-    };
+    let owned_path = resolve_owned_self_path(view_scope)?;
 
     let doc = format!(
         " Lazy view of `{proto_fqn}`: nested and repeated message fields are\n \
          recorded as undecoded byte ranges and decoded on access. See\n \
          [`::buffa::LazyMessageView`] for the deferred-validation contract;\n \
          the eager, whole-tree-validated counterpart is named `{rust_name}View`.\n\n \
-         Oneof variants, map values, groups, and extern-typed fields (e.g.\n \
-         well-known types) hold eagerly-decoded `{rust_name}View`-family\n \
-         types; only singular/repeated message fields defer.\n\n \
+         Map values, groups, and extern-typed fields (e.g. well-known types)\n \
+         hold eagerly-decoded `{rust_name}View`-family types; only\n \
+         singular/repeated message fields and oneof message variants defer.\n\n \
          # Examples\n\n \
          ```rust,ignore\n \
          use buffa::LazyMessageView;\n\n \
@@ -236,7 +275,17 @@ pub(crate) fn generate_lazy_view_with_nesting(
         custom_view_default_impl(view_scope, msg, &lazy_ident, has_phantom_field)?;
     let has_custom_default_impl = custom_default_impl.is_some();
     let any_redacted = lazy_fields.iter().any(|(_, _, redacted)| *redacted);
-    let (debug_derive, debug_impl) = if any_redacted {
+    let redacted_derive = if has_custom_default_impl {
+        quote! { #[derive(Clone)] }
+    } else {
+        quote! { #[derive(Clone, Default)] }
+    };
+    let (debug_derive, debug_impl) = if ctx.skip_debug(proto_fqn) {
+        (
+            redacted_derive,
+            crate::view::fully_redacted_debug(&lazy_ident, &quote! { <'a> }),
+        )
+    } else if any_redacted {
         let placeholder = crate::message::DEBUG_REDACT_PLACEHOLDER;
         let name_str = lazy_ident.to_string();
         let mut names: Vec<String> = Vec::new();
@@ -254,11 +303,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
             values.push(quote! { &self.#ident });
         }
         (
-            if has_custom_default_impl {
-                quote! { #[derive(Clone)] }
-            } else {
-                quote! { #[derive(Clone, Default)] }
-            },
+            redacted_derive,
             quote! {
                 #deprecated_field_allow
                 impl<'a> ::core::fmt::Debug for #lazy_ident<'a> {
@@ -280,6 +325,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
     // camelCase protos or collision fallbacks); empty otherwise. Applied to
     // the inherent impl too, which holds the `has_<name>` methods.
     let non_snake_attr = ctx.message_non_snake_attr(msg);
+    let wire_type_mismatch_arms = crate::impl_message::wire_type_mismatch_arms(ctx, msg, features)?;
 
     Ok(quote! {
         #[doc = #doc]
@@ -331,10 +377,11 @@ pub(crate) fn generate_lazy_view_with_nesting(
                 while !cur.is_empty() {
                     #before_tag_capture
                     let tag = ::buffa::encoding::Tag::decode(&mut cur)?;
-                    match tag.field_number() {
+                    match (tag.field_number(), tag.wire_type()) {
                         #(#scalar_arms)*
                         #(#repeated_arms)*
                         #(#oneof_arms)*
+                        #wire_type_mismatch_arms
                         _ => {
                             ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                             #unknown_field_handling
@@ -590,28 +637,18 @@ fn lazy_struct_field(
 
     if is_repeated && is_map_field(msg, field) {
         let tag_line = format!("Field {number}: `{field_name}` (map)");
-        let doc = crate::comments::doc_attrs_with_tag_resolved(
-            proto_comment,
-            &tag_line,
-            proto_fqn,
-            &ctx.type_map,
-        );
+        let doc = crate::comments::doc_attrs_with_tag_resolved(proto_comment, &tag_line, scope);
         let map_ty = view_map_type(scope, msg, field, &quote! { 'a })?;
         let deprecated_attr = crate::view::view_field_deprecated_attr(ctx, field, &field_fqn);
         return Ok(Some((
             quote! { #doc #deprecated_attr pub #ident: #map_ty, },
             ident,
-            crate::message::is_debug_redacted(field),
+            crate::message::is_hidden_in_debug(scope, field),
         )));
     }
 
     let tag_line = format!("Field {number}: `{field_name}`");
-    let doc = crate::comments::doc_attrs_with_tag_resolved(
-        proto_comment,
-        &tag_line,
-        proto_fqn,
-        &ctx.type_map,
-    );
+    let doc = crate::comments::doc_attrs_with_tag_resolved(proto_comment, &tag_line, scope);
 
     let lazy = is_lazy_field(scope, field);
     let self_fqn = format!(".{proto_fqn}");
@@ -641,17 +678,17 @@ fn lazy_struct_field(
     Ok(Some((
         quote! { #doc #deprecated_attr pub #ident: #rust_type, },
         ident,
-        crate::message::is_debug_redacted(field),
+        crate::message::is_hidden_in_debug(scope, field),
     )))
 }
 
 /// Decode match arms: lazy record arms for message fields, the eager arms for
-/// everything else (scalars, strings, bytes, enums, groups, maps, oneofs).
+/// everything else (scalars, strings, bytes, enums, groups, maps).
 #[allow(clippy::type_complexity)]
 fn build_lazy_decode_arms(
     scope: MessageScope<'_>,
     msg: &DescriptorProto,
-    view_oneof_prefix: &TokenStream,
+    view_oneof_prefix: crate::view::OneofPrefix<'_>,
     oneof_idents: &std::collections::HashMap<usize, proc_macro2::Ident>,
     required_bit_stmts: &std::collections::HashMap<u32, TokenStream>,
 ) -> Result<(Vec<TokenStream>, Vec<TokenStream>, Vec<TokenStream>), CodeGenError> {
@@ -713,12 +750,19 @@ fn build_lazy_decode_arms(
             .iter()
             .filter(|f| is_real_oneof_member(f) && f.oneof_index == Some(idx as i32))
             .collect();
+        let prefix = view_oneof_prefix(&fields);
+        let (lazy, eager): (Vec<_>, Vec<_>) =
+            fields.into_iter().partition(|f| is_lazy_field(scope, f));
+        let field_ident = scope.ctx.oneof_ident(oneof_name);
+        for f in lazy {
+            oneof_arms.push(lazy_oneof_message_arm(
+                f,
+                &field_ident,
+                &quote! { #prefix #base_ident },
+            )?);
+        }
         oneof_arms.extend(oneof_decode_arms(
-            scope,
-            base_ident,
-            oneof_name,
-            &fields,
-            view_oneof_prefix,
+            scope, base_ident, oneof_name, &eager, &prefix,
         )?);
     }
 
@@ -739,13 +783,9 @@ fn lazy_singular_message_arm(
             .ok_or(CodeGenError::MissingField("field.name"))?,
         field.number.unwrap_or(0),
     );
-    let wire_check = wire_type_check(
-        &quote! { tag },
-        &quote! { ::buffa::encoding::WireType::LengthDelimited },
-    );
+    let pattern = field_arm_pattern(field_number, Type::TYPE_MESSAGE);
     Ok(quote! {
-        #field_number => {
-            #wire_check
+        #pattern => {
             let __sub_ctx = ctx.descend()?;
             let sub = ::buffa::types::borrow_bytes(&mut cur)?;
             // Charged for the same reason the repeated arm is. A singular
@@ -757,6 +797,40 @@ fn lazy_singular_message_arm(
                 ::core::mem::size_of::<&'a [u8]>(),
             )?;
             view.#ident.push_fragment(sub, __sub_ctx);
+        }
+    })
+}
+
+/// Like [`lazy_singular_message_arm`]: occurrences of the variant that is
+/// already set accumulate, and another variant replaces it.
+fn lazy_oneof_message_arm(
+    field: &FieldDescriptorProto,
+    field_ident: &proc_macro2::Ident,
+    view_enum: &TokenStream,
+) -> Result<TokenStream, CodeGenError> {
+    let variant = crate::oneof::oneof_variant_ident(
+        field
+            .name
+            .as_deref()
+            .ok_or(CodeGenError::MissingField("field.name"))?,
+    );
+    let pattern = field_arm_pattern(validated_field_number(field)?, Type::TYPE_MESSAGE);
+    Ok(quote! {
+        #pattern => {
+            let __sub_ctx = ctx.descend()?;
+            let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+            ctx.register_element_memory(
+                ::core::mem::size_of::<&'a [u8]>(),
+            )?;
+            if let ::core::option::Option::Some(#view_enum::#variant(ref mut existing)) =
+                view.#field_ident
+            {
+                existing.push_fragment(sub, __sub_ctx);
+            } else {
+                let mut value = ::buffa::LazyMessageFieldView::unset();
+                value.push_fragment(sub, __sub_ctx);
+                view.#field_ident = ::core::option::Option::Some(#view_enum::#variant(value));
+            }
         }
     })
 }
@@ -773,13 +847,9 @@ fn lazy_repeated_message_arm(
             .ok_or(CodeGenError::MissingField("field.name"))?,
         field.number.unwrap_or(0),
     );
-    let wire_check = wire_type_check(
-        &quote! { tag },
-        &quote! { ::buffa::encoding::WireType::LengthDelimited },
-    );
+    let pattern = field_arm_pattern(field_number, Type::TYPE_MESSAGE);
     Ok(quote! {
-        #field_number => {
-            #wire_check
+        #pattern => {
             let __sub_ctx = ctx.descend()?;
             let sub = ::buffa::types::borrow_bytes(&mut cur)?;
             // A deferred element still occupies a slot in the `Vec` of raw
@@ -797,7 +867,7 @@ fn lazy_repeated_message_arm(
 fn build_lazy_to_owned_fields(
     scope: MessageScope<'_>,
     msg: &DescriptorProto,
-    view_oneof_prefix: &TokenStream,
+    view_oneof_prefix: crate::view::OneofPrefix<'_>,
     owned_oneof_prefix: &TokenStream,
     oneof_idents: &std::collections::HashMap<usize, proc_macro2::Ident>,
 ) -> Result<Vec<TokenStream>, CodeGenError> {
@@ -873,7 +943,8 @@ fn build_lazy_to_owned_fields(
             continue;
         }
         let field_ident = ctx.oneof_ident(oneof_name);
-        let view_enum: TokenStream = quote! { #view_oneof_prefix #base_ident };
+        let prefix = view_oneof_prefix(&group);
+        let view_enum: TokenStream = quote! { #prefix #base_ident };
         let owned_enum: TokenStream = quote! { #owned_oneof_prefix #base_ident };
 
         let match_arms = group
@@ -885,7 +956,17 @@ fn build_lazy_to_owned_fields(
                     .ok_or(CodeGenError::MissingField("field.name"))?;
                 let variant = crate::oneof::oneof_variant_ident(fname);
                 let ty = effective_type(ctx, f, features);
-                let conv = oneof_variant_to_owned(scope, ty, oneof_name, fname);
+                let conv = if is_lazy_field(scope, f) {
+                    crate::view::wrap_owned_variant(
+                        scope,
+                        ty,
+                        oneof_name,
+                        fname,
+                        quote! { v.get_or_default()?.to_owned_message()? },
+                    )
+                } else {
+                    oneof_variant_to_owned(scope, ty, oneof_name, fname)
+                };
                 Ok(quote! {
                     #view_enum::#variant(v) => #owned_enum::#variant(#conv),
                 })
@@ -935,7 +1016,7 @@ fn generate_lazy_view_serialize(
     scope: MessageScope<'_>,
     msg: &DescriptorProto,
     lazy_ident: &proc_macro2::Ident,
-    view_oneof_prefix: &TokenStream,
+    view_oneof_prefix: crate::view::OneofPrefix<'_>,
     oneof_idents: &std::collections::HashMap<usize, proc_macro2::Ident>,
 ) -> Result<TokenStream, CodeGenError> {
     let mut stmts: Vec<TokenStream> = Vec::new();
@@ -966,7 +1047,6 @@ fn generate_lazy_view_serialize(
             .as_deref()
             .ok_or(CodeGenError::MissingField("oneof.name"))?;
         let field_ident = scope.ctx.oneof_ident(oneof_name);
-        let view_enum = quote! { #view_oneof_prefix #base_ident };
         let fields: Vec<_> = msg
             .field
             .iter()
@@ -975,9 +1055,11 @@ fn generate_lazy_view_serialize(
         if fields.is_empty() {
             continue;
         }
+        let prefix = view_oneof_prefix(&fields);
+        let view_enum = quote! { #prefix #base_ident };
         let arms = fields
             .iter()
-            .map(|f| crate::view::view_oneof_serialize_arm(scope, f, &view_enum))
+            .map(|f| crate::view::view_oneof_serialize_arm(scope, f, &view_enum, true))
             .collect::<Result<Vec<_>, _>>()?;
         stmts.push(quote! {
             if let ::core::option::Option::Some(ref __ov) = self.#field_ident {

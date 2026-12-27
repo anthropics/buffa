@@ -7,13 +7,6 @@
 //!   addressbook show <file> <id> Show details for a contact
 //!   addressbook dump <file>      Print the address book in textproto
 
-// `#[allow(deprecated)]` silences codegen-internal references to
-// deprecated fields (here: `AddressOneof::FreeformAddress`, which
-// build.rs marks `#[deprecated]`). Generated encoders/decoders match
-// on every variant regardless of deprecation, so the warnings fire
-// inside the generated module itself; we only want them in *our*
-// code, not in generated code we don't control.
-#[allow(deprecated)]
 mod proto {
     include!(concat!(env!("OUT_DIR"), "/_include.rs"));
 }

@@ -215,7 +215,24 @@ pub fn encode_varint(mut value: u64, buf: &mut impl EncodeSink) {
 #[must_use]
 #[inline]
 pub fn count_varints(payload: &[u8]) -> usize {
-    payload.iter().filter(|&&b| b < 0x80).count()
+    // Tiny packed fields are common. Avoid the chunk iterator and popcount
+    // setup for them so their existing fast path stays unchanged.
+    if payload.len() < 64 {
+        return payload.iter().filter(|&&b| b < 0x80).count();
+    }
+
+    // Every zero high bit terminates one varint. Count eight terminators per
+    // machine word, without decoding the values or depending on byte order.
+    const HIGH_BITS: u64 = 0x8080_8080_8080_8080;
+    let mut chunks = payload.chunks_exact(8);
+    let mut count = 0usize;
+    for chunk in &mut chunks {
+        let block: [u8; 8] = chunk
+            .try_into()
+            .expect("chunks_exact(8) yields eight bytes");
+        count += ((!u64::from_ne_bytes(block)) & HIGH_BITS).count_ones() as usize;
+    }
+    count + chunks.remainder().iter().filter(|&&b| b < 0x80).count()
 }
 
 /// Drive a well-formed packed varint payload element-by-element with the
@@ -544,8 +561,9 @@ pub const fn varint_len(value: u64) -> usize {
 ///
 /// # Errors
 ///
-/// Returns an error if the buffer is too short, if a length-delimited payload
-/// length overflows `usize`, or if the wire type is a group.
+/// Returns an error for truncated fields, malformed nested tags or varints,
+/// lengths that cannot fit in `usize`, mismatched or unexpected end-group
+/// tags, or groups nested beyond [`RECURSION_LIMIT`](crate::RECURSION_LIMIT).
 #[inline]
 pub fn skip_field(tag: Tag, buf: &mut impl Buf) -> Result<(), DecodeError> {
     skip_field_depth(tag, buf, crate::RECURSION_LIMIT)
@@ -553,11 +571,9 @@ pub fn skip_field(tag: Tag, buf: &mut impl Buf) -> Result<(), DecodeError> {
 
 /// Verify a decoded tag carries the expected wire type.
 ///
-/// Generated `merge_field` / view-decode arms call this once per field arm
-/// before reading the payload, replacing an inline comparison + error
-/// construction at every arm. The mismatch path is delegated to the
-/// `#[cold]` [`wire_type_mismatch`] so the hot decode loop carries only the
-/// comparison.
+/// Map-entry decoding calls this before reading a key or value. The mismatch
+/// path is delegated to the `#[cold]` [`wire_type_mismatch`] so the hot decode
+/// loop carries only the comparison.
 ///
 /// # Errors
 ///
@@ -574,9 +590,7 @@ pub fn check_wire_type(tag: Tag, expected: WireType) -> Result<(), DecodeError> 
 /// Construct a [`DecodeError::WireTypeMismatch`] for `tag`.
 ///
 /// Out of line and `#[cold]`: error construction never belongs in the
-/// per-field decode loop's instruction stream. Also called directly by
-/// generated repeated-field arms that accept two wire types (packed +
-/// unpacked) and report the packed `LengthDelimited` form as expected.
+/// per-field decode loop's instruction stream.
 #[cold]
 pub fn wire_type_mismatch(tag: Tag, expected: WireType) -> DecodeError {
     DecodeError::WireTypeMismatch {
@@ -797,7 +811,7 @@ pub fn decode_unknown_field(
                     }
                     break;
                 }
-                nested.push(decode_unknown_field(nested_tag, buf, ctx)?);
+                nested.push_compact(decode_unknown_field(nested_tag, buf, ctx)?);
             }
             UnknownFieldData::Group(nested)
         }
@@ -1166,6 +1180,27 @@ mod tests {
         let mut buf: &[u8] = &data;
         assert_eq!(skip_field(tag, &mut buf), Ok(()));
         assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn test_skip_field_depth_limits_nested_groups() {
+        // StartGroup(1) is already consumed. The payload has a nested group
+        // with field number 2, followed by the closing tag for field 1.
+        let mut payload = Vec::new();
+        Tag::new(2, WireType::StartGroup).encode(&mut payload);
+        Tag::new(2, WireType::EndGroup).encode(&mut payload);
+        Tag::new(1, WireType::EndGroup).encode(&mut payload);
+
+        let tag = Tag::new(1, WireType::StartGroup);
+        let mut limited = payload.as_slice();
+        assert_eq!(
+            skip_field_depth(tag, &mut limited, 1),
+            Err(DecodeError::RecursionLimitExceeded)
+        );
+
+        let mut sufficient = payload.as_slice();
+        assert_eq!(skip_field_depth(tag, &mut sufficient, 2), Ok(()));
+        assert!(sufficient.is_empty());
     }
 
     #[test]
@@ -1829,6 +1864,33 @@ mod tests {
         // Truncated final varint (no terminator) under-counts by one, not over.
         assert_eq!(count_varints(&[0x80, 0x80]), 0);
         assert_eq!(count_varints(&[0x05, 0x80]), 1);
+    }
+
+    #[test]
+    fn test_count_varints_wordwise_matches_scalar_at_boundaries() {
+        // Exercise every tail length, the small-payload cutoff, and unaligned
+        // input with a mix of continuation and terminal bytes.
+        let source: Vec<u8> = (0..2064)
+            .map(|i| ((i * 73) ^ (i >> 3) ^ (i << 1)) as u8)
+            .collect();
+        for offset in 0..8 {
+            for len in [
+                0, 1, 7, 8, 9, 55, 56, 57, 62, 63, 64, 65, 71, 72, 73, 127, 128, 129, 255, 256,
+                1023, 1024, 2048,
+            ] {
+                let data = &source[offset..offset + len];
+                let scalar = data.iter().filter(|&&b| b < 0x80).count();
+                assert_eq!(count_varints(data), scalar, "offset={offset}, len={len}");
+            }
+        }
+
+        for byte in [0x00, 0x7f, 0x80, 0xff] {
+            for len in 0..130 {
+                let data = vec![byte; len];
+                let expected = if byte < 0x80 { len } else { 0 };
+                assert_eq!(count_varints(&data), expected, "byte={byte:#x}, len={len}");
+            }
+        }
     }
 
     // --- 32-bit specific tests ---

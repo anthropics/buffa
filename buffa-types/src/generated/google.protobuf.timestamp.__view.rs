@@ -148,19 +148,11 @@ impl<'a> ::buffa::MessageView<'a> for TimestampView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::Varint) => {
                 view.seconds = ::buffa::types::decode_int64(&mut cur)?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (2u32, ::buffa::encoding::WireType::Varint) => {
                 view.nanos = ::buffa::types::decode_int32(&mut cur)?;
             }
             _ => {
@@ -429,7 +421,13 @@ const _: () = {
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        super::super::__buffa::reflect::descriptor_pool(),
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
         }
     }
     impl<'a> ::buffa_descriptor::reflect::ReflectElement for TimestampView<'a> {

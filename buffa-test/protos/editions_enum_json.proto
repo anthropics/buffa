@@ -51,3 +51,10 @@ message EnumJsonContexts {
   // Control: open enum map value (file default) → map_enum is correct.
   map<string, OpenFlavour> open_by_key = 5;
 }
+
+message EnumJsonOneof {
+  oneof choice {
+    ClosedFlavour closed = 1;
+    OpenFlavour open = 2;
+  }
+}

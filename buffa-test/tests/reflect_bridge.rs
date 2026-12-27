@@ -5,11 +5,14 @@
 //! for a bridge-mode message; here we wire it by hand to prove viability
 //! without touching codegen.
 
+use std::mem::size_of;
 use std::sync::Arc;
 
+use buffa::{DecodeError, DecodeOptions};
 use buffa_descriptor::reflect::{DynamicMessage, MapKey, ReflectMessage, Value, ValueRef};
 use buffa_descriptor::DescriptorPool;
 use buffa_test::basic::*;
+use buffa_test::stored_bytes::{self, item, Item, Items, VeryWide, Wide};
 
 const FDS_BYTES: &[u8] = include_bytes!("protos/basic.fds");
 
@@ -203,4 +206,76 @@ fn dynamic_message_to_generated_with_set() {
     assert_eq!(p2.id, 99);
     assert_eq!(p2.name, "Carol");
     assert_eq!(p2.lucky_numbers, vec![7, 11]);
+}
+
+/// A list whose elements each have a wide message in a oneof. The decoded size
+/// is about 150 times the encoded size.
+fn wide_items() -> Items {
+    let item = Item {
+        kind: Some(item::Kind::from(Wide {
+            s7: Some("x".into()),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    Items {
+        items: vec![item; 100_000],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn list_of_wide_oneof_messages_converts() {
+    let items = wide_items();
+    let pool = Arc::clone(stored_bytes::__buffa::reflect::descriptor_pool());
+    let dynamic = DynamicMessage::try_from_message(&items, pool).unwrap();
+    assert!(dynamic.to_message::<Items>().unwrap() == items);
+
+    // The caller's options charge the messages in the oneofs too.
+    let charged = items.items.len() * (size_of::<Item>() + size_of::<Wide>());
+    let convert = |limit| {
+        let options = DecodeOptions::new().with_element_memory_limit(limit);
+        dynamic.to_message_with_options::<Items>(&options)
+    };
+    assert_eq!(
+        convert(charged - 1).unwrap_err(),
+        DecodeError::ElementMemoryLimitExceeded
+    );
+    assert!(convert(charged).unwrap() == items);
+}
+
+/// Messages in a oneof have a larger limit than elements, but they have one.
+/// 182 kB of them reach it.
+#[test]
+fn list_of_amplifying_oneof_messages_does_not_convert() {
+    let pool = Arc::clone(stored_bytes::__buffa::reflect::descriptor_pool());
+    let index = pool.message_index("test.storedbytes.Items").unwrap();
+    // `Items.items`, with an empty `Item.very_wide`.
+    let item = [0x0a, 2, 0x1a, 0];
+    let convert = |n| {
+        let items = DynamicMessage::decode(Arc::clone(&pool), index, &item.repeat(n)).unwrap();
+        items.to_message::<Items>()
+    };
+    let limit = 8 * buffa::DEFAULT_ELEMENT_MEMORY_LIMIT;
+    let n = limit / size_of::<VeryWide>();
+    assert_eq!(convert(n).unwrap().items.len(), n);
+    assert_eq!(
+        convert(n + 1).unwrap_err(),
+        DecodeError::ElementMemoryLimitExceeded
+    );
+}
+
+/// Elements of a list are still limited to 128 bytes for each encoded byte.
+#[test]
+fn amplifying_list_does_not_convert() {
+    let items = Items {
+        wides: vec![Wide::default(); 100_000],
+        ..Default::default()
+    };
+    let pool = Arc::clone(stored_bytes::__buffa::reflect::descriptor_pool());
+    let dynamic = DynamicMessage::try_from_message(&items, pool).unwrap();
+    assert_eq!(
+        dynamic.to_message::<Items>().unwrap_err(),
+        DecodeError::ElementMemoryLimitExceeded
+    );
 }

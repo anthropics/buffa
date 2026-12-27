@@ -43,7 +43,7 @@ impl<'a> ::buffa::MessageView<'a> for EmptyView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
+        match (tag.field_number(), tag.wire_type()) {
             _ => {
                 ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                 let span_len = before_tag.len() - cur.len();
@@ -266,7 +266,13 @@ const _: () = {
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        super::super::__buffa::reflect::descriptor_pool(),
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
         }
     }
     impl<'a> ::buffa_descriptor::reflect::ReflectElement for EmptyView<'a> {

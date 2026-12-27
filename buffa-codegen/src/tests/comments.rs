@@ -325,6 +325,84 @@ fn test_aip192_implied_ref_resolved() {
 }
 
 #[test]
+fn test_links_are_relative_to_the_module_of_the_docs() {
+    let message = |name: &str| DescriptorProto {
+        name: Some(name.to_string()),
+        ..Default::default()
+    };
+    let extension = |name: &str, number| FieldDescriptorProto {
+        extendee: Some(".a.b.Target".to_string()),
+        ..make_field(name, number, Label::LABEL_OPTIONAL, Type::TYPE_BOOL)
+    };
+    let comments = |comments: &[(&[i32], &str)]| SourceCodeInfo {
+        location: comments
+            .iter()
+            .map(|(path, label)| make_location(path.to_vec(), &format!(" [{label}][a.b.Target]")))
+            .collect(),
+        ..Default::default()
+    };
+    let file = FileDescriptorProto {
+        package: Some("a.b".to_string()),
+        syntax: Some("proto2".to_string()),
+        message_type: vec![
+            DescriptorProto {
+                extension_range: vec![ExtensionRange {
+                    start: Some(100),
+                    end: Some(200),
+                    ..Default::default()
+                }],
+                ..message("Target")
+            },
+            DescriptorProto {
+                nested_type: vec![message("Inner")],
+                extension: vec![extension("nested_flag", 100)],
+                field: vec![FieldDescriptorProto {
+                    oneof_index: Some(0),
+                    ..make_field("text", 1, Label::LABEL_OPTIONAL, Type::TYPE_STRING)
+                }],
+                oneof_decl: vec![OneofDescriptorProto {
+                    name: Some("kind".to_string()),
+                    ..Default::default()
+                }],
+                ..message("Outer")
+            },
+        ],
+        extension: vec![extension("file_flag", 101)],
+        source_code_info: comments(&[
+            (&[4, 1, 3, 0], "inner"),
+            (&[4, 1, 6, 0], "nested extension"),
+            (&[4, 1, 8, 0], "oneof"),
+            (&[7, 0], "file extension"),
+        ])
+        .into(),
+        ..proto3_file("b.proto")
+    };
+    let other = FileDescriptorProto {
+        package: Some("a.c".to_string()),
+        message_type: vec![message("Other")],
+        source_code_info: comments(&[(&[4, 0], "package")]).into(),
+        ..proto3_file("c.proto")
+    };
+
+    let names = ["b.proto".to_string(), "c.proto".to_string()];
+    let result = generate(&[file, other], &names, &CodeGenConfig::default())
+        .expect("generation should succeed");
+
+    let content = &joined(&result);
+    for link in [
+        "[inner](super::Target)",
+        "[inner](super::super::super::Target)", // view
+        "[nested extension](super::Target)",
+        "[oneof](super::super::super::Target)",
+        "[file extension](super::super::Target)",
+        "[package](super::b::Target)",
+        "[package](super::super::super::b::Target)", // view
+    ] {
+        assert!(content.contains(link), "{link} is missing:\n{content}");
+    }
+}
+
+#[test]
 fn test_aip192_unknown_ref_falls_back_to_escape() {
     let mut file = proto3_file("aip192_fallback.proto");
     file.package = Some("my.pkg".to_string());

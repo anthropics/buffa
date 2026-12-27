@@ -375,3 +375,37 @@ mod malformed {
         }
     }
 }
+
+#[test]
+fn extension_range_lookup_is_not_linear_in_the_ranges() {
+    use buffa_descriptor::generated::descriptor::{
+        descriptor_proto::ExtensionRange, DescriptorProto, FileDescriptorProto, FileDescriptorSet,
+    };
+
+    // Every even number up to 200,000 is a range of its own.
+    let range = |i: i32| ExtensionRange {
+        start: Some(2 * i),
+        end: Some(2 * i + 1),
+        ..Default::default()
+    };
+    let pool = DescriptorPool::new(FileDescriptorSet {
+        file: vec![FileDescriptorProto {
+            message_type: vec![DescriptorProto {
+                name: Some("M".into()),
+                extension_range: (1..=100_000).map(range).collect(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    })
+    .unwrap();
+    let message = pool.message_by_name("M").unwrap();
+
+    let start = std::time::Instant::now();
+    for number in 1..=200_000 {
+        assert_eq!(message.in_extension_range(number), number % 2 == 0);
+    }
+    // Milliseconds, or minutes with a scan for each number.
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+}

@@ -43,6 +43,15 @@ iso = []
 # `encode_sink` gates the sink-comparison bench (`task bench-encode-sink`) out of
 # the default run for the same reason: its IDs must not enter saved baselines.
 encode_sink = []
+# Opt-in text tokenizer microbench, excluded from saved protobuf baselines.
+text_trivia = ["buffa/text"]
+# Opt-in microbench, outside the saved cross-implementation baseline.
+varint_count = []
+# Opt-in microbenchmark for MapView distinct-key counts. Kept out of the
+# standard cross-implementation benchmark baselines.
+map_view_len = []
+# Keep the packed-extension microbenchmark out of the default suite.
+packed_extension = []
 
 [[bench]]
 name = "protobuf"
@@ -121,6 +130,31 @@ harness = false
 required-features = ["iso", "column_batch"]
 
 [[bench]]
+name = "enum_lookup"
+harness = false
+required-features = ["iso"]
+
+[[bench]]
 name = "encode_sink"
 harness = false
 required-features = ["encode_sink", "api_response", "log_record", "google_message1", "media_frame"]
+
+[[bench]]
+name = "text_trivia"
+harness = false
+required-features = ["text_trivia"]
+
+[[bench]]
+name = "varint_count"
+harness = false
+required-features = ["varint_count"]
+
+[[bench]]
+name = "map_view_len"
+harness = false
+required-features = ["map_view_len"]
+
+[[bench]]
+name = "packed_extension"
+harness = false
+required-features = ["packed_extension"]
