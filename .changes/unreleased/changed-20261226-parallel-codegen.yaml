@@ -1,0 +1,6 @@
+kind: Changed
+body: |-
+    **codegen: the files of a large input are generated on several threads**.
+    There is up to one thread for each core. `NUM_JOBS`, which Cargo sets for each build script, lowers that number, also for the protoc plugin, and `NUM_JOBS=1` uses no other thread.
+    The generated code, the warnings and the errors are the same, in the same order.
+time: 2026-12-26T09:00:00+00:00

@@ -68,6 +68,7 @@ mod keyword_escaped_fields;
 mod lifetime_anchor;
 mod map_type;
 mod naming;
+mod order_of_results;
 mod owned_view_codegen;
 mod plugin_response;
 mod pointer_repr;

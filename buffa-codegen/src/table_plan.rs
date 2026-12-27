@@ -482,7 +482,7 @@ fn holders_of_non_default_bytes<'a>(candidates: &'a [Candidate<'_>]) -> HashMap<
 }
 
 /// The messages generated with the table codec in one run.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct TablePlan {
     /// Proto paths with a leading dot.
     tables: HashSet<String>,

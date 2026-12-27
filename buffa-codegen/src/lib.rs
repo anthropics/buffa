@@ -47,6 +47,7 @@ pub(crate) mod table_codec;
 pub(crate) mod table_plan;
 pub(crate) mod type_inference;
 pub(crate) mod view;
+mod workers;
 
 use crate::generated::descriptor::{DescriptorProto, EnumDescriptorProto, FileDescriptorProto};
 use crate::idents::is_proto_identifier;
@@ -3541,6 +3542,13 @@ fn warn_excluded_refs_msg(
 /// collected are dropped along with the partial output — the [`CodeGenError`]
 /// is the actionable signal.
 ///
+/// # Threads
+///
+/// A large input is generated on several threads, up to one for each core.
+/// The `NUM_JOBS` environment variable, which Cargo sets for build scripts,
+/// lowers that number; `NUM_JOBS=1` keeps the work on the calling thread. The
+/// other threads have a stack of 8 MiB. The result does not depend on them.
+///
 /// # Errors
 ///
 /// - [`CodeGenError::FileNotFound`] if a name in `files_to_generate` has no
@@ -3986,31 +3994,118 @@ pub fn generate_with_diagnostics(
     // the whole request, render the impls, and hand them to the first package so
     // they are emitted exactly once (a per-package emit would collide, E0119).
     let custom_elems = collect_custom_elements(&ctx, file_descriptors, files_to_generate);
-    let custom_elem_impls = render_custom_elem_impls(&ctx, &custom_elems)?;
+    render_custom_elem_impls(&ctx, &custom_elems)?;
 
-    let empty_impls = TokenStream::new();
-    let mut output = Vec::new();
-    let mut output_names = OutputNames::default();
-    let mut custom_emitted = false;
+    generate_packages(
+        ctx,
+        &by_package,
+        &fds_bytes,
+        &custom_elems,
+        workers::count_for,
+    )
+}
+
+/// Generate the output files of every package, in package order.
+///
+/// Each `.proto` file and then each package is a job of its own. Results,
+/// warnings and errors are read in the order of a run on one thread, so they
+/// are the same whatever the number of threads.
+fn generate_packages(
+    ctx: context::CodeGenContext<'_>,
+    by_package: &std::collections::BTreeMap<String, Vec<&FileDescriptorProto>>,
+    fds_bytes: &[u8],
+    custom_elems: &CustomElements,
+    worker_count: impl Fn(usize, usize) -> usize,
+) -> Result<(Vec<GeneratedFile>, Vec<CodeGenWarning>), CodeGenError> {
+    // Package-level types share one module whichever file declares them. A
+    // package that fails this check generates nothing, nor do later ones.
+    let mut names_checked = Ok(());
+    let mut packages = Vec::with_capacity(by_package.len());
     for (package, files) in by_package {
-        let impls = if custom_emitted {
-            &empty_impls
-        } else {
-            custom_emitted = true;
-            &custom_elem_impls
-        };
-        generate_package(
-            &ctx,
-            &package,
-            &files,
-            &fds_bytes,
-            impls,
-            &mut output_names,
-            &mut output,
-        )?;
+        names_checked = check_package_type_names(&ctx, package, files);
+        if names_checked.is_err() {
+            break;
+        }
+        packages.push((package.as_str(), files.as_slice()));
     }
 
-    Ok((output, ctx.take_warnings()))
+    // With `file_per_package` the package job generates its files itself.
+    let file_jobs: Vec<FileJob> = packages
+        .iter()
+        .filter(|_| !ctx.config.file_per_package)
+        .flat_map(|&(package, files)| files.iter().map(move |&file| FileJob { package, file }))
+        .collect();
+    let weight = packages.iter().map(|(_, files)| files_weight(files)).sum();
+    let mut warnings = ctx.take_warnings();
+    let worker_count = worker_count(file_jobs.len().max(packages.len()), weight);
+    let mut workers = workers::Workers::new(ctx, worker_count);
+
+    // The list ends at a file that failed, so a package after it has fewer
+    // outputs than files and gets no job.
+    let file_outputs = workers.run(&file_jobs);
+    let mut rest = file_outputs.as_slice();
+    let mut package_jobs = Vec::with_capacity(packages.len());
+    for &(package, files) in &packages {
+        let count = if file_jobs.is_empty() { 0 } else { files.len() };
+        if rest.len() < count || rest[..count].iter().any(|file| file.result.is_err()) {
+            break;
+        }
+        let (contents, others) = rest.split_at(count);
+        rest = others;
+        package_jobs.push(PackageJob {
+            package,
+            files,
+            contents,
+            fds_bytes,
+            // Emitted once, because the impls of two packages would collide.
+            custom_elems: package_jobs.is_empty().then_some(custom_elems),
+        });
+    }
+    let content_counts: Vec<usize> = package_jobs.iter().map(|job| job.contents.len()).collect();
+    let package_outputs = workers.run(&package_jobs);
+
+    let mut output = Vec::new();
+    let mut output_names = OutputNames::default();
+    let mut take = |claims: Vec<(String, String)>,
+                    files: Vec<GeneratedFile>,
+                    result: Result<(), CodeGenError>,
+                    new_warnings: Vec<CodeGenWarning>| {
+        for (file_name, source) in claims {
+            output_names.claim(&file_name, source)?;
+        }
+        result?;
+        output.extend(files);
+        warnings.extend(new_warnings);
+        Ok::<(), CodeGenError>(())
+    };
+    let mut file_outputs = file_outputs.into_iter();
+    for (package, contents) in package_outputs.into_iter().zip(content_counts) {
+        for file in file_outputs.by_ref().take(contents) {
+            take(
+                file.output.claims,
+                file.output.files,
+                file.result,
+                file.warnings,
+            )?;
+        }
+        take(
+            package.output.claims,
+            package.output.files,
+            package.result,
+            package.warnings,
+        )?;
+    }
+    // Only files up to the one that failed are left.
+    for file in file_outputs {
+        take(
+            file.output.claims,
+            file.output.files,
+            file.result,
+            file.warnings,
+        )?;
+    }
+    names_checked?;
+    Ok((output, warnings))
 }
 
 /// The output paths assigned so far in one [`generate`] call, each with the
@@ -5034,31 +5129,26 @@ impl PackageSections {
     }
 }
 
-/// Generate all output files for one proto package: up to five content
-/// files per `.proto` (empty ancillary kinds are skipped) plus one
-/// `<pkg>.mod.rs` stitcher, or a single `<pkg>.rs` when
-/// [`CodeGenConfig::file_per_package`] is set.
-fn generate_package(
-    ctx: &context::CodeGenContext,
-    current_package: &str,
-    files: &[&FileDescriptorProto],
-    fds_bytes: &[u8],
-    // Deduped `ProtoElemJson` / `ReflectElement` impls for custom repeated
-    // element types, collected generation-wide and emitted into exactly one
-    // package's `__buffa` module (empty for every package but the first).
-    custom_elem_impls: &TokenStream,
-    output_names: &mut OutputNames,
-    out: &mut Vec<GeneratedFile>,
-) -> Result<(), CodeGenError> {
-    // Registry paths are package-root-relative; `register_types` lives at
-    // `__buffa::register_types` (one level deep), so each path gets a
-    // single `super::` prefix when emitted into the fn body.
-    let mut reg = message::RegistryPaths::default();
-    let mut root_reexports: Vec<message::ReexportCandidate> = Vec::new();
+/// How much code `files` generate, for [`workers::Job::weight`].
+fn files_weight(files: &[&FileDescriptorProto]) -> usize {
+    fn message(msg: &crate::generated::descriptor::DescriptorProto) -> usize {
+        let nested: usize = msg.nested_type.iter().map(message).sum();
+        1 + msg.field.len() + msg.enum_type.len() + nested
+    }
+    files
+        .iter()
+        .map(|file| file.enum_type.len() + file.message_type.iter().map(message).sum::<usize>())
+        .sum()
+}
 
-    // Package-level types share one module whichever file declares them.
+/// Reject two types of one package with the same Rust name.
+fn check_package_type_names(
+    ctx: &context::CodeGenContext,
+    package: &str,
+    files: &[&FileDescriptorProto],
+) -> Result<(), CodeGenError> {
     check_type_names(
-        current_package,
+        package,
         files.iter().flat_map(|file| {
             file.message_type
                 .iter()
@@ -5066,7 +5156,169 @@ fn generate_package(
                 .chain(file.enum_type.iter().filter_map(|e| e.name.as_deref()))
         }),
         &ctx.config.type_name_prefix,
-    )?;
+    )
+}
+
+/// Generates the content files of one `.proto` file: up to six, because empty
+/// ancillary kinds are skipped.
+struct FileJob<'a> {
+    package: &'a str,
+    file: &'a FileDescriptorProto,
+}
+
+/// What a [`FileJob`] produces. Tokens cannot move to another thread, so what
+/// the package's stitcher needs is kept as text.
+#[derive(Default)]
+struct FileContents {
+    /// The output paths, each with the input it was generated from, recorded
+    /// before the file is formatted. See [`OutputNames::claim`].
+    claims: Vec<(String, String)>,
+    files: Vec<GeneratedFile>,
+    /// `(name, tokens)` of each candidate re-export at the package root.
+    root_reexports: Vec<(String, String)>,
+    reg_json_any: Vec<String>,
+    reg_text_any: Vec<String>,
+    reg_json_ext: Vec<String>,
+    reg_text_ext: Vec<String>,
+}
+
+impl workers::Job for FileJob<'_> {
+    type Output = FileContents;
+
+    fn weight(&self) -> usize {
+        files_weight(&[self.file])
+    }
+
+    fn run(
+        &self,
+        ctx: &context::CodeGenContext,
+        out: &mut FileContents,
+    ) -> Result<(), CodeGenError> {
+        let mut reg = message::RegistryPaths::default();
+        let pc = generate_proto_content(ctx, self.package, self.file, &mut reg)?;
+        let source = self.file.name.as_deref().unwrap_or("");
+        for (suffix, kind, tokens) in [
+            ("", GeneratedFileKind::Owned, pc.owned),
+            (".__view", GeneratedFileKind::View, pc.view),
+            (".__lazy_view", GeneratedFileKind::LazyView, pc.lazy_view),
+            (".__oneof", GeneratedFileKind::Oneof, pc.oneof),
+            (".__view_oneof", GeneratedFileKind::ViewOneof, pc.view_oneof),
+            (".__ext", GeneratedFileKind::Ext, pc.ext),
+        ] {
+            // Empty ancillary token streams are skipped — neither the
+            // content file nor the stitcher's `include!` is emitted.
+            if tokens.is_empty() {
+                continue;
+            }
+            let name = format!("{}{suffix}.rs", pc.stem);
+            out.claims.push((name.clone(), source.to_owned()));
+            out.files.push(GeneratedFile {
+                name,
+                package: self.package.to_string(),
+                kind,
+                content: format_tokens(tokens, source)?,
+            });
+        }
+        let print = |paths: Vec<TokenStream>| paths.iter().map(TokenStream::to_string).collect();
+        out.root_reexports = pc
+            .root_reexports
+            .into_iter()
+            .map(|c| (c.name, c.tokens.to_string()))
+            .collect();
+        out.reg_json_any = print(reg.json_any);
+        out.reg_text_any = print(reg.text_any);
+        out.reg_json_ext = print(reg.json_ext);
+        out.reg_text_ext = print(reg.text_ext);
+        Ok(())
+    }
+}
+
+impl FileContents {
+    /// Add what the package's stitcher needs from this file.
+    fn stitch(
+        &self,
+        sections: &mut PackageSections,
+        reg: &mut message::RegistryPaths,
+        root_reexports: &mut Vec<message::ReexportCandidate>,
+    ) {
+        let parse = |tokens: &String| -> TokenStream {
+            tokens.parse().expect("text printed from tokens parses")
+        };
+        for file in &self.files {
+            let section = match file.kind {
+                GeneratedFileKind::Owned => &mut sections.owned,
+                GeneratedFileKind::View => &mut sections.view,
+                GeneratedFileKind::LazyView => &mut sections.lazy_view,
+                GeneratedFileKind::Oneof => &mut sections.oneof,
+                GeneratedFileKind::ViewOneof => &mut sections.view_oneof,
+                GeneratedFileKind::Ext => &mut sections.ext,
+                _ => unreachable!("a `.proto` file generates content files only"),
+            };
+            let name = &file.name;
+            section.push(quote! { include!(#name); });
+        }
+        reg.json_any.extend(self.reg_json_any.iter().map(parse));
+        reg.text_any.extend(self.reg_text_any.iter().map(parse));
+        reg.json_ext.extend(self.reg_json_ext.iter().map(parse));
+        reg.text_ext.extend(self.reg_text_ext.iter().map(parse));
+        root_reexports.extend(self.root_reexports.iter().map(|(name, tokens)| {
+            message::ReexportCandidate {
+                name: name.clone(),
+                tokens: parse(tokens),
+            }
+        }));
+    }
+}
+
+/// Generates the `<pkg>.mod.rs` stitcher of one package, or its single
+/// `<pkg>.rs` when [`CodeGenConfig::file_per_package`] is set.
+struct PackageJob<'a> {
+    package: &'a str,
+    files: &'a [&'a FileDescriptorProto],
+    /// The output for each file; empty with `file_per_package`.
+    contents: &'a [workers::JobOutput<FileContents>],
+    fds_bytes: &'a [u8],
+    /// The custom repeated element types, collected generation-wide, whose
+    /// `ProtoElemJson` / `ReflectElement` impls go into this package's
+    /// `__buffa` module. `None` for every package but the first.
+    custom_elems: Option<&'a CustomElements>,
+}
+
+/// What a [`PackageJob`] produces; see [`FileContents`].
+#[derive(Default)]
+struct PackageContents {
+    claims: Vec<(String, String)>,
+    files: Vec<GeneratedFile>,
+}
+
+impl workers::Job for PackageJob<'_> {
+    type Output = PackageContents;
+
+    fn weight(&self) -> usize {
+        files_weight(self.files)
+    }
+
+    fn run(
+        &self,
+        ctx: &context::CodeGenContext,
+        out: &mut PackageContents,
+    ) -> Result<(), CodeGenError> {
+        generate_package(ctx, self, out)
+    }
+}
+
+/// Generate the output of one [`PackageJob`].
+fn generate_package(
+    ctx: &context::CodeGenContext,
+    job: &PackageJob<'_>,
+    out: &mut PackageContents,
+) -> Result<(), CodeGenError> {
+    let (current_package, files) = (job.package, job.files);
+    // Registry paths are package-root-relative; `register_types` lives at
+    // `__buffa::register_types` (one level deep), so each path gets a
+    // single `super::` prefix when emitted into the fn body.
+    let mut reg = message::RegistryPaths::default();
+    let mut root_reexports: Vec<message::ReexportCandidate> = Vec::new();
 
     // Idiomatic imports: dry-run the package's generation once with the
     // registry collecting, so the set of package-root path references is
@@ -5096,96 +5348,19 @@ fn generate_package(
         ctx.imports_set_resolving(imports::RootImports::assign(&collected, &occupied));
     }
 
-    let sections = if ctx.config.file_per_package {
-        let mut sections = PackageSections::default();
+    let mut sections = PackageSections::default();
+    if ctx.config.file_per_package {
         for file in files {
             let mut pc = generate_proto_content(ctx, current_package, file, &mut reg)?;
             root_reexports.append(&mut pc.root_reexports);
             sections.push_inline(pc);
         }
-        sections
-    } else {
-        let mut sections = PackageSections::default();
-        for file in files {
-            let mut pc = generate_proto_content(ctx, current_package, file, &mut reg)?;
-            root_reexports.append(&mut pc.root_reexports);
-            let source = file.name.as_deref().unwrap_or("");
-            let stem = pc.stem;
-
-            // Empty ancillary token streams are skipped — neither the
-            // content file nor the stitcher's `include!` is emitted.
-            let emit = |suffix: &str,
-                        kind: GeneratedFileKind,
-                        tokens: TokenStream,
-                        section: &mut Vec<TokenStream>,
-                        output_names: &mut OutputNames,
-                        out: &mut Vec<GeneratedFile>|
-             -> Result<(), CodeGenError> {
-                if tokens.is_empty() {
-                    return Ok(());
-                }
-                let name = format!("{stem}{suffix}.rs");
-                output_names.claim(&name, source.to_owned())?;
-                section.push(quote! { include!(#name); });
-                out.push(GeneratedFile {
-                    name,
-                    package: current_package.to_string(),
-                    kind,
-                    content: format_tokens(tokens, source)?,
-                });
-                Ok(())
-            };
-            emit(
-                "",
-                GeneratedFileKind::Owned,
-                pc.owned,
-                &mut sections.owned,
-                output_names,
-                out,
-            )?;
-            emit(
-                ".__view",
-                GeneratedFileKind::View,
-                pc.view,
-                &mut sections.view,
-                output_names,
-                out,
-            )?;
-            emit(
-                ".__lazy_view",
-                GeneratedFileKind::LazyView,
-                pc.lazy_view,
-                &mut sections.lazy_view,
-                output_names,
-                out,
-            )?;
-            emit(
-                ".__oneof",
-                GeneratedFileKind::Oneof,
-                pc.oneof,
-                &mut sections.oneof,
-                output_names,
-                out,
-            )?;
-            emit(
-                ".__view_oneof",
-                GeneratedFileKind::ViewOneof,
-                pc.view_oneof,
-                &mut sections.view_oneof,
-                output_names,
-                out,
-            )?;
-            emit(
-                ".__ext",
-                GeneratedFileKind::Ext,
-                pc.ext,
-                &mut sections.ext,
-                output_names,
-                out,
-            )?;
-        }
-        sections
-    };
+    }
+    for contents in job.contents {
+        contents
+            .output
+            .stitch(&mut sections, &mut reg, &mut root_reexports);
+    }
 
     let reexport_block = surviving_root_reexports(ctx, files, &reg, root_reexports);
 
@@ -5199,8 +5374,12 @@ fn generate_package(
     } else {
         format!("package {current_package}")
     };
-    output_names.claim(&mod_name, mod_source)?;
-    out.push(GeneratedFile {
+    out.claims.push((mod_name.clone(), mod_source));
+    let custom_elem_impls = match job.custom_elems {
+        Some(elems) => render_custom_elem_impls(ctx, elems)?,
+        None => TokenStream::new(),
+    };
+    out.files.push(GeneratedFile {
         name: mod_name,
         package: current_package.to_string(),
         kind: GeneratedFileKind::PackageMod,
@@ -5210,8 +5389,8 @@ fn generate_package(
             &sections,
             &reg,
             &reexport_block,
-            fds_bytes,
-            custom_elem_impls,
+            job.fds_bytes,
+            &custom_elem_impls,
         )?,
     });
 

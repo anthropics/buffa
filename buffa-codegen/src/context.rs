@@ -117,10 +117,10 @@ pub struct CodeGenContext<'a> {
     ///
     /// Interior-mutable so deeply-nested codegen helpers can record a warning
     /// through the shared `&CodeGenContext` without threading a sink through
-    /// every signature. Drained by [`generate_with_diagnostics`] after
-    /// generation; callers surface them as build warnings. The `RefCell` commits
-    /// the context to single-threaded use; switch to a `Mutex` if package
-    /// generation is ever parallelized.
+    /// every signature. Drained by [`generate_with_diagnostics`] before the
+    /// packages are generated and then after each job; callers surface them as
+    /// build warnings. The `RefCell` commits a context to one thread, so each
+    /// worker thread has its own [`fork`](Self::fork).
     ///
     /// [`generate_with_diagnostics`]: crate::generate_with_diagnostics
     warnings: std::cell::RefCell<Vec<crate::CodeGenWarning>>,
@@ -824,6 +824,31 @@ impl<'a> CodeGenContext<'a> {
         }
     }
 
+    /// A copy for another thread, with no warnings and no imports of its own.
+    pub(crate) fn fork(&self) -> Self {
+        Self {
+            files: self.files,
+            config: self.config,
+            type_map: self.type_map.clone(),
+            package_of: self.package_of.clone(),
+            enum_closedness: self.enum_closedness.clone(),
+            enum_first_value: self.enum_first_value.clone(),
+            deprecated_enum_values: self.deprecated_enum_values.clone(),
+            comment_map: Arc::clone(&self.comment_map),
+            nested_module_names: self.nested_module_names.clone(),
+            renamed_owned_views: self.renamed_owned_views.clone(),
+            unboxed_oneof_variants: Arc::clone(&self.unboxed_oneof_variants),
+            inlined_message_fields: Arc::clone(&self.inlined_message_fields),
+            table_plan: self.table_plan.clone(),
+            field_renames: self.field_renames.clone(),
+            oneof_keep_verbatim: self.oneof_keep_verbatim.clone(),
+            keyword_field_renames: self.keyword_field_renames.clone(),
+            keyword_oneof_renames: self.keyword_oneof_renames.clone(),
+            warnings: std::cell::RefCell::default(),
+            imports: std::cell::RefCell::new(crate::imports::ImportsPhase::Off),
+        }
+    }
+
     /// Record a non-fatal diagnostic to surface as a build warning.
     pub(crate) fn warn(&self, warning: crate::CodeGenWarning) {
         self.warnings.borrow_mut().push(warning);
@@ -831,9 +856,9 @@ impl<'a> CodeGenContext<'a> {
 
     /// Drain the diagnostics accumulated during generation.
     ///
-    /// `pub(crate)` so it can only be called from [`generate_with_diagnostics`]
-    /// after all packages are generated — draining mid-flight would truncate the
-    /// diagnostic stream.
+    /// `pub(crate)` so it can only be called between the jobs of
+    /// [`generate_with_diagnostics`], which joins the parts in order — draining
+    /// anywhere else would truncate the diagnostic stream.
     pub(crate) fn take_warnings(&self) -> Vec<crate::CodeGenWarning> {
         self.warnings.take()
     }
