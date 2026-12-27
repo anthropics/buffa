@@ -719,6 +719,8 @@ The `BUFFA_ELEMENT_MEMORY_LIMIT` environment variable sets the same bound and is
 
 An option that governs how the request is decoded would normally be unreachable, since the parameter string travels inside that request. The plugins read it by scanning the wire for that one field and skipping everything else — microseconds against the tens of milliseconds a full decode costs — so options needed before the descriptors are processed are available without paying for a second decode.
 
+A large request is generated on several threads, up to one for each core, each with the tokens of one file in memory. Set the `NUM_JOBS` environment variable to use fewer; `NUM_JOBS=1` uses none besides the main thread. In a build script, Cargo sets it to its own number of jobs. The generated code is the same for any number.
+
 Generated `descriptor_pool()` needs no configuration at any schema size: it scales its bound to the length of the descriptor bytes compiled into it.
 
 #### BSR-generated SDKs
