@@ -1,0 +1,5 @@
+kind: Changed
+body: |-
+    **codegen: generated code is parsed and printed one item at a time** (#963).
+    The syntax tree of a whole file is no longer held in memory, which lowers the peak memory of large `.proto` files. With `file_per_package` the gain is smaller, because much of the code is in one module.
+time: 2026-12-26T09:01:00+00:00
