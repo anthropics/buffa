@@ -30,7 +30,8 @@
 //!
 //! Every encoder has an `_omitting_defaults` twin, which generated code calls
 //! under `map_entries_omit_defaults`: it leaves a key or value at its default
-//! out of the entry, as prost does.
+//! out of the entry, as prost does. A `-0.0` float is the one value prost
+//! leaves out and these do not: a missing value decodes to `+0.0`.
 
 use crate::bytes::Buf;
 use crate::encode_sink::EncodeSink;
@@ -361,15 +362,26 @@ pub trait MapCodec: MapValueDecode {
     /// Whether `value` is what a missing key or value field decodes to, which
     /// the `*_omitting_defaults` encoders leave out of an entry: zero, `false`,
     /// empty, an open enum's 0, or a closed enum's default (its first value).
-    /// Compared with `==`, as prost does, so `-0.0` counts as a float's default
-    /// and decodes back as `0.0`.
+    /// A float is compared by its bits, as the generated encoders compare a
+    /// singular one: `-0.0` is not what a missing field decodes to, so leaving
+    /// it out would read back as `0.0`.
     fn is_default(value: &Self::Value) -> bool;
 }
 
 /// Stamp a varint/fixed scalar codec from the existing `types::` functions.
+/// Without an `is_default:` the value is compared with `==`.
 macro_rules! scalar_codec {
     ($(#[$doc:meta])* $name:ident, $value:ty, $wire:expr, $fixed:expr,
      len: $len:expr, encode: $encode:expr, decode: $decode:expr) => {
+        scalar_codec!(
+            $(#[$doc])* $name, $value, $wire, $fixed,
+            len: $len, encode: $encode, decode: $decode,
+            is_default: |value: &$value| *value == <$value as Default>::default()
+        );
+    };
+    ($(#[$doc:meta])* $name:ident, $value:ty, $wire:expr, $fixed:expr,
+     len: $len:expr, encode: $encode:expr, decode: $decode:expr,
+     is_default: $is_default:expr) => {
         $(#[$doc])*
         pub struct $name;
 
@@ -406,9 +418,9 @@ macro_rules! scalar_codec {
             }
 
             #[inline]
-            #[allow(clippy::float_cmp)]
+            #[allow(clippy::redundant_closure_call)]
             fn is_default(value: &Self::Value) -> bool {
-                *value == <$value as Default>::default()
+                ($is_default)(value)
             }
         }
     };
@@ -496,14 +508,16 @@ scalar_codec!(
     Float, f32, WireType::Fixed32, Some(types::FIXED32_ENCODED_LEN as u64),
     len: |_: &f32| types::FIXED32_ENCODED_LEN,
     encode: |v: &f32, buf: &mut _| types::encode_float(*v, buf),
-    decode: types::decode_float
+    decode: types::decode_float,
+    is_default: |v: &f32| v.to_bits() == 0
 );
 scalar_codec!(
     /// `double` codec.
     Double, f64, WireType::Fixed64, Some(types::FIXED64_ENCODED_LEN as u64),
     len: |_: &f64| types::FIXED64_ENCODED_LEN,
     encode: |v: &f64, buf: &mut _| types::encode_double(*v, buf),
-    decode: types::decode_double
+    decode: types::decode_double,
+    is_default: |v: &f64| v.to_bits() == 0
 );
 scalar_codec!(
     /// `string` codec.
@@ -897,8 +911,7 @@ where
 }
 
 /// [`write_field`], leaving a key or value at its default out of its entry, as
-/// prost does. The entry decodes to the same key and value, except that a
-/// `-0.0` float decodes as `0.0`.
+/// prost does. The entry decodes to the same key and value.
 pub fn write_field_omitting_defaults<KC: MapCodec, VC: MapCodec, C>(
     map: &C,
     field_number: u32,
@@ -1298,12 +1311,20 @@ mod tests {
                 1
             )
         );
-        // `-0.0` is a float's default to `==`, as to prost
+        // `-0.0` is no float default: left out it would read back as `0.0`
         let mut floats: Map<u32, f64> = Map::default();
         floats.insert(1, -0.0);
+        let len = field_len_omitting_defaults::<Uint32, Double, _>(&floats, 1);
         let mut buf = Vec::new();
         write_field_omitting_defaults::<Uint32, Double, _>(&floats, 2, &mut buf);
-        assert_eq!(buf, [0x12, 0x02, 0x08, 0x01]);
+        assert_eq!(buf.len() as u64, len, "the size matches the written bytes");
+        assert_eq!(
+            buf,
+            [0x12, 0x0b, 0x08, 0x01, 0x11, 0, 0, 0, 0, 0, 0, 0, 0x80]
+        );
+        // by bits: `==` would not tell `-0.0` from the `0.0` it decoded as
+        let back = decode_field::<Uint32, Double>(&buf);
+        assert_eq!(back.get(&1).map(|v| v.to_bits()), Some((-0.0f64).to_bits()));
     }
 
     /// A closed enum value is left out when it is the enum's default, which
@@ -1376,10 +1397,9 @@ mod tests {
         check::<Sfixed32>(0, &[-1]);
         check::<Sfixed64>(0, &[-1]);
         check::<Bool>(false, &[true]);
-        check::<Float>(0.0, &[1.0, f32::NAN, f32::MIN_POSITIVE]);
-        check::<Float>(-0.0, &[]);
-        check::<Double>(0.0, &[1.0, f64::NAN, f64::MIN_POSITIVE]);
-        check::<Double>(-0.0, &[]);
+        // a missing float field decodes to `0.0`, never to `-0.0`
+        check::<Float>(0.0, &[1.0, f32::NAN, f32::MIN_POSITIVE, -0.0]);
+        check::<Double>(0.0, &[1.0, f64::NAN, f64::MIN_POSITIVE, -0.0]);
         check::<Str>(String::new(), &["a".into()]);
         check::<BytesVec>(Vec::new(), &[vec![0]]);
         check::<BytesBuf>(

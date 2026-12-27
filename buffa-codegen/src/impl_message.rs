@@ -3242,7 +3242,9 @@ fn map_element_is_written_expr(ty: Type, closed_enum: bool, var: &Ident) -> Toke
         },
         Type::TYPE_ENUM => quote! { #var.to_i32() != 0 },
         Type::TYPE_BOOL => quote! { *#var },
-        Type::TYPE_FLOAT | Type::TYPE_DOUBLE => quote! { *#var != 0.0 },
+        // By bits, as a singular float is tested: `-0.0` is not what a
+        // missing field decodes to.
+        Type::TYPE_FLOAT | Type::TYPE_DOUBLE => quote! { #var.to_bits() != 0 },
         Type::TYPE_MESSAGE => {
             unreachable!("message map values are handled per-phase by callers")
         }
