@@ -1,5 +1,5 @@
 kind: Changed
 body: |-
-    **descriptor: linking a large `DescriptorPool` takes up to half the time**.
+    **descriptor: linking a large `DescriptorPool` takes up to half the time** (#964).
     Each symbol is now recorded once, together with the file that declares it. Previously, a second pass over all descriptors built every name again.
 time: 2026-12-26T09:02:00+00:00
