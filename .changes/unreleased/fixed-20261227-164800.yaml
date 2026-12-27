@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **Text output with `emit_unknown(true)` no longer prints a registered extension twice.** `TextEncoder::write_extension_fields` wrote the extension as `[pkg.ext] {...}`, and `write_unknown_fields` then wrote the same record again by field number, because both read the message's unknown fields. Fields that no registered extension matches are still printed by number, and output without `emit_unknown` is unchanged.
+time: 2026-12-27T16:48:00.000000000Z

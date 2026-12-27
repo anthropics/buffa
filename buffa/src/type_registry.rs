@@ -1544,6 +1544,67 @@ mod tests {
         }
 
         #[test]
+        fn registered_extensions_are_not_printed_again_as_unknown_fields() {
+            let _g = crate::test_doubles::REGISTRY_TEST_LOCK.lock().unwrap();
+            let mut fields = fields_from(install_repeated_entries());
+            // No entry of `pkg.Msg` has this number.
+            fields.push(UnknownField {
+                number: 99,
+                data: UnknownFieldData::Varint(5),
+            });
+
+            let mut s = alloc::string::String::new();
+            let mut enc = crate::text::TextEncoder::new(&mut s).emit_unknown(true);
+            // What generated `encode_text` calls for a message with
+            // extension ranges.
+            enc.write_extension_fields("pkg.Msg", &fields).unwrap();
+            enc.write_unknown_fields(&fields).unwrap();
+            assert_eq!(s, alloc::format!("{REPEATED_ENTRIES} 99: 5"));
+
+            clear_text_registry();
+        }
+
+        #[test]
+        fn written_extensions_hide_only_the_unknown_fields_of_their_own_message() {
+            let _g = crate::test_doubles::REGISTRY_TEST_LOCK.lock().unwrap();
+            let extensions = fields_from(install_repeated_entries());
+            // The number of `pkg.rep`, in a message that has no extensions.
+            let other = fields_from(alloc::vec![UnknownField {
+                number: 60,
+                data: UnknownFieldData::Varint(5),
+            }]);
+
+            // Another write comes first.
+            let mut s = alloc::string::String::new();
+            let mut enc = crate::text::TextEncoder::new(&mut s).emit_unknown(true);
+            enc.write_extension_fields("pkg.Msg", &extensions).unwrap();
+            enc.write_field_name("n").unwrap();
+            enc.write_i32(1).unwrap();
+            enc.write_unknown_fields(&other).unwrap();
+            assert_eq!(s, alloc::format!("{REPEATED_ENTRIES} n: 1 60: 5"));
+
+            // The extensions belong to a nested message, which is closed.
+            let mut s = alloc::string::String::new();
+            let mut enc = crate::text::TextEncoder::new(&mut s).emit_unknown(true);
+            enc.write_field_name("child").unwrap();
+            enc.write_map_entry(|enc| enc.write_extension_fields("pkg.Msg", &extensions))
+                .unwrap();
+            enc.write_unknown_fields(&other).unwrap();
+            assert_eq!(s, alloc::format!("child {{{REPEATED_ENTRIES}}} 60: 5"));
+
+            // The next message has no fields for `write_extension_fields`.
+            let mut s = alloc::string::String::new();
+            let mut enc = crate::text::TextEncoder::new(&mut s).emit_unknown(true);
+            enc.write_extension_fields("pkg.Msg", &extensions).unwrap();
+            enc.write_extension_fields("pkg.Msg", &UnknownFields::new())
+                .unwrap();
+            enc.write_unknown_fields(&other).unwrap();
+            assert_eq!(s, alloc::format!("{REPEATED_ENTRIES} 60: 5"));
+
+            clear_text_registry();
+        }
+
+        #[test]
         fn repeated_helper_does_not_repeat_a_name_from_an_earlier_entry() {
             let _g = crate::test_doubles::REGISTRY_TEST_LOCK.lock().unwrap();
             let fields = fields_from(install_repeated_entries());
