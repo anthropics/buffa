@@ -24,6 +24,7 @@ fn sample() -> Maps {
         },
     );
     maps.floats.insert(-1, 0.0);
+    maps.floats.insert(2, -0.0);
     maps
 }
 
@@ -32,13 +33,16 @@ const SPARSE: &[u8] = &[
     0x0a, 0x00,                                     // counts: "" => 0, both left out
     0x0a, 0x05, 0x0a, 0x01, b'a', 0x10, 0x07,       // counts: "a" => 7
     0x12, 0x03, 0x12, 0x01, b'x',                   // names: 0 => "x", the key left out
-    0x1a, 0x02, 0x08, 0x01,                         // flags: true => -0.0, the value left out
+    0x1a, 0x0b, 0x08, 0x01,                         // flags: true => -0.0, no float default
+    0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80,
     0x22, 0x03, 0x0a, 0x01, b'k',                   // blobs: "k" => empty
     0x2a, 0x02, 0x08, 0x03,                         // colors: 3 => COLOR_UNSPECIFIED
     0x2a, 0x04, 0x08, 0x04, 0x10, 0x01,             // colors: 4 => COLOR_RED
     0x32, 0x00,                                     // leaves: 0 => empty, both left out
     0x32, 0x06, 0x08, 0x01, 0x12, 0x02, 0x08, 0x05, // leaves: 1 => { n: 5 }
     0x3a, 0x02, 0x08, 0x01,                         // floats: -1 => 0.0
+    0x3a, 0x07, 0x08, 0x04,                         // floats: 2 => -0.0
+    0x15, 0x00, 0x00, 0x00, 0x80,
 ];
 
 /// `sample()` with both fields of every entry written, as without the option.
@@ -55,6 +59,7 @@ const DENSE: &[u8] = &[
     0x32, 0x04, 0x08, 0x00, 0x12, 0x00,             // leaves: 0 => empty
     0x32, 0x06, 0x08, 0x01, 0x12, 0x02, 0x08, 0x05, // leaves: 1 => { n: 5 }
     0x3a, 0x07, 0x08, 0x01, 0x15, 0x00, 0x00, 0x00, 0x00, // floats: -1 => 0.0
+    0x3a, 0x07, 0x08, 0x04, 0x15, 0x00, 0x00, 0x00, 0x80, // floats: 2 => -0.0
 ];
 
 #[test]
@@ -113,8 +118,9 @@ fn lazy_view_writes_a_message_field_as_read() {
 fn every_entry_decodes_back() {
     let back = Maps::decode_from_slice(SPARSE).expect("decodes");
     assert_eq!(back, sample());
-    // `-0.0` is left out like `0.0` and comes back as `0.0`.
-    assert!(back.flags[&true].is_sign_positive());
+    // `-0.0` is written, so it comes back with its sign (`==` would not tell).
+    assert!(back.flags[&true].is_sign_negative());
+    assert!(back.floats[&2].is_sign_negative());
 }
 
 mod proto2 {

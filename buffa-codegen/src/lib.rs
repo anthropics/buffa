@@ -1745,10 +1745,12 @@ pub struct CodeGenConfig {
     /// it encodes to nothing.
     ///
     /// Off, every entry carries both fields, as the C++ and Java runtimes
-    /// write them. Decoding reads either; a `-0.0` float value is left out
-    /// and so decodes as `0.0`. prost leaves out a message value equal to its
-    /// default, so a value that still encodes a field, such as one with a
-    /// `required` field at its default, is written here and not by prost.
+    /// write them. Decoding reads either, and every value survives the round
+    /// trip: a `-0.0` float is written, as buffa writes it outside a map too,
+    /// where prost leaves it out as well. prost also leaves out a message
+    /// value equal to its default, so a value that still encodes a field,
+    /// such as one with a `required` field at its default, is written here
+    /// and not by prost.
     ///
     /// Applies to the owned, view and lazy view encoders of the messages
     /// generated in this run: types generated without it, the well-known

@@ -721,3 +721,60 @@ fn map_entries_omit_defaults_compares_view_enum_values_with_their_default() {
     assert_eq!(view.matches(closed).count(), 3, "{view}");
     assert_eq!(view.matches("v.to_i32()!=0").count(), 3, "{view}");
 }
+
+/// Under `map_entries_omit_defaults`, a view compares a float map value by its
+/// bits, leaving it out at `+0.0` alone: a missing value decodes to `+0.0`, so
+/// a `-0.0` left out would come back without its sign. A lazy view inlines the
+/// same predicate; `buffa-test`'s `map_omit_defaults` covers it end to end.
+#[test]
+fn map_entries_omit_defaults_compares_view_float_values_by_their_bits() {
+    let entry = |name: &str, value_type: Type| DescriptorProto {
+        name: Some(name.to_string()),
+        field: vec![
+            make_field("key", 1, Label::LABEL_OPTIONAL, Type::TYPE_INT32),
+            make_field("value", 2, Label::LABEL_OPTIONAL, value_type),
+        ],
+        options: Some(MessageOptions {
+            map_entry: Some(true),
+            ..Default::default()
+        })
+        .into(),
+        ..Default::default()
+    };
+    let map = |name: &str, number: i32, entry_type: &str| FieldDescriptorProto {
+        type_name: Some(entry_type.to_string()),
+        ..make_field(name, number, Label::LABEL_REPEATED, Type::TYPE_MESSAGE)
+    };
+    let file = FileDescriptorProto {
+        name: Some("float_maps.proto".to_string()),
+        package: Some("fm".to_string()),
+        syntax: Some("proto3".to_string()),
+        message_type: vec![DescriptorProto {
+            name: Some("Maps".to_string()),
+            field: vec![
+                map("doubles", 1, ".fm.Maps.DoublesEntry"),
+                map("floats", 2, ".fm.Maps.FloatsEntry"),
+            ],
+            nested_type: vec![
+                entry("DoublesEntry", Type::TYPE_DOUBLE),
+                entry("FloatsEntry", Type::TYPE_FLOAT),
+            ],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let config = CodeGenConfig {
+        map_entries_omit_defaults: true,
+        ..CodeGenConfig::default()
+    };
+    let files =
+        generate(&[file], &["float_maps.proto".to_string()], &config).expect("should generate");
+    let view: String = files
+        .iter()
+        .filter(|f| f.name.contains("__view"))
+        .flat_map(|f| f.content.split_whitespace())
+        .collect();
+    // Both maps, in the size pass and twice in the write pass.
+    assert_eq!(view.matches("v.to_bits()!=0").count(), 6, "{view}");
+    assert!(!view.contains("*v!=0.0"), "{view}");
+}

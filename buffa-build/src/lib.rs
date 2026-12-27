@@ -1583,9 +1583,8 @@ impl Config {
     ///
     /// For migrations from prost where stored or hashed map encodings must
     /// not change. Decoding is unchanged: buffa, like every protobuf runtime,
-    /// reads both forms to the same map. One value does not survive the round
-    /// trip: a `-0.0` float value is left out, as prost leaves it out, and
-    /// decodes as `0.0`.
+    /// reads both forms to the same map, and every value survives the round
+    /// trip.
     ///
     /// The default is what a missing field decodes to: zero, `false`, empty,
     /// an open enum's 0 or a closed enum's first value. A message value is
@@ -1593,10 +1592,15 @@ impl Config {
     ///
     /// # Differences from prost
     ///
-    /// - prost leaves out a message value equal to its default. A value that
-    ///   equals its default and still encodes a field, such as one with a
-    ///   `required` field at its default or a float field holding `-0.0`, is
-    ///   written here and not by prost.
+    /// - prost leaves out a message value equal to its default. A message
+    ///   value that equals its default and still encodes a field, such as one
+    ///   with a `required` field at its default or a `float` field holding
+    ///   `-0.0`, is written here and not by prost.
+    /// - A `-0.0` float or double value is written here and left out by
+    ///   prost, which compares a value with `==`. A missing value decodes to
+    ///   `0.0`, so leaving it out would lose the sign. It is the same rule a
+    ///   singular `float` or `double` without presence follows, in buffa and
+    ///   in the proto3 spec: only `+0.0` is the default.
     /// - A value of an enum made open with
     ///   [`open_enums_in`](Self::open_enums_in) is left out at 0, which a
     ///   missing open enum decodes to, where prost leaves out the enum's
