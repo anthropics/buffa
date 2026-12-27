@@ -11,6 +11,7 @@
 //! fields with a single space; pretty mode puts each field on its own line
 //! indented by two spaces per nesting level.
 
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use core::fmt::Write;
 
@@ -73,6 +74,12 @@ pub struct TextEncoder<'a> {
     /// of its `text_encode`, which writes it. An entry that writes nothing thus
     /// leaves the output as it was.
     any_name: Option<String>,
+    /// The field numbers that the last
+    /// [`write_extension_fields`](Self::write_extension_fields) wrote by name,
+    /// for [`write_unknown_fields`](Self::write_unknown_fields) to leave out.
+    /// Stays empty unless `emit_unknown` is set. The next write clears it, and
+    /// so does the end of the message.
+    written_extensions: BTreeSet<u32>,
 }
 
 impl<'a> TextEncoder<'a> {
@@ -87,6 +94,7 @@ impl<'a> TextEncoder<'a> {
             last: Last::Open,
             ext_name: None,
             any_name: None,
+            written_extensions: BTreeSet::new(),
         }
     }
 
@@ -102,6 +110,7 @@ impl<'a> TextEncoder<'a> {
             last: Last::Open,
             ext_name: None,
             any_name: None,
+            written_extensions: BTreeSet::new(),
         }
     }
 
@@ -128,6 +137,7 @@ impl<'a> TextEncoder<'a> {
         let prev = self.last;
         self.last = next;
         self.ext_name = None;
+        self.written_extensions.clear();
         if !self.pretty {
             // Single line: space between end-of-field and start of next name.
             if prev == Last::Value && next == Last::Name {
@@ -279,6 +289,7 @@ impl<'a> TextEncoder<'a> {
         let outer_last = self.last;
         self.last = Last::Open;
         f(self)?;
+        self.written_extensions.clear();
         // Close brace: dedent first.
         self.depth -= 1;
         if self.pretty && self.last != Last::Open {
@@ -384,13 +395,15 @@ impl<'a> TextEncoder<'a> {
         extendee: &str,
         fields: &UnknownFields,
     ) -> core::fmt::Result {
+        self.written_extensions.clear();
         if fields.is_empty() {
             return Ok(());
         }
         // One `text_encode` call per field number: the entry reads every
         // record at that number. Mirrors JSON's `serialize_extensions` dedup
         // loop.
-        let mut seen = alloc::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut written = BTreeSet::new();
         for uf in fields.iter() {
             if !seen.insert(uf.number) {
                 continue;
@@ -399,6 +412,9 @@ impl<'a> TextEncoder<'a> {
             else {
                 continue;
             };
+            if self.emit_unknown {
+                written.insert(uf.number);
+            }
             self.write_extension_name(entry.full_name)?;
             if self.expansion_depth >= MAX_OWN_EXPANSION_DEPTH {
                 self.write_extension_records(uf.number, fields)?;
@@ -411,6 +427,7 @@ impl<'a> TextEncoder<'a> {
             r?;
             self.ext_name = None;
         }
+        self.written_extensions = written;
         Ok(())
     }
 
@@ -433,6 +450,10 @@ impl<'a> TextEncoder<'a> {
     /// No-op unless [`emit_unknown`](Self::emit_unknown) was set. Generated
     /// `encode_text` impls call this unconditionally at the end of each
     /// message, after the known fields.
+    ///
+    /// Leaves out the fields that
+    /// [`write_extension_fields`](Self::write_extension_fields) wrote by name,
+    /// if that was the call just before this one.
     ///
     /// Format per wire type (matches protobuf C++ `TextFormat::Printer::PrintUnknownFields`):
     ///
@@ -464,8 +485,10 @@ impl<'a> TextEncoder<'a> {
         if !self.emit_unknown {
             return Ok(());
         }
+        let written_extensions = core::mem::take(&mut self.written_extensions);
         self.write_unknown_inner(
             fields,
+            &written_extensions,
             UNKNOWN_LD_RECURSE_BUDGET,
             UNKNOWN_GROUP_RECURSE_BUDGET,
         )
@@ -474,10 +497,11 @@ impl<'a> TextEncoder<'a> {
     fn write_unknown_inner(
         &mut self,
         fields: &UnknownFields,
+        skip: &BTreeSet<u32>,
         ld_budget: u32,
         group_budget: u32,
     ) -> core::fmt::Result {
-        for f in fields.iter() {
+        for f in fields.iter().filter(|f| !skip.contains(&f.number)) {
             self.prepare(Last::Name)?;
             write!(self.w, "{}", f.number)?;
             match &f.data {
@@ -502,7 +526,12 @@ impl<'a> TextEncoder<'a> {
                     if ld_budget > 0 && !bytes.is_empty() {
                         if let Ok(inner) = UnknownFields::decode_from_slice(bytes) {
                             self.write_map_entry(|enc| {
-                                enc.write_unknown_inner(&inner, ld_budget - 1, group_budget)
+                                enc.write_unknown_inner(
+                                    &inner,
+                                    &BTreeSet::new(),
+                                    ld_budget - 1,
+                                    group_budget,
+                                )
                             })?;
                             continue;
                         }
@@ -518,7 +547,12 @@ impl<'a> TextEncoder<'a> {
                         if group_budget == 0 {
                             Ok(())
                         } else {
-                            enc.write_unknown_inner(inner, ld_budget, group_budget - 1)
+                            enc.write_unknown_inner(
+                                inner,
+                                &BTreeSet::new(),
+                                ld_budget,
+                                group_budget - 1,
+                            )
                         }
                     })?;
                 }
