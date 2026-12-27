@@ -747,6 +747,24 @@ fn test_json_mixed_oneof_deserialize_proto_name_alias() {
 }
 
 #[test]
+fn test_json_key_that_is_a_json_name_and_a_proto_name() {
+    use crate::json_types::{__buffa::oneof::shared_json_keys::Choice, SharedJsonKeys};
+
+    let msg: SharedJsonKeys = serde_json::from_str(r#"{"name":"b"}"#).unwrap();
+    assert_eq!((msg.name.as_str(), msg.display_name.as_str()), ("", "b"));
+
+    let json = r#"{"legacyName":"a","name":"b","label":"c"}"#;
+    let msg: SharedJsonKeys = serde_json::from_str(json).unwrap();
+    assert_eq!((msg.name.as_str(), msg.display_name.as_str()), ("a", "b"));
+    assert_eq!(msg.choice, Some(Choice::Title("c".into())));
+    assert_eq!(serde_json::to_string(&msg).unwrap(), json);
+
+    // A proto name that is no JSON name is still a key.
+    let msg: SharedJsonKeys = serde_json::from_str(r#"{"display_name":"b"}"#).unwrap();
+    assert_eq!(msg.display_name, "b");
+}
+
+#[test]
 fn test_json_mixed_value_field_null_forwarding() {
     // google.protobuf.Value: JSON null is a VALID value (NullValue),
     // not "field absent". The custom Deserialize must forward null to

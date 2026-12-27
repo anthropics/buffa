@@ -1447,9 +1447,31 @@ pub(crate) fn deser_seed_expr(rust_type: &TokenStream, inner: TokenStream) -> To
     }}
 }
 
-/// The JSON keys of a field (its JSON name, then its proto name if that
-/// differs), and the statements that read its value from `map` into `__r`.
+/// The JSON keys of a field (see [`json_keys`]), and the statements that read
+/// its value from `map` into `__r`.
 type DeserArm = (Vec<String>, TokenStream);
+
+/// The JSON keys that `field` of `msg` is read from: its JSON name, then its
+/// proto name if no field has that as its JSON name.
+///
+/// protoc allows a proto name that is another field's JSON name. As in
+/// protobuf-go and `DynamicMessage`, such a key belongs to the other field.
+fn json_keys(
+    msg: &DescriptorProto,
+    field: &crate::generated::descriptor::FieldDescriptorProto,
+) -> Vec<String> {
+    let proto_name = field.name.as_deref().unwrap_or_default();
+    let json_name = field.json_name.as_deref().unwrap_or(proto_name);
+    let mut keys = vec![json_name.to_string()];
+    let is_json_name = msg
+        .field
+        .iter()
+        .any(|f| f.json_name.as_deref().or(f.name.as_deref()) == Some(proto_name));
+    if !is_json_name {
+        keys.push(proto_name.to_string());
+    }
+    keys
+}
 
 /// One regular (non-oneof) field's arm of a generated `Deserialize` impl.
 fn custom_deser_regular_field(
@@ -1463,7 +1485,6 @@ fn custom_deser_regular_field(
         .name
         .as_deref()
         .ok_or(CodeGenError::MissingField("field.name"))?;
-    let json_name = field.json_name.as_deref().unwrap_or(field_name);
     let field_ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
 
     let info = classify_field(scope, msg, field, resolver)?;
@@ -1505,11 +1526,7 @@ fn custom_deser_regular_field(
     } else {
         quote! { ::buffa::json_helpers::next_value_into(&mut map, &mut __r.#field_ident)?; }
     };
-    let mut keys = vec![json_name.to_string()];
-    if json_name != field_name {
-        keys.push(field_name.to_string());
-    }
-    Ok((keys, read))
+    Ok((json_keys(msg, field), read))
 }
 
 /// One oneof group's arms of a generated `Deserialize` impl, one per variant.
@@ -1550,7 +1567,6 @@ fn custom_deser_oneof_group(
             .name
             .as_deref()
             .ok_or(CodeGenError::MissingField("field.name"))?;
-        let json_name = field.json_name.as_deref().unwrap_or(proto_name);
         let variant_ident = crate::oneof::oneof_variant_ident(proto_name);
         let field_type = crate::impl_message::effective_type(ctx, field, features);
         // bytes_fields override: feeds #variant_type into the __BuffaSeed
@@ -1581,8 +1597,6 @@ fn custom_deser_oneof_group(
         let deser_input = crate::oneof::OneofVariantDeserInput {
             variant_ident: &variant_ident,
             variant_type: &variant_type,
-            json_name,
-            proto_name,
             field_type,
             is_closed_enum: is_closed_enum(&crate::features::resolve_field(ctx, field, features)),
             null_forward: crate::oneof::null_is_valid_value(field),
@@ -1593,7 +1607,7 @@ fn custom_deser_oneof_group(
             oneof_name,
         };
         arms.push((
-            deser_input.accepted_keys(),
+            json_keys(msg, field),
             crate::oneof::oneof_variant_deser(&deser_input)?,
         ));
     }
@@ -2089,7 +2103,7 @@ fn generate_field(
     let doc =
         crate::comments::doc_attrs_with_tag_resolved(ctx.comment(&field_fqn), &tag_line, scope);
     let serde_attr = if ctx.config.generate_json {
-        serde_field_attr(ctx, field, field_name, &info, features)
+        serde_field_attr(ctx, msg, field, &info, features)
     } else {
         quote! {}
     };
@@ -3013,25 +3027,25 @@ fn singular_skip_predicate(field_type: Type, features: &ResolvedFeatures) -> &'s
 /// helper modules that handle per-element encoding.
 fn serde_field_attr(
     ctx: &CodeGenContext,
+    msg: &DescriptorProto,
     field: &crate::generated::descriptor::FieldDescriptorProto,
-    field_name: &str,
     info: &FieldInfo,
     features: &ResolvedFeatures,
 ) -> TokenStream {
     let field_type = crate::impl_message::effective_type(ctx, field, features);
     let field_features = crate::features::resolve_field(ctx, field, features);
-    let json_name = field.json_name.as_deref().unwrap_or(field_name);
+    let keys = json_keys(msg, field);
+    let json_name = &keys[0];
     let (with_module, null_deser) = field_deser_modules(field_type, info, &field_features);
 
     let skip_if = skip_serializing_predicate(field_type, info, &field_features);
 
     // Proto3 JSON spec: parsers must accept both the camelCase json_name
-    // and the original proto field name.  Emit `alias` when they differ.
-    let needs_alias = json_name != field_name;
-
+    // and the original proto field name.  Emit `alias` for the latter.
+    //
     // Build the attribute parts list to avoid a combinatorial match.
-    let alias_part = if needs_alias {
-        quote! { , alias = #field_name }
+    let alias_part = if let Some(proto_name) = keys.get(1) {
+        quote! { , alias = #proto_name }
     } else {
         quote! {}
     };

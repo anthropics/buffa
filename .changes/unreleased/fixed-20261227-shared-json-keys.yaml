@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **A JSON key that is the `json_name` of one field and the proto name of another sets the field with that `json_name`.** With `string name = 1 [json_name = "legacyName"]` and `string display_name = 2 [json_name = "name"]`, a generated message read the key `name` into the field `name`, or failed with a duplicate field error if `legacyName` was there too, so it could not read its own JSON. `DynamicMessage` and protobuf-go already look for the JSON name first. Regenerate your code to get the fix.
+time: 2026-12-27T12:50:00+00:00

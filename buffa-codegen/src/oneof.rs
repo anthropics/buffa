@@ -837,8 +837,6 @@ fn generate_oneof_serialize(
 pub(crate) struct OneofVariantDeserInput<'a> {
     pub variant_ident: &'a Ident,
     pub variant_type: &'a TokenStream,
-    pub json_name: &'a str,
-    pub proto_name: &'a str,
     pub field_type: Type,
     /// Only consulted for an enum variant.
     pub is_closed_enum: bool,
@@ -856,21 +854,6 @@ pub(crate) struct OneofVariantDeserInput<'a> {
     pub result: &'a TokenStream,
     /// The proto name of the oneof, for error messages.
     pub oneof_name: &'a str,
-}
-
-impl OneofVariantDeserInput<'_> {
-    /// The JSON keys the arm built from this input matches.
-    ///
-    /// Read by the caller assembling a strict terminal arm under
-    /// [`CodeGenConfig::deny_unknown_json_fields`](crate::CodeGenConfig::deny_unknown_json_fields),
-    /// so the diagnostic names exactly the set the arms accept.
-    pub(crate) fn accepted_keys(&self) -> Vec<String> {
-        if self.json_name == self.proto_name {
-            vec![self.json_name.to_string()]
-        } else {
-            vec![self.json_name.to_string(), self.proto_name.to_string()]
-        }
-    }
 }
 
 /// Generate the statements that read one oneof variant's value from a map
@@ -896,7 +879,6 @@ pub(crate) fn oneof_variant_deser(
         enum_ident,
         result,
         oneof_name,
-        ..
     } = input;
     let dup_err_msg = format!("multiple oneof fields set for '{oneof_name}'");
     // NullValue / Value: JSON `null` IS a valid value for these types,
