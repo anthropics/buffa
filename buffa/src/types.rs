@@ -1854,6 +1854,8 @@ pub fn decode_bytes_to<B: ProtoBytes>(buf: &mut impl Buf) -> Result<B, DecodeErr
 ///   `buffa-remote-derive` newtype gets the impl from
 ///   `#[buffa(remote = ..., arbitrary)]`, which needs no `Arbitrary` impl on
 ///   the remote collection.
+/// - **Text format:** nothing more. The generated text encoder iterates the
+///   `Deref` slice, and the decoder appends with [`push`](Self::push).
 ///
 /// # Examples
 ///

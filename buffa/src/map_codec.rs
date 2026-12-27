@@ -173,6 +173,8 @@ pub type Map<K, V> = crate::__private::HashMap<K, V>;
 ///   the field type bypasses a with-module.) A `buffa-remote-derive` newtype
 ///   gets the impls from `#[buffa(remote = ..., serde)]`, which forwards to
 ///   the remote map's own impls.
+/// - Nothing more under the text format: the generated text encoder and decoder
+///   go through this trait.
 ///
 /// The buffa-provided `HashMap` and `BTreeMap` already satisfy all of these, so
 /// selecting `BTreeMap` needs no consumer code.
