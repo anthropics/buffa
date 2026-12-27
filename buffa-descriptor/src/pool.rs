@@ -30,6 +30,8 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::OnceCell;
 
+use hashbrown::hash_map::Entry;
+
 use crate::desc::{
     EnumDescriptor, EnumIndex, EnumValueDescriptor, ExtensionDescriptor, ExtensionIndex,
     FieldDescriptor, FieldKind, MessageDescriptor, MessageIndex, MethodDescriptor, OneofDescriptor,
@@ -51,6 +53,26 @@ use buffa::MessageField;
 /// tables in key order, so a hash table serves them better than a
 /// `BTreeMap`'s string comparisons down the tree.
 type NameMap<V> = hashbrown::HashMap<String, V>;
+
+/// `name` as declared in `scope`: `scope.name`, or `name` alone in the empty
+/// scope. Allocates once, because linking builds a name for every symbol.
+fn join_name(scope: &str, name: &str) -> String {
+    if scope.is_empty() {
+        name.to_string()
+    } else {
+        join_member(scope, name)
+    }
+}
+
+/// The name of a field, oneof or method of `parent`. A member always keeps its
+/// dot, so that one of a parent without a name can't pass for a top-level name.
+fn join_member(parent: &str, name: &str) -> String {
+    let mut full = String::with_capacity(parent.len() + 1 + name.len());
+    full.push_str(parent);
+    full.push('.');
+    full.push_str(name);
+    full
+}
 
 /// Clone a descriptor's raw `*Options` into a boxed `Option`, the form the
 /// linked descriptors store. `None` for the common no-options case; one
@@ -1528,8 +1550,12 @@ pub struct DescriptorPool {
     extensions: Vec<ExtensionDescriptor>,
     /// FQN (no leading dot) → definition lookup.
     by_name: NameMap<Definition>,
-    /// Every registered symbol FQN, including methods and enum values.
-    symbols: NameMap<SymbolKind>,
+    /// Declared symbol FQN → kind and index into `files`. Covers messages
+    /// and enums (including nested), fields, oneofs, enum values, services,
+    /// methods, and extensions. Rejects a name declared twice, and resolves
+    /// the symbols gRPC server reflection's `FindFileContainingSymbol` asks
+    /// for.
+    symbols: NameMap<(SymbolKind, usize)>,
     /// Service FQN (no leading dot) → index. Separate from `by_name`
     /// because `Definition` is `MessageIndex`-or-`EnumIndex` and services
     /// are linked in a single pass after types resolve.
@@ -1544,11 +1570,6 @@ pub struct DescriptorPool {
     extension_by_extendee: BTreeMap<(MessageIndex, u32), ExtensionIndex>,
     /// Filename → index into `files`.
     file_by_name: NameMap<usize>,
-    /// Declared symbol FQN → index into `files`. Covers messages (including
-    /// nested), enums (including nested), services, methods, and extensions
-    /// — the symbols gRPC server reflection's `FindFileContainingSymbol`
-    /// resolves.
-    symbol_file: NameMap<usize>,
     /// Defining file (index into `files`) of each message, parallel to
     /// `messages`.
     message_file: Vec<usize>,
@@ -1845,7 +1866,7 @@ impl DescriptorPool {
                 linked = self.link_message(pkg, msg, &file_features, linked, scope)?;
             }
             for e in &file.enum_type {
-                self.link_enum(pkg, e, &file_features)?;
+                self.link_enum(pkg, e, &file_features, base + i)?;
             }
         }
         debug_assert_eq!(linked, self.messages.len());
@@ -1877,10 +1898,6 @@ impl DescriptorPool {
         }
         self.finalize_field_enum_types(first_new_message, first_new_extension);
 
-        // Record the symbol → file index (for `FindFileContainingSymbol`).
-        for (i, f) in new_files.iter().enumerate() {
-            self.index_file_symbols(f, base + i);
-        }
         debug_assert_eq!(self.message_file.len(), self.messages.len());
         debug_assert_eq!(self.enum_file.len(), self.enums.len());
         self.files.extend(new_files);
@@ -1995,100 +2012,6 @@ impl DescriptorPool {
             }),
             _ => Ok(()),
         }
-    }
-
-    /// Record every symbol declared in `file` into `symbol_file`. Indexes the
-    /// full set of named descriptors gRPC server reflection's
-    /// `FindFileContainingSymbol` accepts — messages, fields, oneofs,
-    /// enums, enum values, services, methods, and extensions — each at its
-    /// fully-qualified name, all mapping to the declaring file.
-    fn index_file_symbols(&mut self, file: &FileDescriptorProto, file_idx: usize) {
-        let pkg = file.package.as_deref().unwrap_or("");
-        let join = |scope: &str, name: &str| {
-            if scope.is_empty() {
-                name.to_string()
-            } else {
-                format!("{scope}.{name}")
-            }
-        };
-        for msg in &file.message_type {
-            self.index_message_symbols(pkg, msg, file_idx);
-        }
-        for e in &file.enum_type {
-            self.index_enum_symbols(pkg, e, file_idx);
-        }
-        for svc in &file.service {
-            let svc_fqn = join(pkg, svc.name.as_deref().unwrap_or(""));
-            for m in &svc.method {
-                self.symbol_file.insert(
-                    format!("{svc_fqn}.{}", m.name.as_deref().unwrap_or("")),
-                    file_idx,
-                );
-            }
-            self.symbol_file.insert(svc_fqn, file_idx);
-        }
-        for ext in &file.extension {
-            self.symbol_file
-                .insert(join(pkg, ext.name.as_deref().unwrap_or("")), file_idx);
-        }
-    }
-
-    /// Recursive helper for [`index_file_symbols`](Self::index_file_symbols):
-    /// records `msg` and everything declared inside it (fields, oneofs,
-    /// nested messages, nested enums, message-scoped extensions).
-    fn index_message_symbols(&mut self, scope: &str, msg: &DescriptorProto, file_idx: usize) {
-        let name = msg.name.as_deref().unwrap_or("");
-        let fqn = if scope.is_empty() {
-            name.to_string()
-        } else {
-            format!("{scope}.{name}")
-        };
-        for field in &msg.field {
-            self.symbol_file.insert(
-                format!("{fqn}.{}", field.name.as_deref().unwrap_or("")),
-                file_idx,
-            );
-        }
-        for oneof in &msg.oneof_decl {
-            self.symbol_file.insert(
-                format!("{fqn}.{}", oneof.name.as_deref().unwrap_or("")),
-                file_idx,
-            );
-        }
-        for nested in &msg.nested_type {
-            self.index_message_symbols(&fqn, nested, file_idx);
-        }
-        for e in &msg.enum_type {
-            self.index_enum_symbols(&fqn, e, file_idx);
-        }
-        for ext in &msg.extension {
-            self.symbol_file.insert(
-                format!("{fqn}.{}", ext.name.as_deref().unwrap_or("")),
-                file_idx,
-            );
-        }
-        self.symbol_file.insert(fqn, file_idx);
-    }
-
-    /// Record an enum and its values. Enum values live in the enum's
-    /// *parent* scope per protobuf naming (`pkg.VALUE`, not
-    /// `pkg.Enum.VALUE`), matching how gRPC reflection resolves them.
-    fn index_enum_symbols(&mut self, scope: &str, e: &EnumDescriptorProto, file_idx: usize) {
-        let fqn = if scope.is_empty() {
-            e.name.clone().unwrap_or_default()
-        } else {
-            format!("{scope}.{}", e.name.as_deref().unwrap_or(""))
-        };
-        for v in &e.value {
-            let name = v.name.as_deref().unwrap_or("");
-            let value_fqn = if scope.is_empty() {
-                name.to_string()
-            } else {
-                format!("{scope}.{name}")
-            };
-            self.symbol_file.insert(value_fqn, file_idx);
-        }
-        self.symbol_file.insert(fqn, file_idx);
     }
 
     // ── Public lookup API ──────────────────────────────────────────────────
@@ -2304,23 +2227,32 @@ impl DescriptorPool {
     #[must_use]
     pub fn file_containing_symbol(&self, full_name: &str) -> Option<&FileDescriptorProto> {
         let name = full_name.strip_prefix('.').unwrap_or(full_name);
-        let idx = *self.symbol_file.get(name)?;
+        let &(_, idx) = self.symbols.get(name)?;
         Some(&self.files[idx])
     }
 
     // ── Pass 1: register names ──────────────────────────────────────────────
 
-    fn register_symbol(&mut self, fqn: &str, kind: SymbolKind) -> Result<(), PoolError> {
+    /// Record that the file at `file_idx` declares `fqn`.
+    fn register_symbol(
+        &mut self,
+        fqn: String,
+        kind: SymbolKind,
+        file_idx: usize,
+    ) -> Result<(), PoolError> {
         if !matches!(kind, SymbolKind::Field | SymbolKind::Oneof) && fqn.len() > MAX_SYMBOL_LEN {
             return Err(PoolError::NameTooLong {
                 len: fqn.len(),
                 limit: MAX_SYMBOL_LEN,
             });
         }
-        if self.symbols.insert(fqn.to_string(), kind).is_some() {
-            return Err(PoolError::DuplicateName(fqn.to_string()));
+        match self.symbols.entry(fqn) {
+            Entry::Occupied(first) => Err(PoolError::DuplicateName(first.key().clone())),
+            Entry::Vacant(slot) => {
+                slot.insert((kind, file_idx));
+                Ok(())
+            }
         }
-        Ok(())
     }
 
     fn register_message(
@@ -2330,12 +2262,8 @@ impl DescriptorPool {
         file_idx: usize,
     ) -> Result<(), PoolError> {
         let name = msg.name.as_deref().unwrap_or("");
-        let fqn = if parent_fqn.is_empty() {
-            name.to_string()
-        } else {
-            format!("{parent_fqn}.{name}")
-        };
-        self.register_symbol(&fqn, SymbolKind::Message)?;
+        let fqn = join_name(parent_fqn, name);
+        self.register_symbol(fqn.clone(), SymbolKind::Message, file_idx)?;
         let idx = MessageIndex(
             u32::try_from(self.messages.len()).expect("pool message count fits in u32"),
         );
@@ -2377,12 +2305,8 @@ impl DescriptorPool {
         file_idx: usize,
     ) -> Result<(), PoolError> {
         let name = e.name.as_deref().unwrap_or("");
-        let fqn = if parent_fqn.is_empty() {
-            name.to_string()
-        } else {
-            format!("{parent_fqn}.{name}")
-        };
-        self.register_symbol(&fqn, SymbolKind::Enum)?;
+        let fqn = join_name(parent_fqn, name);
+        self.register_symbol(fqn.clone(), SymbolKind::Enum, file_idx)?;
         let idx = EnumIndex(u32::try_from(self.enums.len()).expect("pool enum count fits in u32"));
         if self
             .by_name
@@ -2413,11 +2337,7 @@ impl DescriptorPool {
         scope: LinkScope<'_>,
     ) -> Result<usize, PoolError> {
         let name = msg.name.as_deref().unwrap_or("");
-        let fqn = if parent_fqn.is_empty() {
-            name.to_string()
-        } else {
-            format!("{parent_fqn}.{name}")
-        };
+        let fqn = join_name(parent_fqn, name);
         // protoc reports the extension range before the option, so a proto3
         // message with both gets `ExtensionRangeInProto3` from the check
         // below.
@@ -2464,7 +2384,7 @@ impl DescriptorPool {
                     name: oneof_name.to_string(),
                 });
             }
-            self.register_symbol(&format!("{fqn}.{oneof_name}"), SymbolKind::Oneof)?;
+            self.register_symbol(join_member(&fqn, oneof_name), SymbolKind::Oneof, scope.file)?;
             oneofs.push(OneofDescriptor {
                 name: oneof_name.to_string(),
                 field_indices: Vec::new(),
@@ -2547,7 +2467,7 @@ impl DescriptorPool {
                     name: fd.name.clone(),
                 });
             }
-            self.register_symbol(&format!("{fqn}.{}", fd.name), SymbolKind::Field)?;
+            self.register_symbol(join_member(&fqn, &fd.name), SymbolKind::Field, scope.file)?;
             if enforce_json_names
                 && fd.json_name != fd.name
                 && field_names.insert(fd.json_name.clone(), i).is_some()
@@ -2776,7 +2696,7 @@ impl DescriptorPool {
         }
         // Link nested enums.
         for nested_enum in &msg.enum_type {
-            self.link_enum(&fqn, nested_enum, &msg_features)?;
+            self.link_enum(&fqn, nested_enum, &msg_features, scope.file)?;
         }
         Ok(after)
     }
@@ -2786,13 +2706,10 @@ impl DescriptorPool {
         parent_fqn: &str,
         e: &EnumDescriptorProto,
         parent_features: &ResolvedFeatures,
+        file_idx: usize,
     ) -> Result<(), PoolError> {
         let name = e.name.as_deref().unwrap_or("");
-        let fqn = if parent_fqn.is_empty() {
-            name.to_string()
-        } else {
-            format!("{parent_fqn}.{name}")
-        };
+        let fqn = join_name(parent_fqn, name);
         let enum_features = features::resolve_child(parent_features, features::enum_features(e));
         if e.value.is_empty() {
             return Err(PoolError::EmptyEnum { enum_name: fqn });
@@ -2863,18 +2780,17 @@ impl DescriptorPool {
                     number,
                 });
             }
-            let value_fqn = if parent_fqn.is_empty() {
-                value_name.clone()
-            } else {
-                format!("{parent_fqn}.{value_name}")
-            };
-            if matches!(self.symbols.get(&value_fqn), Some(SymbolKind::EnumValue)) {
+            let value_fqn = join_name(parent_fqn, &value_name);
+            if matches!(
+                self.symbols.get(&value_fqn),
+                Some((SymbolKind::EnumValue, _))
+            ) {
                 return Err(PoolError::DuplicateEnumValueName {
                     enum_name: fqn.clone(),
                     name: value_name,
                 });
             }
-            self.register_symbol(&value_fqn, SymbolKind::EnumValue)?;
+            self.register_symbol(value_fqn, SymbolKind::EnumValue, file_idx)?;
             values.push(EnumValueDescriptor {
                 name: value_name,
                 number,
@@ -2897,11 +2813,7 @@ impl DescriptorPool {
         scope: LinkScope<'_>,
     ) -> Result<(), PoolError> {
         let name = svc.name.as_deref().unwrap_or("");
-        let fqn = if parent_fqn.is_empty() {
-            name.to_string()
-        } else {
-            format!("{parent_fqn}.{name}")
-        };
+        let fqn = join_name(parent_fqn, name);
         let mut method_names = BTreeSet::new();
         let mut methods = Vec::with_capacity(svc.method.len());
         for m in &svc.method {
@@ -2912,8 +2824,8 @@ impl DescriptorPool {
                     name: mname,
                 });
             }
-            let method_fqn = format!("{fqn}.{}", m.name.as_deref().unwrap_or(""));
-            self.register_symbol(&method_fqn, SymbolKind::Method)?;
+            let method_fqn = join_member(&fqn, &mname);
+            self.register_symbol(method_fqn.clone(), SymbolKind::Method, scope.file)?;
             let input = self.resolve_message_type_name(
                 m.input_type.as_deref(),
                 &method_fqn,
@@ -2935,7 +2847,7 @@ impl DescriptorPool {
                 options: clone_options(&m.options),
             });
         }
-        self.register_symbol(&fqn, SymbolKind::Service)?;
+        self.register_symbol(fqn.clone(), SymbolKind::Service, scope.file)?;
         let idx = ServiceIndex(
             u32::try_from(self.services.len()).expect("pool service count fits in u32"),
         );
@@ -2959,12 +2871,8 @@ impl DescriptorPool {
         scope: LinkScope<'_>,
     ) -> Result<(), PoolError> {
         let name = ext.name.as_deref().unwrap_or("");
-        let fqn = if scope_fqn.is_empty() {
-            name.to_string()
-        } else {
-            format!("{scope_fqn}.{name}")
-        };
-        self.register_symbol(&fqn, SymbolKind::Extension)?;
+        let fqn = join_name(scope_fqn, name);
+        self.register_symbol(fqn.clone(), SymbolKind::Extension, scope.file)?;
         let extendee = self.resolve_message_type_name(
             ext.extendee.as_deref(),
             &fqn,
@@ -3071,11 +2979,7 @@ impl DescriptorPool {
         scope: LinkScope<'_>,
     ) -> Result<(), PoolError> {
         let name = msg.name.as_deref().unwrap_or("");
-        let fqn = if parent_fqn.is_empty() {
-            name.to_string()
-        } else {
-            format!("{parent_fqn}.{name}")
-        };
+        let fqn = join_name(parent_fqn, name);
         let msg_features =
             features::resolve_child(parent_features, features::message_features(msg));
         for ext in &msg.extension {
@@ -3198,11 +3102,7 @@ impl DescriptorPool {
         scope: LinkScope<'_>,
     ) -> Result<FieldDescriptor, PoolError> {
         let name = f.name.clone().unwrap_or_default();
-        let field_fqn = if msg_fqn.is_empty() {
-            name.clone()
-        } else {
-            format!("{msg_fqn}.{name}")
-        };
+        let field_fqn = join_name(msg_fqn, &name);
         let resolved = features::resolve_child(parent_features, features::field_features(f));
 
         let label = f.label.unwrap_or_default();
@@ -4291,6 +4191,40 @@ mod name_lookup_tests {
             ("lk.tag", "a.proto"),
             ("lk.sub.Outer", "b.proto"),
         ] {
+            let found = pool.file_containing_symbol(symbol).expect(symbol);
+            assert_eq!(found.name.as_deref(), Some(file), "{symbol}");
+        }
+    }
+
+    #[test]
+    fn members_of_a_nameless_parent_are_no_top_level_symbols() {
+        // protoc rejects an empty name, but the pool also reads sets that
+        // protoc did not write.
+        let message = |name: &str, member: &str| DescriptorProto {
+            name: Some(name.into()),
+            field: vec![FieldDescriptorProto {
+                name: Some(member.into()),
+                number: Some(1),
+                label: Some(Label::LABEL_OPTIONAL),
+                r#type: Some(Type::TYPE_INT32),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let file = |name: &str, message| FileDescriptorProto {
+            name: Some(name.into()),
+            message_type: vec![message],
+            ..Default::default()
+        };
+        let pool = DescriptorPool::new(FileDescriptorSet {
+            file: vec![
+                file("nameless.proto", message("", "a")),
+                file("a.proto", message("a", "b")),
+            ],
+            ..Default::default()
+        })
+        .expect("a field `.a` and a message `a` have different names");
+        for (symbol, file) in [("a", "a.proto"), ("a.b", "a.proto")] {
             let found = pool.file_containing_symbol(symbol).expect(symbol);
             assert_eq!(found.name.as_deref(), Some(file), "{symbol}");
         }
