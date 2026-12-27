@@ -1890,3 +1890,51 @@ fn test_oneof_members_with_different_names_are_accepted() {
     assert!(content.contains("FooBar("), "{content}");
     assert!(content.contains("Self_("), "{content}");
 }
+
+#[test]
+fn enum_value_named_like_a_variable_allows_the_lint_where_it_is_held() {
+    // The schema `enum Kind { H = 0; <value> = 1; }`, a message with a
+    // repeated field of it, and a message without one.
+    let generated = |syntax: &str, value: &str| {
+        let mut file = proto3_file("kind.proto");
+        file.syntax = Some(syntax.to_string());
+        file.enum_type.push(EnumDescriptorProto {
+            name: Some("Kind".to_string()),
+            value: vec![enum_value("H", 0), enum_value(value, 1)],
+            ..Default::default()
+        });
+        let mut kinds = make_field("kinds", 1, Label::LABEL_REPEATED, Type::TYPE_ENUM);
+        kinds.type_name = Some(".Kind".to_string());
+        let number = make_field("number", 1, Label::LABEL_OPTIONAL, Type::TYPE_INT32);
+        for (name, field) in [("Holder", kinds), ("Other", number)] {
+            file.message_type.push(DescriptorProto {
+                name: Some(name.to_string()),
+                field: vec![field],
+                ..Default::default()
+            });
+        }
+        let config = CodeGenConfig {
+            generate_json: true,
+            ..Default::default()
+        };
+        let files = generate(&[file], &["kind.proto".to_string()], &config).expect("generates");
+        joined(&files)
+    };
+    let guarded = |content: &str, item: &str| {
+        content.contains(&format!("#[allow(bindings_with_variant_name)]\n{item}"))
+    };
+    let serde = "impl ::buffa::json_helpers::ProtoElemJson for Kind";
+    let holder = "impl ::buffa::Message for Holder";
+
+    let closed = generated("proto2", "v");
+    assert!(guarded(&closed, serde), "{closed}");
+    assert!(guarded(&closed, holder), "{closed}");
+    assert!(!guarded(&closed, "impl ::buffa::Message for Other"));
+
+    // The field of an open enum is `EnumValue<Kind>`, which has no such variant.
+    let open = generated("proto3", "v");
+    assert!(guarded(&open, serde), "{open}");
+    assert!(!guarded(&open, holder), "{open}");
+
+    assert!(!generated("proto2", "V").contains("bindings_with_variant_name"));
+}

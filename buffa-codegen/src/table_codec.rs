@@ -94,7 +94,7 @@ pub(crate) fn generate_table_impl(
         entries.push(entry);
         aux.extend(aux_item);
     }
-    let oneof_impls = oneofs.into_impls();
+    let oneof_impls = oneofs.into_impls(&crate::message::field_binding_name_allow(ctx, msg));
 
     let dense = dense_lookup(&fields, &dotted_fqn)?;
     let abi = proc_macro2::Literal::u32_unsuffixed(TABLE_ABI);
@@ -645,7 +645,7 @@ impl Oneofs {
     }
 
     /// The `OneofEnum` implementation of every oneof enum that had a member.
-    fn into_impls(self) -> Vec<TokenStream> {
+    fn into_impls(self, binding_name_allow: &TokenStream) -> Vec<TokenStream> {
         let prefix = self.prefix;
         self.arms
             .into_iter()
@@ -661,6 +661,7 @@ impl Oneofs {
                 let deprecated_allow = deprecated.then(|| quote! { #[allow(deprecated)] });
                 quote! {
                     #deprecated_allow
+                    #binding_name_allow
                     impl ::buffa::table::OneofEnum for #prefix #enum_ident {
                         fn number(&self) -> u32 {
                             match self {

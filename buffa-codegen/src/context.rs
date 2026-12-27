@@ -75,6 +75,10 @@ pub struct CodeGenContext<'a> {
     /// enum field opened by an enum-type override needs an explicit generated
     /// default (`EnumValue::Known(first)` instead of the derived wire-zero).
     enum_first_value: HashMap<String, i32>,
+    /// Closed enums that have a value for which
+    /// [`crate::enumeration::has_binding_name`] holds, keyed like
+    /// `enum_closedness`.
+    enums_with_binding_name: HashSet<String>,
     /// Enum FQN → proto names of its values whose generated item is
     /// `#[deprecated]`; see [`Self::enum_value_is_deprecated`].
     /// Built on first use, and consulted only when a field declares an explicit
@@ -416,6 +420,7 @@ impl<'a> CodeGenContext<'a> {
         let mut type_map = HashMap::new();
         let mut package_of = HashMap::new();
         let mut enum_closedness = HashMap::new();
+        let mut enums_with_binding_name = HashSet::new();
         let mut nested_module_names = HashMap::new();
 
         // Reuse the corpus-wide state a caller precomputed with
@@ -604,6 +609,7 @@ impl<'a> CodeGenContext<'a> {
                     );
                     register_nested_enum_closedness(
                         &mut enum_closedness,
+                        &mut enums_with_binding_name,
                         &fqn,
                         &file_features,
                         msg,
@@ -625,7 +631,13 @@ impl<'a> CodeGenContext<'a> {
                     );
                     type_map.insert(fqn.clone(), rust_path);
                     package_of.insert(fqn.clone(), package.to_string());
-                    register_enum_closedness(&mut enum_closedness, &fqn, &file_features, enum_type);
+                    register_enum_closedness(
+                        &mut enum_closedness,
+                        &mut enums_with_binding_name,
+                        &fqn,
+                        &file_features,
+                        enum_type,
+                    );
                 }
             }
         }
@@ -663,6 +675,7 @@ impl<'a> CodeGenContext<'a> {
             } else {
                 HashMap::new()
             },
+            enums_with_binding_name,
             deprecated_enum_values: std::cell::OnceCell::new(),
             comment_map,
             nested_module_names,
@@ -1031,6 +1044,12 @@ impl<'a> CodeGenContext<'a> {
     /// per spec. `None` for enums not in this compilation set (extern_path).
     pub(crate) fn enum_first_value(&self, proto_fqn: &str) -> Option<i32> {
         self.enum_first_value.get(proto_fqn).copied()
+    }
+
+    /// Whether `proto_fqn` is a closed enum with a value named like a variable;
+    /// see [`crate::message::field_binding_name_allow`].
+    pub(crate) fn enum_has_binding_name(&self, proto_fqn: &str) -> bool {
+        self.enums_with_binding_name.contains(proto_fqn)
     }
 
     /// Whether the generated item for the enum value `value_name` of enum
@@ -2154,15 +2173,20 @@ fn collect_deprecated_enum_values(
     map
 }
 
-/// Resolve and record whether an enum is closed, given its parent's features.
+/// Resolve and record whether an enum is closed, given its parent's features,
+/// and whether a closed one has a value named like a variable.
 fn register_enum_closedness(
     map: &mut HashMap<String, bool>,
+    with_binding_name: &mut HashSet<String>,
     fqn: &str,
     parent_features: &ResolvedFeatures,
     enum_desc: &EnumDescriptorProto,
 ) {
     let resolved = features::resolve_child(parent_features, features::enum_features(enum_desc));
     let closed = resolved.enum_type == features::EnumType::Closed;
+    if closed && crate::enumeration::has_binding_name(enum_desc) {
+        with_binding_name.insert(fqn.to_string());
+    }
     map.insert(fqn.to_string(), closed);
 }
 
@@ -2170,6 +2194,7 @@ fn register_enum_closedness(
 /// through the message hierarchy (file → msg → nested_msg → enum).
 fn register_nested_enum_closedness(
     map: &mut HashMap<String, bool>,
+    with_binding_name: &mut HashSet<String>,
     parent_fqn: &str,
     parent_features: &ResolvedFeatures,
     msg: &DescriptorProto,
@@ -2178,13 +2203,13 @@ fn register_nested_enum_closedness(
     for enum_type in &msg.enum_type {
         if let Some(name) = &enum_type.name {
             let fqn = format!("{}.{}", parent_fqn, name);
-            register_enum_closedness(map, &fqn, &msg_features, enum_type);
+            register_enum_closedness(map, with_binding_name, &fqn, &msg_features, enum_type);
         }
     }
     for nested in &msg.nested_type {
         if let Some(name) = &nested.name {
             let fqn = format!("{}.{}", parent_fqn, name);
-            register_nested_enum_closedness(map, &fqn, &msg_features, nested);
+            register_nested_enum_closedness(map, with_binding_name, &fqn, &msg_features, nested);
         }
     }
 }
