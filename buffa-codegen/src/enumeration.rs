@@ -15,7 +15,8 @@ use crate::CodeGenError;
 /// - Deserialize: accepts a string (via `from_proto_name`), an integer (via
 ///   `from_i32`), or null (→ `Default::default()`). Unknown values produce
 ///   a hard error — lenient handling happens at the field-level serde helpers.
-fn generate_enum_serde(name_ident: &Ident) -> TokenStream {
+fn generate_enum_serde(name_ident: &Ident, enum_desc: &EnumDescriptorProto) -> TokenStream {
+    let binding_name_allow = binding_name_allow(has_binding_name(enum_desc));
     quote! {
         impl ::serde::Serialize for #name_ident {
             fn serialize<__S: ::serde::Serializer>(&self, s: __S) -> ::core::result::Result<__S::Ok, __S::Error> {
@@ -76,6 +77,7 @@ fn generate_enum_serde(name_ident: &Ident) -> TokenStream {
             }
         }
 
+        #binding_name_allow
         impl ::buffa::json_helpers::ProtoElemJson for #name_ident {
             fn serialize_proto_json<__S: ::serde::Serializer>(
                 v: &Self,
@@ -89,6 +91,32 @@ fn generate_enum_serde(name_ident: &Ident) -> TokenStream {
                 <Self as ::serde::Deserialize>::deserialize(d)
             }
         }
+    }
+}
+
+/// Whether a value of the enum is named like a variable, in lower case.
+///
+/// rustc rejects a variable that has the name of a variant of its own type
+/// (`bindings_with_variant_name`, deny by default), and generated code holds
+/// enum values in variables such as `v`. Any lower-case name counts, so that
+/// this does not depend on which names the generated code uses.
+pub(crate) fn has_binding_name(enum_desc: &EnumDescriptorProto) -> bool {
+    enum_desc
+        .value
+        .iter()
+        .filter_map(|v| v.name.as_deref())
+        .any(|name| !name.contains(|c: char| c.is_ascii_uppercase()))
+}
+
+/// The lint guard for generated items that hold values of an enum for which
+/// [`has_binding_name`] holds. Empty if `needed` is false, so other output
+/// does not change. Renaming the variables would not be enough: the expansion
+/// of `?` declares a `val`.
+pub(crate) fn binding_name_allow(needed: bool) -> TokenStream {
+    if needed {
+        quote! { #[allow(bindings_with_variant_name)] }
+    } else {
+        TokenStream::new()
     }
 }
 
@@ -304,7 +332,7 @@ pub fn generate_enum(
         // item, and trait impls inside it register globally on the enum
         // exactly as they would at module scope.
         crate::feature_gates::cfg_const_block(
-            generate_enum_serde(&name_ident),
+            generate_enum_serde(&name_ident, enum_desc),
             ctx.config.feature_gates().json,
         )
     } else {

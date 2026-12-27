@@ -742,6 +742,18 @@ fn main() {
         .compile()
         .expect("buffa_build failed for type_name_escapes.proto");
 
+    // Enum values named after variables of the generated code. JSON, text, lazy
+    // views and vtable reflection each have such variables.
+    buffa_build::Config::new()
+        .files(&["protos/enum_value_names.proto"])
+        .includes(&["protos/"])
+        .generate_json(true)
+        .generate_text(true)
+        .lazy_views(true)
+        .reflect_mode(buffa_build::ReflectMode::VTable)
+        .compile()
+        .expect("buffa_build failed for enum_value_names.proto");
+
     // Messages whose nested-types module gets a trailing underscore. Lazy
     // views are on so that every tree under `__buffa` is compiled, and
     // `Arbitrary` so that its derive expands beside the `arbitrary_` modules.

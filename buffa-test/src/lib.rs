@@ -555,6 +555,11 @@ pub mod keyword_collisions {
 }
 
 #[allow(clippy::derivable_impls, clippy::match_single_binding)]
+pub mod enum_value_names {
+    buffa::include_proto!("test.enum_value_names");
+}
+
+#[allow(clippy::derivable_impls, clippy::match_single_binding)]
 pub mod nested {
     buffa::include_proto!("test.nested");
 }

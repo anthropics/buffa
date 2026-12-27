@@ -2438,6 +2438,9 @@ fn references_deprecated(ctx: &CodeGenContext, msg: &DescriptorProto, proto_fqn:
 /// the guard to per-field statements would touch every statement builder in
 /// `impl_message.rs`.
 ///
+/// The same items hold the values of the message's enum fields in variables,
+/// so they also carry the [`field_binding_name_allow`] guard.
+///
 /// The impls and derives on a oneof enum sit in the oneof's module, which has a
 /// guard of its own (see [`has_deprecated_oneof_member`]). The exception is the
 /// table codec's `OneofEnum` impl, which `table_codec.rs` guards.
@@ -2446,11 +2449,26 @@ pub(crate) fn deprecated_field_allow(
     msg: &DescriptorProto,
     proto_fqn: &str,
 ) -> TokenStream {
+    let binding_name_allow = field_binding_name_allow(ctx, msg);
     if references_deprecated(ctx, msg, proto_fqn) {
-        quote! { #[allow(deprecated)] }
+        quote! { #[allow(deprecated)] #binding_name_allow }
     } else {
-        TokenStream::new()
+        binding_name_allow
     }
+}
+
+/// [`binding_name_allow`](crate::enumeration::binding_name_allow) for the
+/// closed enums that `msg` has fields of. An open enum needs no guard: its
+/// fields are `EnumValue<E>`, which is not the type that has the variants.
+pub(crate) fn field_binding_name_allow(ctx: &CodeGenContext, msg: &DescriptorProto) -> TokenStream {
+    let needed = msg
+        .field
+        .iter()
+        // The enum of a map field is the type of the entry's value.
+        .flat_map(|f| find_map_entry(msg, f).map_or(std::slice::from_ref(f), |entry| &entry.field))
+        .filter_map(|f| f.type_name.as_deref())
+        .any(|type_name| ctx.enum_has_binding_name(type_name));
+    crate::enumeration::binding_name_allow(needed)
 }
 
 /// Find the synthetic map-entry nested message for a map field.

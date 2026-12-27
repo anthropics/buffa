@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+  **Enum values can be named `v`, `e`, `val` or `value`.** The compiled code has variables with these names (`val` comes from rustc's expansion of `?`), and rustc rejects a variable named like a variant of its own type (E0170). This affected closed enums and, with JSON on, open ones with a value `v`.
+time: 2026-12-27T08:32:54.000000-05:00

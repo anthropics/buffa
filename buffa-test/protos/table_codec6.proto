@@ -9,6 +9,8 @@ enum Color {
   RED = 1;
   GREEN = 2;
   BLUE = 3;
+  // Named after a variable of the generated `OneofEnum` impl.
+  value = 10;
 }
 
 message Inner {
