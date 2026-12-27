@@ -12,7 +12,6 @@
 //! (e.g. one accepting a fractional-second precision the other rejects)
 //! would be a user-visible inconsistency.
 
-use crate::alloc::format;
 use crate::alloc::string::String;
 
 // ── Bounds ──────────────────────────────────────────────────────────────────
@@ -74,10 +73,23 @@ pub fn fmt_timestamp(secs: i64, nanos: i32) -> Result<String, &'static str> {
     let h = tod / 3600;
     let mi = (tod % 3600) / 60;
     let s = tod % 60;
-    let frac = fmt_nanos_min(nanos);
-    Ok(format!(
-        "{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}{frac}Z"
-    ))
+    // The ranges checked above bound each value to the width it is written in,
+    // so the casts are exact.
+    let mut out = String::with_capacity("9999-12-31T23:59:59.999999999Z".len());
+    push_padded(&mut out, y as u32, 4);
+    out.push('-');
+    push_padded(&mut out, u32::from(mo), 2);
+    out.push('-');
+    push_padded(&mut out, u32::from(d), 2);
+    out.push('T');
+    push_padded(&mut out, h as u32, 2);
+    out.push(':');
+    push_padded(&mut out, mi as u32, 2);
+    out.push(':');
+    push_padded(&mut out, s as u32, 2);
+    push_nanos_min(&mut out, nanos.unsigned_abs());
+    out.push('Z');
+    Ok(out)
 }
 
 /// Parse an RFC 3339 timestamp into unix `(seconds, nanos)`.
@@ -186,12 +198,14 @@ pub fn parse_timestamp(s: &str) -> Result<(i64, i32), &'static str> {
 pub fn fmt_duration(secs: i64, nanos: i32) -> Result<String, &'static str> {
     validate_duration(secs, nanos)?;
     let negative = secs < 0 || (secs == 0 && nanos < 0);
-    let abs_secs = secs.unsigned_abs();
-    let abs_nanos = nanos.unsigned_abs();
-    let sign = if negative { "-" } else { "" };
-    // `validate_duration` bounded `|nanos|` so the cast is provably safe.
-    let frac = fmt_nanos_min(i32::try_from(abs_nanos).expect("validated nanos fit in i32"));
-    Ok(format!("{sign}{abs_secs}{frac}s"))
+    let mut out = String::with_capacity("-315576000000.999999999s".len());
+    if negative {
+        out.push('-');
+    }
+    out.push_str(itoa::Buffer::new().format(secs.unsigned_abs()));
+    push_nanos_min(&mut out, nanos.unsigned_abs());
+    out.push('s');
+    Ok(out)
 }
 
 /// Parse a `"3.5s"`-style decimal seconds string into `(seconds, nanos)`.
@@ -262,19 +276,33 @@ pub fn validate_duration(secs: i64, nanos: i32) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Format `nanos` (0–999 999 999) as `"."`-prefixed fractional seconds
-/// with the minimal precision (3, 6, or 9 digits) that loses no information,
-/// or the empty string for zero.
-fn fmt_nanos_min(nanos: i32) -> String {
+/// Append `nanos` (0–999 999 999) as `"."`-prefixed fractional seconds with
+/// the minimal precision (3, 6, or 9 digits) that loses no information, or
+/// nothing for zero.
+fn push_nanos_min(out: &mut String, nanos: u32) {
     if nanos == 0 {
-        String::new()
-    } else if nanos % 1_000_000 == 0 {
-        format!(".{:03}", nanos / 1_000_000)
-    } else if nanos % 1_000 == 0 {
-        format!(".{:06}", nanos / 1_000)
-    } else {
-        format!(".{nanos:09}")
+        return;
     }
+    out.push('.');
+    if nanos % 1_000_000 == 0 {
+        push_padded(out, nanos / 1_000_000, 3);
+    } else if nanos % 1_000 == 0 {
+        push_padded(out, nanos / 1_000, 6);
+    } else {
+        push_padded(out, nanos, 9);
+    }
+}
+
+/// Append `value` as `width` decimal digits, with leading zeros. `value` must
+/// fit in `width` digits, and `width` is at most 9.
+fn push_padded(out: &mut String, mut value: u32, width: usize) {
+    let mut digits = [b'0'; 9];
+    for digit in digits[..width].iter_mut().rev() {
+        *digit = b'0' + (value % 10) as u8;
+        value /= 10;
+    }
+    debug_assert_eq!(value, 0, "value does not fit in {width} digits");
+    out.extend(digits[..width].iter().map(|&digit| char::from(digit)));
 }
 
 // ── FieldMask ───────────────────────────────────────────────────────────────
@@ -526,6 +554,67 @@ mod tests {
         for (secs, nanos, expected) in cases {
             assert_eq!(fmt_timestamp(secs, nanos).unwrap(), expected);
             assert_eq!(parse_timestamp(expected).unwrap(), (secs, nanos));
+        }
+    }
+
+    /// `nanos` with every number of significant digits, and leading zeros.
+    fn sample_nanos() -> impl Iterator<Item = i32> {
+        (0..9)
+            .flat_map(|zeros| [1, 9, 10, 120, 907].map(|n| n * 10_i64.pow(zeros)))
+            .chain([0, 999_999_999])
+            .filter(|n| *n < 1_000_000_000)
+            .map(|n| n as i32)
+    }
+
+    fn formatted_nanos(nanos: i32) -> String {
+        let digits = alloc::format!("{nanos:09}");
+        let width = [0, 3, 6, 9]
+            .into_iter()
+            .find(|&width| digits[width..].bytes().all(|b| b == b'0'))
+            .unwrap();
+        if width == 0 {
+            String::new()
+        } else {
+            alloc::format!(".{}", &digits[..width])
+        }
+    }
+
+    #[test]
+    fn timestamp_text_matches_padded_formatting() {
+        for step in 0..2_000 {
+            let secs = MIN_TIMESTAMP_SECS
+                + (MAX_TIMESTAMP_SECS - MIN_TIMESTAMP_SECS) / 1_999 * step
+                + step * 86_399;
+            let secs = secs.min(MAX_TIMESTAMP_SECS);
+            let (y, mo, d) = days_to_date(secs.div_euclid(86_400));
+            let tod = secs.rem_euclid(86_400);
+            let (h, mi, s) = (tod / 3_600, tod / 60 % 60, tod % 60);
+            for nanos in sample_nanos() {
+                let frac = formatted_nanos(nanos);
+                assert_eq!(
+                    fmt_timestamp(secs, nanos).unwrap(),
+                    alloc::format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}{frac}Z")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn duration_text_matches_padded_formatting() {
+        for secs in [0, 1, 59, 1_234_567, MAX_DURATION_SECS] {
+            for nanos in sample_nanos() {
+                let frac = formatted_nanos(nanos);
+                assert_eq!(
+                    fmt_duration(secs, nanos).unwrap(),
+                    alloc::format!("{secs}{frac}s")
+                );
+                if secs > 0 || nanos > 0 {
+                    assert_eq!(
+                        fmt_duration(-secs, -nanos).unwrap(),
+                        alloc::format!("-{secs}{frac}s")
+                    );
+                }
+            }
         }
     }
 

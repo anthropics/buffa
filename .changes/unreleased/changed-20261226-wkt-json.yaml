@@ -1,0 +1,5 @@
+kind: Changed
+body: |-
+    **runtime: `Timestamp` and `Duration` are written to JSON several times faster**, in generated messages, views and `DynamicMessage` (#965).
+    The text is now built in one allocation, and is the same as before.
+time: 2026-12-26T09:03:00+00:00
