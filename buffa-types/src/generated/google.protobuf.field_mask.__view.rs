@@ -261,15 +261,14 @@ impl<'a> ::buffa::MessageView<'a> for FieldMaskView<'a> {
         #[allow(unused_variables)]
         let view = self;
         let mut cur = cur;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::borrow_str(&mut cur)?;
                 ctx.register_element_memory(
-                    ::buffa::__private::element_footprint(&__elem),
+                    ::buffa::__private::view_element_footprint(
+                        &view.paths,
+                        |__owned: &super::super::FieldMask| &__owned.paths,
+                    ),
                 )?;
                 view.paths.push(__elem);
             }
@@ -518,7 +517,13 @@ const _: () = {
                     &bytes,
                     &options,
                 )
-                .expect("view re-encodes to bytes decodable against its own descriptor")
+                .unwrap_or_else(|_| {
+                    ::buffa_descriptor::reflect::DynamicMessage::bridge_decode_by_field(
+                        super::super::__buffa::reflect::descriptor_pool(),
+                        Self::__buffa_reflect_message_index(),
+                        &bytes,
+                    )
+                })
         }
     }
     impl<'a> ::buffa_descriptor::reflect::ReflectElement for FieldMaskView<'a> {

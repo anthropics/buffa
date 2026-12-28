@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use proc_macro2::TokenStream;
 use quote::quote;
 
+use crate::context::{CodeGenContext, MessageScope};
 use crate::generated::descriptor::{DescriptorProto, FileDescriptorProto};
 
 // ── Descriptor field numbers (from google/protobuf/descriptor.proto) ────────
@@ -194,19 +195,16 @@ fn fqn_join(package: &str, name: &str) -> String {
 /// Build `#[doc = "..."]` token stream attributes from an optional proto comment,
 /// resolving AIP-192 cross-references into rustdoc intra-doc links where possible.
 ///
-/// `scope_fqn` is the dotless FQN of the **enclosing proto type** whose lexical
-/// scope governs ref resolution — always the message or enum FQN, never the
-/// field/value/oneof's own FQN (e.g. `"google.example.v1.Book"` for a message
-/// comment, a field comment, or a oneof comment inside `Book`). Unresolvable
-/// refs and extern-crate types fall back to escaped-literal behaviour.
-pub(crate) fn doc_attrs_resolved(
-    comment: Option<&str>,
-    scope_fqn: &str,
-    type_map: &HashMap<String, String>,
-) -> TokenStream {
+/// `scope.proto_fqn` is the dotless FQN of the **enclosing proto type** whose
+/// lexical scope governs ref resolution — always the message or enum FQN, never
+/// the field/value/oneof's own FQN (e.g. `"google.example.v1.Book"` for a message
+/// comment, a field comment, or a oneof comment inside `Book`). `scope.nesting` is
+/// the depth of the module that the docs are emitted in. Unresolvable refs and
+/// extern-crate types fall back to escaped-literal behaviour.
+pub(crate) fn doc_attrs_resolved(comment: Option<&str>, scope: MessageScope<'_>) -> TokenStream {
     match comment {
         None => quote! {},
-        Some(text) => doc_lines_with_refs(text, scope_fqn, type_map),
+        Some(text) => doc_lines_with_refs(text, scope),
     }
 }
 
@@ -216,40 +214,24 @@ pub(crate) fn doc_attrs_resolved(
 pub(crate) fn doc_attrs_with_tag_resolved(
     comment: Option<&str>,
     tag: &str,
-    scope_fqn: &str,
-    type_map: &HashMap<String, String>,
+    scope: MessageScope<'_>,
 ) -> TokenStream {
     match comment {
-        None => doc_lines_with_refs(tag, scope_fqn, type_map),
+        None => doc_lines_with_refs(tag, scope),
         Some(text) => {
             // Render the two separately rather than concatenating first: the
             // comment is untrusted, and a code fence left open at its end
             // would otherwise swallow the tag into the code block. Rendering
             // the comment on its own closes any such fence before the tag.
-            let body = doc_lines_with_refs(text, scope_fqn, type_map);
-            let tag = doc_lines_with_refs(tag, scope_fqn, type_map);
+            let body = doc_lines_with_refs(text, scope);
+            let tag = doc_lines_with_refs(tag, scope);
             quote! { #body #[doc = ""] #tag }
         }
     }
 }
 
-/// Convert text into `#[doc = " ..."]` tokens — test helper with no proto context.
-/// Passes an empty type_map so all proto refs fall back to escaping.
-#[cfg(test)]
-fn doc_lines_to_tokens(text: &str) -> TokenStream {
-    doc_lines_impl(text, |line| {
-        sanitize_line_with_refs(line, "", &HashMap::new())
-    })
-}
-
-fn doc_lines_with_refs(
-    text: &str,
-    scope_fqn: &str,
-    type_map: &HashMap<String, String>,
-) -> TokenStream {
-    doc_lines_impl(text, |line| {
-        sanitize_line_with_refs(line, scope_fqn, type_map)
-    })
+fn doc_lines_with_refs(text: &str, scope: MessageScope<'_>) -> TokenStream {
+    doc_lines_impl(text, |line| sanitize_line_with_refs(line, scope))
 }
 
 /// Core line-by-line doc-comment formatter.
@@ -261,39 +243,54 @@ fn doc_lines_with_refs(
 /// closure.
 ///
 /// Fence open/close detection follows CommonMark: a closer must have at
-/// least the opener's tick count and no info string, and a marker indented
+/// least the opener's tick count and no info string, and an opener indented
 /// 4+ spaces is code rather than a fence. An unterminated fence is closed at
 /// the end of the comment, so it cannot swallow doc text emitted after it.
 fn doc_lines_impl<F: Fn(&str) -> String>(text: &str, sanitize: F) -> TokenStream {
-    let raw_lines: Vec<&str> = text.lines().collect();
+    // A bare carriage return ends a line in Markdown, and rustc rejects one in
+    // a doc comment.
+    let raw_lines: Vec<&str> = text.lines().flat_map(|line| line.split('\r')).collect();
     let mut lines: Vec<String> = Vec::with_capacity(raw_lines.len());
     let mut in_code_block = false;
     // The character and run length of the author's fence we are inside, if
-    // any — a closer must match both.
-    let mut open_fence: Option<(char, usize)> = None;
+    // any — a closer must match both — and the column it opens at.
+    let mut open_fence: Option<(char, usize, usize)> = None;
 
     for (idx, line) in raw_lines.iter().enumerate() {
-        if let Some(open) = open_fence {
+        if let Some((ch, len, column)) = open_fence {
             // Anything that does not close the fence (a shorter run, a
             // ```lang line, the other fence character) is fence content.
-            if fence_marker(line).is_some_and(|f| f.closes(open)) {
+            let text = line.trim_start_matches([' ', '\t']);
+            let indent = line.len() - text.len();
+            if indent < column + INDENT_COLUMNS
+                && fence_marker(text).is_some_and(|f| f.closes((ch, len)))
+            {
+                // Markdown removes up to `column` columns from every line of the
+                // fence, so it might read this marker as the closer. With an
+                // indent of at most three, it always does.
                 open_fence = None;
+                lines.push(" ".repeat(indent.clamp(column, 3)) + text.trim_end());
+            } else if indent < column && !text.is_empty() && !is_indented(line) {
+                // A list item around the fence would end here, and the fence
+                // with it.
+                lines.push(" ".repeat(column) + text);
+            } else {
+                lines.push(pad(line));
             }
-            lines.push(pad(line));
             continue;
         }
 
         if in_code_block {
-            if is_indented(line) {
+            if is_indented(line) && !is_blank(line) {
                 lines.push(pad(&strip_indent(line)));
                 continue;
             }
             // A blank line inside an indented block only closes it when no
             // more indented content follows.
-            if line.is_empty() {
+            if is_blank(line) {
                 let next_is_indented = raw_lines[idx + 1..]
                     .iter()
-                    .find(|l| !l.is_empty())
+                    .find(|l| !is_blank(l))
                     .is_some_and(|l| is_indented(l));
                 if next_is_indented {
                     lines.push(String::new());
@@ -305,17 +302,30 @@ fn doc_lines_impl<F: Fn(&str) -> String>(text: &str, sanitize: F) -> TokenStream
             // Fall through: this line still needs classifying.
         }
 
-        if let Some(fence) = fence_marker(line) {
-            open_fence = Some((fence.ch, fence.len));
-            let run = fence.ch.to_string().repeat(fence.len);
-            let info = fence_info(fence.info);
-            lines.push(pad(&format!("{}{run}{info}", fence.indent)));
+        if is_blank(line) {
+            lines.push(String::new());
+        } else if let Some(fence) = fence_marker(line) {
+            let column = fence.indent.len().max(1);
+            open_fence = Some((fence.ch, fence.len, column));
+            lines.push(fence.opener(column));
         } else if is_indented(line) {
             lines.push(" ```text".to_string());
             in_code_block = true;
             lines.push(pad(&strip_indent(line)));
-        } else if line.is_empty() {
-            lines.push(String::new());
+        } else if let Some(start) = list_item_code(line) {
+            // An escaped marker starts a plain paragraph.
+            let (marker, code) = line.split_at(start);
+            let escape = marker.find(LIST_MARKERS).unwrap_or_default();
+            let marker = format!("{}\\{}", &marker[..escape], &marker[escape..]);
+            if let Some(fence) = fence_marker(code) {
+                // On a line of its own, the fence still ends at its closer.
+                let column = start.min(3);
+                open_fence = Some((fence.ch, fence.len, column));
+                lines.push(pad(marker.trim_end()));
+                lines.push(fence.opener(column));
+            } else {
+                lines.push(pad(&(marker + &sanitize(code))));
+            }
         } else {
             lines.push(pad(&sanitize(line)));
         }
@@ -324,11 +334,11 @@ fn doc_lines_impl<F: Fn(&str) -> String>(text: &str, sanitize: F) -> TokenStream
     if in_code_block {
         lines.push(" ```".to_string());
     }
-    if let Some((ch, len)) = open_fence {
+    if let Some((ch, len, column)) = open_fence {
         // An unterminated fence would swallow every doc line emitted after
         // the comment; close it with a matching fence.
         let closer = ch.to_string().repeat(len);
-        lines.push(format!(" {closer}"));
+        lines.push(" ".repeat(column) + &closer);
     }
 
     quote! { #( #[doc = #lines] )* }
@@ -343,6 +353,32 @@ fn pad(line: &str) -> String {
         line.to_string()
     } else {
         format!(" {line}")
+    }
+}
+
+/// What ends a list marker: a bullet, or the delimiter after a number.
+const LIST_MARKERS: [char; 5] = ['-', '+', '*', '.', ')'];
+
+/// Where the code starts, if `line` opens a list item whose first content is a
+/// code block, which rustdoc would compile.
+fn list_item_code(line: &str) -> Option<usize> {
+    let mut text = line.trim_start();
+    loop {
+        let item = text
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .strip_prefix(LIST_MARKERS)?;
+        text = item.trim_start();
+        // Code starts five columns after the marker, and a tab spans up to four.
+        let gap = &item[..item.len() - text.len()];
+        if gap.is_empty() {
+            return None;
+        }
+        if gap.len() > INDENT_COLUMNS
+            || gap.len() > 1 && gap.contains('\t')
+            || fence_marker(text).is_some()
+        {
+            return Some(line.len() - text.len());
+        }
     }
 }
 
@@ -374,6 +410,12 @@ fn is_indented(line: &str) -> bool {
     indent_split(line, INDENT_COLUMNS).is_some()
 }
 
+/// A blank line: empty, or only spaces and tabs (CommonMark). protoc keeps
+/// the text after `//`, so `// ` with a trailing space arrives as `" "`.
+fn is_blank(line: &str) -> bool {
+    line.chars().all(|c| c == ' ' || c == '\t')
+}
+
 /// Remove one level of code-block indentation, but keep it on a line that
 /// would otherwise read as a fence marker — inside the synthetic
 /// ```` ```text ```` fence a de-indented ```` ``` ```` run would close it
@@ -384,7 +426,10 @@ fn strip_indent(line: &str) -> String {
     };
     let stripped = &line[offset..];
     if stripped.trim_start().starts_with("```") {
-        line.to_string()
+        // rustdoc removes the column that every line starts with, and four must
+        // remain.
+        let column = if is_indented(&line[1..]) { "" } else { " " };
+        format!("{column}{line}")
     } else {
         stripped.to_string()
     }
@@ -434,6 +479,13 @@ struct Fence<'a> {
 }
 
 impl Fence<'_> {
+    /// The line that opens this fence at `column`, with an info string that
+    /// rustdoc does not compile.
+    fn opener(&self, column: usize) -> String {
+        let run = self.ch.to_string().repeat(self.len);
+        format!("{}{run}{}", " ".repeat(column), fence_info(self.info))
+    }
+
     /// Whether this marker closes `open` — same character, a run at least as
     /// long, and nothing but spaces or tabs after it (CommonMark).
     fn closes(&self, open: (char, usize)) -> bool {
@@ -457,6 +509,11 @@ impl Fence<'_> {
 /// - `ignore-<target>` tokens are dropped. rustdoc reads them as a target
 ///   *list* that replaces a plain `ignore`, so the block would still be
 ///   compiled for every other target.
+/// - a token with other punctuation is dropped. It can be part of a comment
+///   (`(…)`), an attribute (`{…}`) or a quoted token, where rustdoc would not
+///   see an `ignore`, or have an escape that hides an `ignore-<target>`.
+/// - a token that starts with `.`, `+` or `#` is dropped, because rustdoc warns
+///   about it.
 /// - a bare `ignore` is then ensured. It is the only attribute that
 ///   reliably stops compilation: `no_run` still type-checks,
 ///   `should_panic` runs, and `compile_fail` merely inverts the verdict.
@@ -472,7 +529,11 @@ fn fence_info(info: &str) -> String {
     for tok in info.split([',', ' ', '\t']).filter(|t| !t.is_empty()) {
         if tok.starts_with("ignore-") {
             dropped_target_ignore = true;
-        } else {
+        } else if !tok.starts_with(['.', '+', '#'])
+            && tok
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-+#.".contains(c))
+        {
             tokens.push(tok);
         }
     }
@@ -495,13 +556,8 @@ fn fence_info(info: &str) -> String {
 
 /// Sanitize one prose line of proto comment text for rustdoc, resolving
 /// AIP-192 cross-references into intra-doc links where possible and escaping
-/// everything else. `scope_fqn` and `type_map` may be empty for test-only callers
-/// that just need the base escaping behaviour.
-fn sanitize_line_with_refs(
-    line: &str,
-    scope_fqn: &str,
-    type_map: &HashMap<String, String>,
-) -> String {
+/// everything else.
+fn sanitize_line_with_refs(line: &str, scope: MessageScope<'_>) -> String {
     let bytes = line.as_bytes();
     let mut out = String::with_capacity(line.len());
     let mut i = 0;
@@ -537,7 +593,7 @@ fn sanitize_line_with_refs(
                     out.push_str(&line[i..=end]);
                     i = end + 1;
                 } else if let Some((display, ref_target, end)) = find_ref_link(bytes, i, line) {
-                    match resolve_proto_ref(display, ref_target, scope_fqn, type_map) {
+                    match resolve_proto_ref(display, ref_target, scope) {
                         Some(resolved) => out.push_str(&resolved),
                         None => {
                             out.push_str("\\[");
@@ -744,71 +800,15 @@ fn escape_angle_brackets(s: &str) -> String {
     out
 }
 
-/// Escape keyword segments in a `::` -separated Rust path for use in a
-/// rustdoc intra-doc link string (e.g. `google::type::LatLng` →
-/// `google::r#type::LatLng`). Type-map values are crate-relative and do not
-/// contain `super`/`self`/`crate`, so `escape_mod_ident` is safe to apply to
-/// every segment.
-fn escape_path_for_link(path: &str) -> String {
-    if !path.split("::").any(crate::idents::is_rust_keyword) {
-        return path.to_owned();
-    }
-    path.split("::")
-        .map(crate::idents::escape_mod_ident)
-        .collect::<Vec<_>>()
-        .join("::")
-}
-
-/// Whether rustdoc would already resolve `display` to `rust_path` from the
-/// documented type's module, making an explicit `(crate::…)` target redundant.
-fn rustdoc_label_resolves_to_path(
-    display: &str,
-    rust_path: &str,
-    scope_fqn: &str,
-    type_map: &HashMap<String, String>,
-) -> bool {
-    let last = rust_path.rsplit("::").next().unwrap_or(rust_path);
-    // A path that ends in a keyword is written `r#name`; the bare `[name]`
-    // label would not resolve, so it keeps the escaped explicit target. A
-    // generated type never has such a name (`escape_type_name`), but an
-    // exact `extern_path` entry can map a type to one.
-    if display.trim() != last || crate::idents::is_rust_keyword(last) {
-        return false;
-    }
-    let Some(scope_path) = type_map.get(&format!(".{scope_fqn}")) else {
-        return false;
-    };
-    rust_parent_module(scope_path) == rust_parent_module(rust_path)
-}
-
-fn rust_parent_module(path: &str) -> &str {
-    path.rsplit_once("::")
-        .map(|(parent, _)| parent)
-        .unwrap_or("")
-}
-
-/// Returns `true` for Rust paths that cannot be linked by prepending `crate::`.
-///
-/// `::` paths are global (extern crate) paths. `crate::`-prefixed values are
-/// rejected because the link is constructed as `crate::{p}`, which would
-/// mangle to `crate::crate::...` for an already-prefixed value. Mirrors the
-/// corresponding check in `context.rs`.
-fn is_extern_path(rust_path: &str) -> bool {
-    rust_path.starts_with("::") || rust_path.starts_with("crate::")
-}
-
-/// Returns the Rust path from `type_map` for `type_ref` resolved from `scope_fqn`.
+/// Returns the name, as in `ctx.type_map`, of the type that `type_ref` means in
+/// `scope_fqn`.
 ///
 /// Tries fully-qualified first (`".{type_ref}"`), then walks up the scope
 /// components stripping one segment at a time (proto lexical scoping).
-fn resolve_type_fqn<'m>(
-    type_ref: &str,
-    scope_fqn: &str,
-    type_map: &'m HashMap<String, String>,
-) -> Option<&'m str> {
+fn resolve_type_fqn(type_ref: &str, scope_fqn: &str, ctx: &CodeGenContext<'_>) -> Option<String> {
     let fq_key = format!(".{type_ref}");
-    if let Some(path) = type_map.get(&fq_key) {
-        return Some(path.as_str());
+    if ctx.type_map.contains_key(&fq_key) {
+        return Some(fq_key);
     }
     if scope_fqn.is_empty() {
         return None;
@@ -816,8 +816,8 @@ fn resolve_type_fqn<'m>(
     let mut scope = scope_fqn;
     loop {
         let candidate = format!(".{scope}.{type_ref}");
-        if let Some(path) = type_map.get(&candidate) {
-            return Some(path.as_str());
+        if ctx.type_map.contains_key(&candidate) {
+            return Some(candidate);
         }
         match scope.rfind('.') {
             Some(pos) => scope = &scope[..pos],
@@ -829,22 +829,12 @@ fn resolve_type_fqn<'m>(
 
 /// Try to resolve an AIP-192 cross-reference into a rustdoc inline link string.
 ///
-/// Returns `Some("[display]")` or `Some("[display](crate::rust::path)")` on
-/// success, or `None` if the ref cannot be resolved (caller falls back to
-/// escaping). Same-module labels that already resolve omit the explicit
-/// destination so rustdoc does not fire `redundant_explicit_links`.
-///
-/// `scope_fqn` is the dotless FQN of the **enclosing proto type** (message or
-/// enum) — never a field/value/oneof FQN. `ref_target` may be empty for the
-/// implied form `[display][]`.
-///
-/// Unlinkable paths (see [`is_extern_path`]) return `None`.
-fn resolve_proto_ref(
-    display: &str,
-    ref_target: &str,
-    scope_fqn: &str,
-    type_map: &HashMap<String, String>,
-) -> Option<String> {
+/// Returns `Some("[display]")` or `Some("[display](super::path)")` on success, or
+/// `None` if the ref cannot be resolved or names a type of another crate (caller
+/// falls back to escaping). The path is relative, so it works wherever the
+/// generated code is mounted. `ref_target` may be empty for the implied form
+/// `[display][]`.
+fn resolve_proto_ref(display: &str, ref_target: &str, scope: MessageScope<'_>) -> Option<String> {
     let effective_ref = if ref_target.is_empty() {
         display.trim()
     } else {
@@ -854,26 +844,22 @@ fn resolve_proto_ref(
         return None;
     }
 
-    if let Some(rust_path) = resolve_type_fqn(effective_ref, scope_fqn, type_map) {
-        if is_extern_path(rust_path) {
-            return None;
-        }
-        let d = escape_angle_brackets(display);
-        // rustdoc::redundant_explicit_links: `[Mixin](crate::pkg::Mixin)` on a
-        // type in the same module is a deny-warnings failure, because the
-        // label already resolves there. Generated modules glob-import
-        // ancestors (`use super::*`), so `[Mixin]` still works on views
-        // nested under `__buffa::view`. Cross-module targets and labels
-        // that are not the last path segment (e.g. `google.protobuf.Type`)
-        // keep the explicit destination.
-        if rustdoc_label_resolves_to_path(display, rust_path, scope_fqn, type_map) {
-            return Some(format!("[{d}]"));
-        }
-        let p = escape_path_for_link(rust_path);
-        return Some(format!("[{d}](crate::{p})"));
+    let fqn = resolve_type_fqn(effective_ref, scope.proto_fqn, scope.ctx)?;
+    let target = scope
+        .ctx
+        .rust_type_relative_split(&fqn, scope.current_package, scope.nesting)?;
+    if target.is_extern {
+        return None;
     }
-
-    None
+    let d = escape_angle_brackets(display);
+    // No `r#` on keywords: rustdoc takes its `#` for the start of a URL fragment.
+    let path = target.within_package;
+    Some(match target.to_package.as_str() {
+        "" if display.trim_matches([' ', '`']) == path => format!("[{d}]"),
+        // Without `self::`, `Hash` could also mean the derive macro.
+        "" => format!("[{d}](self::{path})"),
+        package => format!("[{d}]({package}::{path})"),
+    })
 }
 
 /// If `bytes[start..]` is `<http(s)://…>`, return the index of the `>`.
@@ -912,7 +898,7 @@ fn find_bare_url_end(bytes: &[u8], start: usize) -> Option<usize> {
 ///
 /// Leading newlines and trailing whitespace are stripped, but leading
 /// spaces on the first content line are preserved so that indented code
-/// blocks survive for the fencing heuristic in [`doc_lines_to_tokens`].
+/// blocks survive for the fencing heuristic in [`doc_lines_impl`].
 ///
 /// When multiple parts (detached, leading, trailing) are present they are
 /// joined with a blank line. If an indented code block spans across parts,
@@ -960,6 +946,7 @@ mod tests {
         EnumDescriptorProto, EnumValueDescriptorProto, FieldDescriptorProto, OneofDescriptorProto,
         SourceCodeInfo,
     };
+    use crate::CodeGenConfig;
 
     fn make_location(path: Vec<i32>, leading: Option<&str>, trailing: Option<&str>) -> Location {
         Location {
@@ -1249,10 +1236,52 @@ mod tests {
         assert_eq!(map.get("Root.id").map(|s| s.as_str()), Some("The id."));
     }
 
-    // --- doc_lines_to_tokens -----------------------------------------------
+    // --- doc_lines_impl ----------------------------------------------------
+
+    /// Call `f` with the scope `proto_fqn`, at the root of the generated code.
+    fn with_scope<R>(
+        proto_fqn: &str,
+        types: &HashMap<String, String>,
+        f: impl FnOnce(MessageScope<'_>) -> R,
+    ) -> R {
+        let config = CodeGenConfig::default();
+        let mut ctx = CodeGenContext::new(&[], &config, &[]);
+        ctx.type_map = types.clone();
+        f(MessageScope {
+            ctx: &ctx,
+            current_package: "",
+            proto_fqn,
+            features: &crate::features::for_file(&FileDescriptorProto::default()),
+            nesting: 0,
+        })
+    }
+
+    fn resolve_proto_ref(
+        display: &str,
+        ref_target: &str,
+        proto_fqn: &str,
+        types: &HashMap<String, String>,
+    ) -> Option<String> {
+        with_scope(proto_fqn, types, |scope| {
+            super::resolve_proto_ref(display, ref_target, scope)
+        })
+    }
+
+    fn sanitize_line_with_refs(
+        line: &str,
+        proto_fqn: &str,
+        types: &HashMap<String, String>,
+    ) -> String {
+        with_scope(proto_fqn, types, |scope| {
+            super::sanitize_line_with_refs(line, scope)
+        })
+    }
 
     fn doc_tokens(text: &str) -> String {
-        doc_lines_to_tokens(text).to_string()
+        doc_lines_impl(text, |line| {
+            sanitize_line_with_refs(line, "", &HashMap::new())
+        })
+        .to_string()
     }
 
     #[test]
@@ -1288,6 +1317,27 @@ mod tests {
         assert_eq!(
             fence_count, 2,
             "one open + one close, not two blocks: {out}"
+        );
+    }
+
+    #[test]
+    fn test_doc_whitespace_only_line_within_indented_block_keeps_fence_open() {
+        // protoc keeps everything after `//`, so a `// ` separator line with
+        // a trailing space arrives as " ". CommonMark reads a line of spaces
+        // and tabs as blank, so it must not split the block in two.
+        for blank in [" ", "   ", "\t", "      "] {
+            let out = doc_tokens(&format!("    line1\n{blank}\n    line2"));
+            assert_eq!(out.matches("```").count(), 2, "{blank:?}: {out}");
+        }
+    }
+
+    #[test]
+    fn test_doc_whitespace_only_line_does_not_open_indented_block() {
+        // A blank line of four or more spaces is not indented code.
+        let out = doc_tokens("Foo.\n      \nBar.");
+        assert_eq!(
+            out,
+            "# [doc = \" Foo.\"] # [doc = \"\"] # [doc = \" Bar.\"]"
         );
     }
 
@@ -1509,7 +1559,7 @@ mod tests {
         let result = resolve_proto_ref("Book", "google.example.v1.Book", "any.scope", &map);
         assert_eq!(
             result.as_deref(),
-            Some("[Book](crate::google::example::v1::Book)")
+            Some("[Book](self::google::example::v1::Book)")
         );
     }
 
@@ -1523,7 +1573,7 @@ mod tests {
         let result = resolve_proto_ref("Genre", "Genre", "google.example.v1.Book", &map);
         assert_eq!(
             result.as_deref(),
-            Some("[Genre](crate::google::example::v1::Genre)")
+            Some("[Genre](self::google::example::v1::Genre)")
         );
     }
 
@@ -1537,23 +1587,8 @@ mod tests {
         let result = resolve_proto_ref("Book", "", "google.example.v1.Library", &map);
         assert_eq!(
             result.as_deref(),
-            Some("[Book](crate::google::example::v1::Book)")
+            Some("[Book](self::google::example::v1::Book)")
         );
-    }
-
-    #[test]
-    fn test_resolve_proto_ref_same_module_omits_explicit_target() {
-        let mut map = HashMap::new();
-        map.insert(
-            ".google.protobuf.Api".into(),
-            "google::protobuf::Api".into(),
-        );
-        map.insert(
-            ".google.protobuf.Mixin".into(),
-            "google::protobuf::Mixin".into(),
-        );
-        let result = resolve_proto_ref("Mixin", "", "google.protobuf.Api", &map);
-        assert_eq!(result.as_deref(), Some("[Mixin]"));
     }
 
     #[test]
@@ -1575,7 +1610,7 @@ mod tests {
         );
         assert_eq!(
             result.as_deref(),
-            Some("[google.protobuf.Type](crate::google::protobuf::Type)")
+            Some("[google.protobuf.Type](self::google::protobuf::Type)")
         );
     }
 
@@ -1593,19 +1628,8 @@ mod tests {
         let result = resolve_proto_ref("Kind", "", "google.protobuf.Field", &map);
         assert_eq!(
             result.as_deref(),
-            Some("[Kind](crate::google::protobuf::field::Kind)")
+            Some("[Kind](self::google::protobuf::field::Kind)")
         );
-    }
-
-    #[test]
-    fn test_resolve_proto_ref_keyword_name_keeps_escaped_explicit_target() {
-        // A path ending in `type` is written `r#type`; a bare `[type]` label
-        // would not resolve, so the same-module shortcut must not apply.
-        let mut map = HashMap::new();
-        map.insert(".pkg.type".into(), "pkg::type".into());
-        map.insert(".pkg.Book".into(), "pkg::Book".into());
-        let result = resolve_proto_ref("type", "", "pkg.Book", &map);
-        assert_eq!(result.as_deref(), Some("[type](crate::pkg::r#type)"));
     }
 
     #[test]
@@ -1616,7 +1640,7 @@ mod tests {
         map.insert(".pkg.type".into(), "pkg::type_".into());
         map.insert(".pkg.Book".into(), "pkg::Book".into());
         let result = resolve_proto_ref("type", "", "pkg.Book", &map);
-        assert_eq!(result.as_deref(), Some("[type](crate::pkg::type_)"));
+        assert_eq!(result.as_deref(), Some("[type](self::pkg::type_)"));
     }
 
     #[test]
@@ -1660,15 +1684,13 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_proto_ref_keyword_segment_escaped() {
-        // Package `google.type` → path `google::type::LatLng`; `type` must be
-        // escaped to `r#type` so rustdoc can resolve the intra-doc link.
+    fn test_resolve_proto_ref_keyword_segment_is_not_raw() {
         let mut map = HashMap::new();
         map.insert(".google.type.LatLng".into(), "google::type::LatLng".into());
         let result = resolve_proto_ref("LatLng", "google.type.LatLng", "my.pkg.Msg", &map);
         assert_eq!(
             result.as_deref(),
-            Some("[LatLng](crate::google::r#type::LatLng)")
+            Some("[LatLng](self::google::type::LatLng)")
         );
     }
 
@@ -1701,7 +1723,7 @@ mod tests {
             &map,
         );
         assert!(
-            out.contains("[Book](crate::google::example::v1::Book)"),
+            out.contains("[Book](self::google::example::v1::Book)"),
             "got: {out}"
         );
     }
@@ -1724,7 +1746,7 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(".my.pkg.Foo".into(), "my::pkg::Foo".into());
         let out = sanitize_line_with_refs("See [Foo][].", "my.pkg.Bar", &map);
-        assert!(out.contains("[Foo](crate::my::pkg::Foo)"), "got: {out}");
+        assert!(out.contains("[Foo](self::my::pkg::Foo)"), "got: {out}");
     }
 
     #[test]
@@ -1734,7 +1756,7 @@ mod tests {
         map.insert(".my.pkg.Foo".into(), "my::pkg::Foo".into());
         // Resolved: display gets < > escaped.
         let out = sanitize_line_with_refs("[Foo<T>][my.pkg.Foo]", "my.pkg.Bar", &map);
-        assert_eq!(out, r"[Foo\<T\>](crate::my::pkg::Foo)");
+        assert_eq!(out, r"[Foo\<T\>](self::my::pkg::Foo)");
         // Fallback: display also gets < > escaped.
         let out2 = sanitize_line_with_refs("[Foo<T>][unknown.Type]", "my.pkg.Bar", &HashMap::new());
         assert_eq!(out2, r"\[Foo\<T\>\]\[unknown.Type\]");
@@ -1747,7 +1769,7 @@ mod tests {
         let mut map = HashMap::new();
         map.insert(".my.pkg.Foo".into(), "my::pkg::Foo".into());
         let out = sanitize_line_with_refs("[`Option<T>`][my.pkg.Foo]", "my.pkg.Bar", &map);
-        assert_eq!(out, "[`Option<T>`](crate::my::pkg::Foo)");
+        assert_eq!(out, "[`Option<T>`](self::my::pkg::Foo)");
         // Fallback: backtick span inside display still preserved.
         let out2 =
             sanitize_line_with_refs("[`Option<T>`][unknown.Type]", "my.pkg.Bar", &HashMap::new());
@@ -1810,6 +1832,16 @@ mod tests {
             // inert for them, and uniformity beats classifying.
             ("json", "json,ignore"),
             ("proto", "proto,ignore"),
+            // rustdoc would not see these as a plain `ignore`.
+            ("rust (do not ignore errors)", "rust,not,ignore"),
+            ("rust {a ignore b}", "rust,ignore"),
+            ("rust \"a ignore b\"", "rust,ignore"),
+            ("rust ignore\\-wasm32", "rust,ignore"),
+            ("rust ignore&#45;wasm32", "rust,ignore"),
+            ("{.rust}", "text"),
+            // rustdoc warns about these.
+            (".json", "text"),
+            ("c++ +a #b", "c++,ignore"),
         ];
         for (info, expected) in cases {
             assert_eq!(fence_info(info), expected, "info string: {info:?}");
@@ -1852,13 +1884,10 @@ mod tests {
         // The tag is rendered separately from the comment, so a fence the
         // author left open cannot pull "Field 1: `name`" into the code
         // block (and out of the rendered docs).
-        let out = doc_attrs_with_tag_resolved(
-            Some("Example:\n```\nfoo"),
-            "Field 1: `name`",
-            "",
-            &HashMap::new(),
-        )
-        .to_string();
+        let out = with_scope("", &HashMap::new(), |scope| {
+            doc_attrs_with_tag_resolved(Some("Example:\n```\nfoo"), "Field 1: `name`", scope)
+                .to_string()
+        });
         let fence_close = out.find("# [doc = \" ```\"]").expect("synthetic closer");
         let tag = out.find("Field 1").expect("tag emitted");
         assert!(
@@ -1913,15 +1942,60 @@ mod tests {
         );
     }
 
+    /// The attributes that `lines` are emitted as.
+    fn doc_attrs(lines: &[&str]) -> String {
+        quote! { #( #[doc = #lines] )* }.to_string()
+    }
+
+    #[test]
+    fn test_code_after_list_marker_becomes_prose() {
+        // rustdoc compiles a code block that a list item starts with.
+        assert_eq!(doc_tokens(" 1.     x"), doc_attrs(&[" 1\\.     x"]));
+    }
+
+    #[test]
+    fn test_fence_after_list_marker_moves_to_next_line() {
+        assert_eq!(
+            doc_tokens(" - ```json\n   {}\n   ```\n b"),
+            doc_attrs(&[" \\-", "   ```json,ignore", "   {}", "   ```", " b"])
+        );
+    }
+
+    #[test]
+    fn test_dedented_line_stays_in_fence_of_list_item() {
+        // At its own column, `b` would end the list item and the fence.
+        assert_eq!(
+            doc_tokens(" - a\n   ```\n b\n ```\n c"),
+            doc_attrs(&[" - a", "   ```text", "   b", "   ```", " c"])
+        );
+    }
+
+    #[test]
+    fn test_marker_indented_by_three_closes_fence() {
+        // rustdoc removes the space that every line starts with.
+        assert_eq!(
+            doc_tokens(" ```\n a\n    ```\n b"),
+            doc_attrs(&[" ```text", " a", "   ```", " b"])
+        );
+    }
+
+    #[test]
+    fn test_carriage_return_ends_line() {
+        assert_eq!(
+            doc_tokens(" a\r     b"),
+            doc_attrs(&[" a", " ```text", " b", " ```"])
+        );
+    }
+
     #[test]
     fn test_indented_fence_marker_is_code_not_fence() {
         // CommonMark: a marker indented 4+ spaces is an indented code block.
         // The marker keeps its indentation inside the synthetic `text`
-        // fence, so it cannot close it early.
+        // fence, even behind rustdoc's unindent, so it cannot close it early.
         let out = doc_tokens("    ```\n    x");
         assert!(out.contains("\" ```text\""), "expected text fence: {out}");
         assert!(
-            out.contains("\"    ```\""),
+            out.contains("\"     ```\""),
             "marker kept indented, as content: {out}"
         );
     }

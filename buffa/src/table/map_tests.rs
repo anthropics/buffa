@@ -6,7 +6,7 @@ use super::*;
 use crate::alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
 use crate::bytes::Buf;
 use crate::encoding::{
-    check_wire_type, decode_unknown_field, encode_varint, skip_field_depth, Tag, WireType,
+    decode_unknown_field, encode_varint, skip_field_depth, Tag, WireType,
 };
 use crate::map_codec::{
     self, BytesVec, ClosedEnum, Double, Fixed32, Fixed64, Int32, Int64, OpenEnum, Sint32, Sint64,
@@ -269,10 +269,10 @@ impl Message for Reference {
         ctx: DecodeContext<'_>,
     ) -> Result<(), DecodeError> {
         let m = &mut self.0;
-        let number = tag.field_number();
-        if (1..=9).contains(&number) || number == 300 {
-            check_wire_type(tag, WireType::LengthDelimited)?;
-        }
+        let number = match tag.wire_type() {
+            WireType::LengthDelimited => tag.field_number(),
+            _ => 0,
+        };
         match number {
             1 => map_codec::merge_entry::<Str, Int32, _>(&mut m.by_name, buf, ctx),
             2 => map_codec::merge_entry::<Int32, map_codec::Msg<Item>, _>(&mut m.items, buf, ctx),
@@ -329,8 +329,7 @@ impl Message for ReferenceLossy {
         buf: &mut impl Buf,
         ctx: DecodeContext<'_>,
     ) -> Result<(), DecodeError> {
-        if tag.field_number() == 3 {
-            check_wire_type(tag, WireType::LengthDelimited)?;
+        if tag == Tag::new(3, WireType::LengthDelimited) {
             map_codec::merge_entry::<Uint64, ClosedEnum<Color>, _>(&mut self.0.closed, buf, ctx)
         } else {
             skip_field_depth(tag, buf, ctx.depth())
@@ -608,8 +607,8 @@ fn a_wrong_wire_type_inside_an_entry_is_an_error() {
     for entry in [vf(1, 1), ld(2, b"x"), cat(&[&ld(1, b"k"), &ld(2, b"x")])] {
         assert!(assert_same(&ld(1, &entry)).is_err());
     }
-    // The entry itself as a varint.
-    assert!(assert_same(&vf(1, 1)).is_err());
+    // The entry itself as a varint is an unknown field.
+    assert!(assert_same(&vf(1, 1)).is_ok());
 }
 
 #[test]

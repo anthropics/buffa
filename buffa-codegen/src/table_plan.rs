@@ -174,6 +174,10 @@ pub(crate) fn table_fields<'a>(
     {
         return Err(same("uses the MessageSet wire format"));
     }
+    // The table reads a field with an unexpected wire type as an unknown field.
+    if ctx.config.reject_wire_type_mismatch {
+        return Err(same("is generated with reject_wire_type_mismatch"));
+    }
     // With JSON and extension ranges the unknown fields sit in a wrapper
     // struct that the table cannot address as `UnknownFields`.
     if ctx.config.generate_json

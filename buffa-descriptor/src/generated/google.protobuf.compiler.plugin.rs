@@ -3,7 +3,7 @@
 
 /// The version number of protocol compiler.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct Version {
@@ -61,8 +61,15 @@ impl ::core::fmt::Debug for Version {
     }
 }
 impl Version {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/google.protobuf.compiler.Version";
@@ -166,39 +173,23 @@ impl ::buffa::Message for Version {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::Varint) => {
                 self.major = ::core::option::Option::Some(
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (2u32, ::buffa::encoding::WireType::Varint) => {
                 self.minor = ::core::option::Option::Some(
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (3u32, ::buffa::encoding::WireType::Varint) => {
                 self.patch = ::core::option::Option::Some(
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (4u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(
                     self.suffix.get_or_insert_with(::buffa::alloc::string::String::new),
                     buf,
@@ -278,6 +269,94 @@ impl ::buffa::text::TextFormat for Version {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for Version {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut Version);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct Version")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 4usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        "major" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "major",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.major, ::core::option::Option < i32 >,
+                                ::buffa::json_helpers::opt_int32::deserialize
+                            );
+                        }
+                        "minor" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "minor",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.minor, ::core::option::Option < i32 >,
+                                ::buffa::json_helpers::opt_int32::deserialize
+                            );
+                        }
+                        "patch" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "patch",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.patch, ::core::option::Option < i32 >,
+                                ::buffa::json_helpers::opt_int32::deserialize
+                            );
+                        }
+                        "suffix" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "suffix",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.suffix,
+                            )?;
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct(
+            "Version",
+            &["major", "minor", "patch", "suffix"],
+            __visitor,
+        )
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for Version {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -308,7 +387,7 @@ pub const __VERSION_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buffa::ty
 };
 /// An encoded CodeGeneratorRequest is written to the plugin's stdin.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct CodeGeneratorRequest {
@@ -412,8 +491,15 @@ impl ::core::fmt::Debug for CodeGeneratorRequest {
     }
 }
 impl CodeGeneratorRequest {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/google.protobuf.compiler.CodeGeneratorRequest";
@@ -532,23 +618,15 @@ impl ::buffa::Message for CodeGeneratorRequest {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let __elem = ::buffa::types::decode_string(buf)?;
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&__elem),
                 )?;
                 self.file_to_generate.push(__elem);
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(
                     self
                         .parameter
@@ -556,22 +634,14 @@ impl ::buffa::Message for CodeGeneratorRequest {
                     buf,
                 )?;
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (3u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::Message::merge_length_delimited(
                     self.compiler_version.get_or_insert_default(),
                     buf,
                     ctx,
                 )?;
             }
-            15u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (15u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -579,11 +649,7 @@ impl ::buffa::Message for CodeGeneratorRequest {
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
                 self.proto_file.push(elem);
             }
-            17u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (17u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -696,6 +762,117 @@ impl ::buffa::text::TextFormat for CodeGeneratorRequest {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for CodeGeneratorRequest {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut CodeGeneratorRequest);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct CodeGeneratorRequest")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 5usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        "fileToGenerate" | "file_to_generate" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "fileToGenerate",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.file_to_generate, ::buffa::alloc::vec::Vec <
+                                ::buffa::alloc::string::String >,
+                                ::buffa::json_helpers::null_as_default
+                            );
+                        }
+                        "parameter" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "parameter",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.parameter,
+                            )?;
+                        }
+                        "protoFile" | "proto_file" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "protoFile",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.proto_file, ::buffa::alloc::vec::Vec <
+                                super::FileDescriptorProto >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "sourceFileDescriptors" | "source_file_descriptors" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "sourceFileDescriptors",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.source_file_descriptors, ::buffa::alloc::vec::Vec <
+                                super::FileDescriptorProto >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "compilerVersion" | "compiler_version" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "compilerVersion",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.compiler_version,
+                            )?;
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct(
+            "CodeGeneratorRequest",
+            &[
+                "fileToGenerate",
+                "file_to_generate",
+                "parameter",
+                "protoFile",
+                "proto_file",
+                "sourceFileDescriptors",
+                "source_file_descriptors",
+                "compilerVersion",
+                "compiler_version",
+            ],
+            __visitor,
+        )
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for CodeGeneratorRequest {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -726,7 +903,7 @@ pub const __CODE_GENERATOR_REQUEST_TEXT_ANY: ::buffa::type_registry::TextAnyEntr
 };
 /// The plugin writes an encoded CodeGeneratorResponse to stdout.
 #[derive(Clone, PartialEq, Default)]
-#[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
 #[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 pub struct CodeGeneratorResponse {
@@ -817,8 +994,15 @@ impl ::core::fmt::Debug for CodeGeneratorResponse {
     }
 }
 impl CodeGeneratorResponse {
-    /// Protobuf type URL for this message, for use with `Any::pack` and
-    /// `Any::unpack_if`.
+    /// Protobuf type URL for this message, the same as
+    /// [`::buffa::MessageName::TYPE_URL`].
+    ///
+    /// Most callers want `Any::pack_message`, which packs under this URL,
+    /// and `Any::unpack_message`, which matches the message's full name
+    /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+    /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+    /// whole URL, prefix included, so it returns `Ok(None)` for this
+    /// message packed under another prefix.
     ///
     /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
     pub const TYPE_URL: &'static str = "type.googleapis.com/google.protobuf.compiler.CodeGeneratorResponse";
@@ -938,49 +1122,29 @@ impl ::buffa::Message for CodeGeneratorResponse {
         use ::buffa::bytes::Buf as _;
         #[allow(unused_imports)]
         use ::buffa::Enumeration as _;
-        match tag.field_number() {
-            1u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+        match (tag.field_number(), tag.wire_type()) {
+            (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 ::buffa::types::merge_string(
                     self.error.get_or_insert_with(::buffa::alloc::string::String::new),
                     buf,
                 )?;
             }
-            2u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (2u32, ::buffa::encoding::WireType::Varint) => {
                 self.supported_features = ::core::option::Option::Some(
                     ::buffa::types::decode_uint64(buf)?,
                 );
             }
-            3u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (3u32, ::buffa::encoding::WireType::Varint) => {
                 self.minimum_edition = ::core::option::Option::Some(
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
-            4u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::Varint,
-                )?;
+            (4u32, ::buffa::encoding::WireType::Varint) => {
                 self.maximum_edition = ::core::option::Option::Some(
                     ::buffa::types::decode_int32(buf)?,
                 );
             }
-            15u32 => {
-                ::buffa::encoding::check_wire_type(
-                    tag,
-                    ::buffa::encoding::WireType::LengthDelimited,
-                )?;
+            (15u32, ::buffa::encoding::WireType::LengthDelimited) => {
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(
                     ::buffa::__private::element_footprint(&elem),
@@ -1085,6 +1249,114 @@ impl ::buffa::text::TextFormat for CodeGeneratorResponse {
     }
 }
 #[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for CodeGeneratorResponse {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut CodeGeneratorResponse);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct CodeGeneratorResponse")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 5usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        "error" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "error",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.error,
+                            )?;
+                        }
+                        "supportedFeatures" | "supported_features" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "supportedFeatures",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.supported_features, ::core::option::Option < u64 >,
+                                ::buffa::json_helpers::opt_uint64::deserialize
+                            );
+                        }
+                        "minimumEdition" | "minimum_edition" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "minimumEdition",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.minimum_edition, ::core::option::Option < i32 >,
+                                ::buffa::json_helpers::opt_int32::deserialize
+                            );
+                        }
+                        "maximumEdition" | "maximum_edition" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "maximumEdition",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.maximum_edition, ::core::option::Option < i32 >,
+                                ::buffa::json_helpers::opt_int32::deserialize
+                            );
+                        }
+                        "file" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "file",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.file, ::buffa::alloc::vec::Vec <
+                                code_generator_response::File >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct(
+            "CodeGeneratorResponse",
+            &[
+                "error",
+                "supportedFeatures",
+                "supported_features",
+                "minimumEdition",
+                "minimum_edition",
+                "maximumEdition",
+                "maximum_edition",
+                "file",
+            ],
+            __visitor,
+        )
+    }
+}
+#[cfg(feature = "json")]
 impl ::buffa::json_helpers::ProtoElemJson for CodeGeneratorResponse {
     fn serialize_proto_json<__S: ::serde::Serializer>(
         v: &Self,
@@ -1113,6 +1385,7 @@ pub const __CODE_GENERATOR_RESPONSE_TEXT_ANY: ::buffa::type_registry::TextAnyEnt
     text_encode: ::buffa::type_registry::any_encode_text::<CodeGeneratorResponse>,
     text_merge: ::buffa::type_registry::any_merge_text::<CodeGeneratorResponse>,
 };
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod code_generator_response {
     #[allow(unused_imports)]
     use super::*;
@@ -1156,8 +1429,8 @@ pub mod code_generator_response {
             fn deserialize<__D: ::serde::Deserializer<'de>>(
                 d: __D,
             ) -> ::core::result::Result<Self, __D::Error> {
-                struct _V;
-                impl ::serde::de::Visitor<'_> for _V {
+                struct __BuffaVisitor;
+                impl ::serde::de::Visitor<'_> for __BuffaVisitor {
                     type Value = Feature;
                     fn expecting(
                         &self,
@@ -1221,7 +1494,7 @@ pub mod code_generator_response {
                         ::core::result::Result::Ok(::core::default::Default::default())
                     }
                 }
-                d.deserialize_any(_V)
+                d.deserialize_any(__BuffaVisitor)
             }
         }
         impl ::buffa::json_helpers::ProtoElemJson for Feature {
@@ -1279,7 +1552,7 @@ pub mod code_generator_response {
     }
     /// Represents a single generated file.
     #[derive(Clone, PartialEq, Default)]
-    #[cfg_attr(feature = "json", derive(::serde::Serialize, ::serde::Deserialize))]
+    #[cfg_attr(feature = "json", derive(::serde::Serialize))]
     #[cfg_attr(feature = "json", serde(default))]
     #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
     pub struct File {
@@ -1395,8 +1668,15 @@ pub mod code_generator_response {
         }
     }
     impl File {
-        /// Protobuf type URL for this message, for use with `Any::pack` and
-        /// `Any::unpack_if`.
+        /// Protobuf type URL for this message, the same as
+        /// [`::buffa::MessageName::TYPE_URL`].
+        ///
+        /// Most callers want `Any::pack_message`, which packs under this URL,
+        /// and `Any::unpack_message`, which matches the message's full name
+        /// under any prefix (`Any` is in `buffa_types`). `Any::pack` and
+        /// `Any::unpack_if` take a URL argument; `unpack_if` compares the
+        /// whole URL, prefix included, so it returns `Ok(None)` for this
+        /// message packed under another prefix.
         ///
         /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
         pub const TYPE_URL: &'static str = "type.googleapis.com/google.protobuf.compiler.CodeGeneratorResponse.File";
@@ -1515,12 +1795,8 @@ pub mod code_generator_response {
             use ::buffa::bytes::Buf as _;
             #[allow(unused_imports)]
             use ::buffa::Enumeration as _;
-            match tag.field_number() {
-                1u32 => {
-                    ::buffa::encoding::check_wire_type(
-                        tag,
-                        ::buffa::encoding::WireType::LengthDelimited,
-                    )?;
+            match (tag.field_number(), tag.wire_type()) {
+                (1u32, ::buffa::encoding::WireType::LengthDelimited) => {
                     ::buffa::types::merge_string(
                         self
                             .name
@@ -1528,11 +1804,7 @@ pub mod code_generator_response {
                         buf,
                     )?;
                 }
-                2u32 => {
-                    ::buffa::encoding::check_wire_type(
-                        tag,
-                        ::buffa::encoding::WireType::LengthDelimited,
-                    )?;
+                (2u32, ::buffa::encoding::WireType::LengthDelimited) => {
                     ::buffa::types::merge_string(
                         self
                             .insertion_point
@@ -1540,11 +1812,7 @@ pub mod code_generator_response {
                         buf,
                     )?;
                 }
-                15u32 => {
-                    ::buffa::encoding::check_wire_type(
-                        tag,
-                        ::buffa::encoding::WireType::LengthDelimited,
-                    )?;
+                (15u32, ::buffa::encoding::WireType::LengthDelimited) => {
                     ::buffa::types::merge_string(
                         self
                             .content
@@ -1552,11 +1820,7 @@ pub mod code_generator_response {
                         buf,
                     )?;
                 }
-                16u32 => {
-                    ::buffa::encoding::check_wire_type(
-                        tag,
-                        ::buffa::encoding::WireType::LengthDelimited,
-                    )?;
+                (16u32, ::buffa::encoding::WireType::LengthDelimited) => {
                     ::buffa::Message::merge_length_delimited(
                         self.generated_code_info.get_or_insert_default(),
                         buf,
@@ -1649,6 +1913,102 @@ pub mod code_generator_response {
                 }
             }
             ::core::result::Result::Ok(())
+        }
+    }
+    #[cfg(feature = "json")]
+    impl<'de> ::serde::Deserialize<'de> for File {
+        fn deserialize<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+        ) -> ::core::result::Result<Self, __D::Error> {
+            let mut __r = <Self as ::core::default::Default>::default();
+            <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+            Ok(__r)
+        }
+        fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+            d: __D,
+            place: &mut Self,
+        ) -> ::core::result::Result<(), __D::Error> {
+            struct __BuffaVisitor<'a>(&'a mut File);
+            impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+                type Value = ();
+                fn expecting(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.write_str("struct File")
+                }
+                fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: __A,
+                ) -> ::core::result::Result<(), __A::Error> {
+                    let __r = self.0;
+                    let mut __seen = [false; 4usize];
+                    while let Some(key) = map
+                        .next_key::<::buffa::json_helpers::FieldName>()?
+                    {
+                        match key.as_str() {
+                            "name" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[0],
+                                    "name",
+                                )?;
+                                ::buffa::json_helpers::next_value_into(
+                                    &mut map,
+                                    &mut __r.name,
+                                )?;
+                            }
+                            "insertionPoint" | "insertion_point" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[1],
+                                    "insertionPoint",
+                                )?;
+                                ::buffa::json_helpers::next_value_into(
+                                    &mut map,
+                                    &mut __r.insertion_point,
+                                )?;
+                            }
+                            "content" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[2],
+                                    "content",
+                                )?;
+                                ::buffa::json_helpers::next_value_into(
+                                    &mut map,
+                                    &mut __r.content,
+                                )?;
+                            }
+                            "generatedCodeInfo" | "generated_code_info" => {
+                                ::buffa::json_helpers::check_duplicate(
+                                    &mut __seen[3],
+                                    "generatedCodeInfo",
+                                )?;
+                                ::buffa::json_helpers::next_value_into(
+                                    &mut map,
+                                    &mut __r.generated_code_info,
+                                )?;
+                            }
+                            _ => {
+                                map.next_value::<::serde::de::IgnoredAny>()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            ::buffa::Message::clear(place);
+            let __visitor = __BuffaVisitor(place);
+            d.deserialize_struct(
+                "File",
+                &[
+                    "name",
+                    "insertionPoint",
+                    "insertion_point",
+                    "content",
+                    "generatedCodeInfo",
+                    "generated_code_info",
+                ],
+                __visitor,
+            )
         }
     }
     #[cfg(feature = "json")]

@@ -53,6 +53,14 @@ fn to_writer_keeps_write_zero_error_kind() {
 }
 
 #[test]
+fn to_writer_reports_a_short_write_through_a_line_writer() {
+    let mut buf = [0; 4];
+    let writer = io::LineWriter::new(&mut buf[..]);
+    let error = buffa_yaml::to_writer(writer, &Timestamp::default()).unwrap_err();
+    assert_eq!(error.io_error_kind(), Some(io::ErrorKind::WriteZero));
+}
+
+#[test]
 fn to_writer_view_keeps_write_zero_error_kind() {
     use buffa::{Message as _, MessageView as _};
 

@@ -1,5 +1,5 @@
 // Exercises the `lazy_views` codegen flag: singular/repeated message fields
-// become lazy (decode-on-access); oneof message variants, map message values,
+// and oneof message variants become lazy (decode-on-access); map message values
 // and scalars keep their eager representation.
 syntax = "proto3";
 
@@ -23,6 +23,27 @@ message Payload {
     string str_kind = 7;
   }
   repeated string tags = 8;
+}
+
+// A oneof with every kind of variant: deferred, recursive, extern and scalar.
+message Choice {
+  oneof kind {
+    Pair pair = 1;
+    Choice nested = 2;
+    google.protobuf.Timestamp at = 3;
+    string text = 4;
+  }
+}
+
+// The oneof and the nested message share a name.
+message Feed {
+  message Source {
+    string name = 1;
+  }
+  oneof source {
+    Source named = 1;
+    string url = 2;
+  }
 }
 
 message Holder {

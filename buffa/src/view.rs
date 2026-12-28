@@ -149,13 +149,12 @@ pub trait MessageView<'a>: Sized {
     /// [`RECURSION_LIMIT`](crate::RECURSION_LIMIT),
     /// [`DEFAULT_UNKNOWN_FIELD_LIMIT`](crate::DEFAULT_UNKNOWN_FIELD_LIMIT), and
     /// [`DEFAULT_ELEMENT_MEMORY_LIMIT`](crate::DEFAULT_ELEMENT_MEMORY_LIMIT).
-    /// Repeated message, group, string, and bytes elements are charged by the
-    /// size of the view element stored in the `Vec`; map entries are charged by
-    /// their key and value slot sizes. Borrowed string and bytes contents are
-    /// not charged. Repeated numeric and enum elements are not charged, whether
-    /// packed or unpacked. Since a view element can have a different size from
-    /// its owned type (`&str` versus `String`), a payload near the limit can
-    /// have a different result in owned and view decoding.
+    /// Repeated message, group, string, and bytes elements and map entries are
+    /// charged, each at its size in the view or in the owned message, whichever
+    /// is larger. So the budget also covers the owned elements that converting
+    /// the view creates. Borrowed string and bytes contents are not charged.
+    /// Repeated numeric and enum elements are not charged, whether packed or
+    /// unpacked.
     ///
     /// This method does not enforce a maximum input size; use
     /// [`DecodeOptions::decode_view`](crate::DecodeOptions::decode_view) when
@@ -280,7 +279,7 @@ pub trait MessageView<'a>: Sized {
     /// [`decode_view_with_ctx`](Self::decode_view_with_ctx) to decode by hand
     /// never reaches the provided loop, so it can satisfy the trait with a
     /// one-line `Ok(cur)` stub. The canonical shape is a match on
-    /// `tag.field_number()`. Mark the method `#[inline]`: the provided loop
+    /// the field number and the wire type. Mark the method `#[inline]`: the provided loop
     /// calls it once per field across the crate boundary, so the hint lets the
     /// optimizer fold the match into that loop.
     ///
@@ -294,9 +293,9 @@ pub trait MessageView<'a>: Sized {
     ///     ctx: buffa::DecodeContext<'_>,
     /// ) -> Result<&'a [u8], buffa::DecodeError> {
     ///     let mut cur = cur;
-    ///     match tag.field_number() {
-    ///         1 => self.id = buffa::types::decode_int32(&mut cur)?,
-    ///         2 => self.name = buffa::types::borrow_str(&mut cur)?,
+    ///     match (tag.field_number(), tag.wire_type()) {
+    ///         (1, WireType::Varint) => self.id = buffa::types::decode_int32(&mut cur)?,
+    ///         (2, WireType::LengthDelimited) => self.name = buffa::types::borrow_str(&mut cur)?,
     ///         _ => buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?,
     ///     }
     ///     Ok(cur)
@@ -1959,7 +1958,7 @@ impl<'s, 'a, V: LazyMessageView<'a>> IntoIterator for &'s LazyRepeatedView<'a, V
 /// [`count`](Iterator::count) and [`last`](Iterator::last) skip elements
 /// without decoding them, so a skipped element is not validated: a malformed
 /// element is reported only when it is yielded.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct LazyRepeatedIter<'s, 'a, V> {
     inner: core::slice::Iter<'s, &'a [u8]>,
     depth: u32,
@@ -2018,6 +2017,15 @@ impl<'a, V: LazyMessageView<'a>> DoubleEndedIterator for LazyRepeatedIter<'_, 'a
 }
 
 impl<'a, V: LazyMessageView<'a>> ExactSizeIterator for LazyRepeatedIter<'_, 'a, V> {}
+
+// Without the elements' bytes, which can hold `debug_redact` fields.
+impl<V> core::fmt::Debug for LazyRepeatedIter<'_, '_, V> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LazyRepeatedIter")
+            .field("len", &self.inner.len())
+            .finish()
+    }
+}
 
 impl<V> Clone for LazyRepeatedView<'_, V> {
     #[inline]
@@ -2290,9 +2298,13 @@ impl<'a, K, V> MapView<'a, K, V> {
             .map(move |i| &entries[i])
     }
 
-    /// Count of distinct keys (`iter_unique().len()`). Same cost as
-    /// [`iter_unique`](Self::iter_unique); a caller that needs both should
-    /// call `iter_unique` once and take its `len()`.
+    /// Count distinct map keys, matching `iter_unique().len()`.
+    ///
+    /// For small maps, a bounded scan avoids allocating a temporary vector.
+    /// Larger maps sort key references once, without restoring wire order,
+    /// which is only necessary when returning entries from `iter_unique`.
+    /// If both the count and entries are needed, call `iter_unique` once
+    /// and use the iterator's `len()`.
     ///
     /// # Panics
     ///
@@ -2302,7 +2314,30 @@ impl<'a, K, V> MapView<'a, K, V> {
     where
         K: Ord,
     {
-        last_occurrence_indices(&self.entries).len()
+        let entries = &self.entries;
+        // Map fields with a handful of entries are common. A short scan
+        // avoids the allocation and sorting overhead of the index vector.
+        // Compare with Ord, as iter_unique does (not PartialEq).
+        if entries.len() <= 6 {
+            let mut count = 0;
+            for (i, (key, _)) in entries.iter().enumerate() {
+                if !entries[i + 1..]
+                    .iter()
+                    .any(|(later, _)| later.cmp(key).is_eq())
+                {
+                    count += 1;
+                }
+            }
+            return count;
+        }
+
+        // Only a count is needed: sort borrowed keys instead of indices,
+        // then drop equal neighbors. iter_unique must sort survivors back
+        // into wire order, but this path has no such requirement.
+        let mut keys: alloc::vec::Vec<&K> = entries.iter().map(|(key, _)| key).collect();
+        keys.sort_unstable();
+        keys.dedup_by(|a, b| (*a).cmp(*b).is_eq());
+        keys.len()
     }
 }
 
@@ -2448,13 +2483,13 @@ struct UnknownFieldsState<'a> {
     manual_spans: bool,
 }
 
-// Manual impl: `last_tail` is an internal coalescing cursor that extends to
-// the end of the input buffer — deriving Debug would dump the remaining
-// message bytes on every `{:?}` print.
+// Manual impl, without the bytes: a field that a newer schema marks
+// `debug_redact` is unknown here. Generated views derive `Debug`, so they
+// print this.
 impl core::fmt::Debug for UnknownFieldsView<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("UnknownFieldsView")
-            .field("records", &self.records_slice())
+            .field("encoded_len", &self.encoded_len())
             .finish_non_exhaustive()
     }
 }
@@ -2474,7 +2509,11 @@ impl<'a> UnknownFieldsView<'a> {
     /// unknown field at all.
     #[cold]
     fn alloc_state() -> alloc::boxed::Box<UnknownFieldsState<'a>> {
-        alloc::boxed::Box::default()
+        alloc::boxed::Box::new(UnknownFieldsState {
+            // Adjacent fields share a record, so most messages need only one.
+            records: alloc::vec::Vec::with_capacity(1),
+            ..Default::default()
+        })
     }
 
     /// The records, or an empty slice when nothing was ever pushed.
@@ -2661,7 +2700,9 @@ impl<'a> UnknownFieldsView<'a> {
         };
         let limit = core::cell::Cell::new(budget);
         let ctx = crate::DecodeContext::new(depth, &limit);
-        let mut out = crate::UnknownFields::new();
+        // The budget is at least the number of fields. `Vec` would make room
+        // for four even if there are fewer.
+        let mut out = crate::UnknownFields::with_capacity(budget.min(4));
         for record in &state.records {
             let mut cur = record.as_slice();
             while !cur.is_empty() {
@@ -2956,7 +2997,8 @@ where
     /// serialized to protobuf bytes, then a zero-copy view is decoded from
     /// those bytes. This is useful when the original wire bytes are not
     /// available (e.g., after JSON deserialization or programmatic construction),
-    /// but note the cost: one allocation + O(n) encode + O(n) decode.
+    /// but note the cost: one allocation + O(n) encode + O(n) decode. The
+    /// element-memory limit does not apply to this decode.
     ///
     /// For the common case where you already have wire bytes, prefer
     /// [`decode`](Self::decode) instead.
@@ -2976,7 +3018,11 @@ where
             msg.try_encode_to_vec()
                 .map_err(|_| DecodeError::MessageTooLarge)?,
         );
-        Self::decode(bytes)
+        // The owned elements already exist, so their memory is not limited here.
+        Self::decode_with_options(
+            bytes,
+            &crate::DecodeOptions::new().with_element_memory_limit(usize::MAX),
+        )
     }
 
     /// Create an `OwnedView` from a buffer and a pre-decoded view.
@@ -3792,6 +3838,25 @@ mod tests {
         let mv = MapView::<&str, i32>::default();
         assert_eq!(mv.len_unique(), 0);
         assert_eq!(mv.iter_unique().count(), 0);
+    }
+
+    #[test]
+    fn map_view_len_unique_matches_iter_unique_at_small_and_large_sizes() {
+        // Cover the allocation-free path, both sides of the cutoff, and
+        // larger maps with interleaved duplicate and distinct keys.
+        for size in [0usize, 1, 2, 3, 5, 6, 7, 8, 9, 32, 257, 4096] {
+            for distinct in [1usize, 2, 3, 5, 7, 17, 64] {
+                let entries: alloc::vec::Vec<_> = (0..size)
+                    .map(|i| (((i * 11) % distinct) as i32, i))
+                    .collect();
+                let mv = MapView::new(entries);
+                assert_eq!(
+                    mv.len_unique(),
+                    mv.iter_unique().len(),
+                    "size {size}, distinct {distinct}"
+                );
+            }
+        }
     }
 
     /// A key that counts how many times it is compared, so the dedup's
@@ -5483,16 +5548,13 @@ mod unknown_fields_view_repr {
         assert_sync::<UnknownFieldsView<'_>>();
     }
 
-    // The manual `Debug` impl exists to keep `last_tail` — which runs to the end
-    // of the input buffer — out of the output, while still showing the records.
     #[test]
-    fn debug_shows_records_and_hides_the_coalescing_cursor() {
+    fn debug_shows_the_length_of_unknown_fields_and_not_their_bytes() {
         let mut ufv = UnknownFieldsView::new();
-        assert!(format!("{ufv:?}").contains("records: []"));
-
         ufv.push_raw(&[0x08, 0x2a]);
-        let rendered = format!("{ufv:?}");
-        assert!(rendered.contains("records: [Borrowed("), "{rendered}");
-        assert!(!rendered.contains("last_tail"), "{rendered}");
+        assert_eq!(
+            format!("{ufv:?}"),
+            "UnknownFieldsView { encoded_len: 2, .. }"
+        );
     }
 }

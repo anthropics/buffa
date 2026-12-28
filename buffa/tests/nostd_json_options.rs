@@ -1,6 +1,7 @@
-//! `ignore_unknown_enum_values` under the `no_std` process-wide option.
+//! JSON behaviour that differs without `std`: process-wide state stands in for
+//! thread-local state.
 //!
-//! The option is set once per process, so this binary holds a single test.
+//! The parse option is set once per process, so only one test here uses it.
 //! Run it with `--no-default-features --features json`.
 
 #![cfg(not(feature = "std"))]
@@ -128,4 +129,44 @@ fn global_lenient_option_filters_enum_containers() {
     assert!(
         opt_enum::deserialize::<Color, _>(&mut serde_json::Deserializer::from_str("true")).is_err()
     );
+}
+
+/// A message that is charged 33 MiB if field 1 is set.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+struct Large {}
+
+impl buffa::DefaultInstance for Large {
+    fn default_instance() -> &'static Self {
+        &Self {}
+    }
+}
+
+impl buffa::Message for Large {
+    fn compute_size(&self, _cache: &mut buffa::SizeCache) -> u32 {
+        0
+    }
+    fn write_to(&self, _cache: &mut buffa::SizeCache, _buf: &mut impl buffa::EncodeSink) {}
+    fn merge_field(
+        &mut self,
+        tag: buffa::encoding::Tag,
+        buf: &mut impl buffa::bytes::Buf,
+        ctx: buffa::DecodeContext<'_>,
+    ) -> Result<(), buffa::DecodeError> {
+        if tag.field_number() == 1 {
+            ctx.register_element_memory(33 << 20)?;
+        }
+        buffa::encoding::skip_field(tag, buf)
+    }
+    fn clear(&mut self) {}
+}
+
+/// With `std` the limit for this 2 MiB payload is 64 MiB. Without it, whether an
+/// `Any` is the outermost one is not known, so the limit is the default.
+#[test]
+fn large_any_gets_the_default_element_memory_limit() {
+    let mut payload = vec![0x08, 1, 0x12];
+    buffa::encoding::encode_varint(2 << 20, &mut payload);
+    payload.resize(payload.len() + (2 << 20), 0);
+    let error = buffa::type_registry::any_to_json::<Large>(&payload).unwrap_err();
+    assert!(error.contains("(the limit is 33554432 bytes)"), "{error}");
 }

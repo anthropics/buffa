@@ -409,6 +409,83 @@ fn test_map_value_repeat_rules_agree_across_decoders() {
     );
 }
 
+/// A field that arrives with a wire type it isn't read from is an unknown field.
+#[test]
+fn test_wrong_wire_type_is_an_unknown_field() {
+    use buffa_descriptor::reflect::DynamicMessage;
+    let pool = crate::basic::descriptor_pool();
+
+    // No field of either message is read from a fixed32 record.
+    let fixed32_fields = |numbers: core::ops::RangeInclusive<u8>| -> Vec<u8> {
+        numbers.flat_map(|n| [n << 3 | 5, 1, 2, 3, 4]).collect()
+    };
+
+    let wire = fixed32_fields(1..=15);
+    let owned = Person::decode_from_slice(&wire).unwrap();
+    assert_eq!(owned.encode_to_vec(), wire);
+    assert_eq!(owned.__buffa_unknown_fields.len(), 15);
+    let view = PersonView::decode_view(&wire).unwrap();
+    assert_eq!(view.to_owned_message().unwrap(), owned);
+    let idx = pool.message_index("basic.Person").unwrap();
+    let dynamic = DynamicMessage::decode(pool.clone(), idx, &wire).unwrap();
+    assert_eq!(dynamic.encode_to_vec(), wire);
+
+    let wire = fixed32_fields(1..=3);
+    let owned = Inventory::decode_from_slice(&wire).unwrap();
+    assert_eq!(owned.encode_to_vec(), wire);
+    let view = InventoryView::decode_view(&wire).unwrap();
+    assert_eq!(view.to_owned_message().unwrap(), owned);
+}
+
+/// With `reject_wire_type_mismatch`, a record is an error exactly when it would
+/// otherwise make a declared field an unknown field.
+#[test]
+fn test_reject_wire_type_mismatch() {
+    use crate::basic_no_uf as strict;
+    use buffa::{DecodeError, LazyMessageView};
+
+    macro_rules! check {
+        ($msg:ident, $view:ident, $lazy:ident, $fields:expr) => {
+            for number in 1..=15u8 {
+                let end_group = [number << 3 | 4];
+                let records: [(u8, &[u8]); 5] = [
+                    (0, &[1]),
+                    (1, &[0; 8]),
+                    (2, &[0]),
+                    (3, &end_group),
+                    (5, &[0; 4]),
+                ];
+                for (wire_type, payload) in records {
+                    let wire = [&[number << 3 | wire_type], payload].concat();
+                    let lenient = $msg::decode_from_slice(&wire).unwrap();
+                    let mismatch = number <= $fields && !lenient.__buffa_unknown_fields.is_empty();
+                    for error in [
+                        strict::$msg::decode_from_slice(&wire).err(),
+                        strict::__buffa::view::$view::decode_view(&wire).err(),
+                        strict::__buffa::lazy_view::$lazy::decode_lazy(&wire).err(),
+                    ] {
+                        match error {
+                            None => assert!(!mismatch, "{wire:02x?}"),
+                            Some(DecodeError::WireTypeMismatch {
+                                field_number,
+                                actual,
+                                ..
+                            }) => {
+                                assert!(mismatch, "{wire:02x?}");
+                                assert_eq!((field_number, actual), (number.into(), wire_type));
+                            }
+                            Some(e) => panic!("{wire:02x?}: {e}"),
+                        }
+                    }
+                }
+            }
+        };
+    }
+    check!(Person, PersonView, PersonLazyView, 15);
+    check!(AllScalars, AllScalarsView, AllScalarsLazyView, 13);
+    check!(Inventory, InventoryView, InventoryLazyView, 3);
+}
+
 #[test]
 fn test_compute_size_matches_encode_len() {
     let mut msg = Person::default();

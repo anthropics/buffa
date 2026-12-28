@@ -1,0 +1,32 @@
+edition = "2023";
+
+package vtable_unvalidated_string;
+
+message Name {
+  string raw = 1 [features.utf8_validation = NONE];
+  string checked = 2;
+  Name child = 3;
+  repeated Name children = 4;
+  map<string, Name> by_key = 5;
+  repeated string tags = 6 [features.utf8_validation = NONE];
+  oneof choice {
+    string left = 7 [features.utf8_validation = NONE];
+    string right = 8;
+    Name other = 10;
+  }
+  Name part = 9 [features.message_encoding = DELIMITED];
+
+  extensions 100 to 199;
+}
+
+enum Size {
+  option features.enum_type = CLOSED;
+
+  SMALL = 1;
+}
+
+extend Name {
+  Name alias = 100;
+  repeated int32 numbers = 101;
+  repeated Size sizes = 102;
+}

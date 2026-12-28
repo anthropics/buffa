@@ -1441,6 +1441,49 @@ fn test_type_url_top_level_with_package() {
 }
 
 #[test]
+fn test_type_url_doc_leads_with_the_any_message_helpers() {
+    // #621: `Any::unpack_if` compares the whole URL, prefix included, so the
+    // doc points at `pack_message` / `unpack_message` first.
+    let mut file = proto3_file("person.proto");
+    file.package = Some("my.company".to_string());
+    file.message_type.push(DescriptorProto {
+        name: Some("Person".to_string()),
+        ..Default::default()
+    });
+    let files = generate(
+        &[file],
+        &["person.proto".to_string()],
+        &CodeGenConfig::default(),
+    )
+    .expect("should generate");
+    let content = joined(&files);
+    let doc: Vec<&str> = content
+        .lines()
+        .map(str::trim)
+        .take_while(|line| !line.starts_with("pub const TYPE_URL"))
+        .collect();
+    let start = doc
+        .iter()
+        .rposition(|l| !l.starts_with("///"))
+        .expect("an item precedes the TYPE_URL doc");
+    let doc = doc[start + 1..].join("\n");
+    for want in [
+        "[`::buffa::MessageName::TYPE_URL`]",
+        "`Any::pack_message`, which packs under this URL",
+        "`Any::unpack_message`, which matches the message's full name",
+        "prefix included, so it returns `Ok(None)`",
+        "Format: `type.googleapis.com/<fully.qualified.TypeName>`",
+    ] {
+        assert!(doc.contains(want), "TYPE_URL doc lacks {want:?}:\n{doc}");
+    }
+    let pack_message = doc.find("Any::pack_message").unwrap();
+    let unpack_if = doc
+        .find("Any::unpack_if")
+        .expect("names the explicit-URL form");
+    assert!(pack_message < unpack_if, "the helpers come first:\n{doc}");
+}
+
+#[test]
 fn test_type_url_top_level_no_package() {
     let mut file = proto3_file("root.proto");
     file.message_type.push(DescriptorProto {
@@ -2105,6 +2148,88 @@ fn test_message_string_and_bytes_fields() {
     );
 }
 
+fn custom_elements_output(generate_json: bool, reflect_mode: ReflectMode) -> String {
+    let blobs_entry = DescriptorProto {
+        name: Some("BlobsEntry".to_string()),
+        field: vec![
+            make_field("key", 1, Label::LABEL_OPTIONAL, Type::TYPE_STRING),
+            make_field("value", 2, Label::LABEL_OPTIONAL, Type::TYPE_BYTES),
+        ],
+        options: MessageOptions {
+            map_entry: Some(true),
+            ..Default::default()
+        }
+        .into(),
+        ..Default::default()
+    };
+    let mut file = proto3_file("custom_elements.proto");
+    file.package = Some("pkg".to_string());
+    file.message_type.push(DescriptorProto {
+        name: Some("WithCustomElements".to_string()),
+        field: vec![
+            make_field("chunks", 1, Label::LABEL_REPEATED, Type::TYPE_BYTES),
+            FieldDescriptorProto {
+                type_name: Some(".pkg.WithCustomElements.BlobsEntry".to_string()),
+                ..make_field("blobs", 2, Label::LABEL_REPEATED, Type::TYPE_MESSAGE)
+            },
+            make_field("names", 3, Label::LABEL_REPEATED, Type::TYPE_STRING),
+        ],
+        nested_type: vec![blobs_entry],
+        ..Default::default()
+    });
+    let mut config = CodeGenConfig {
+        bytes_fields: vec![
+            (
+                ".pkg.WithCustomElements.chunks".to_string(),
+                BytesRepr::Custom("::foreign::Chunk".to_string()),
+            ),
+            (
+                ".pkg.WithCustomElements.blobs".to_string(),
+                BytesRepr::Custom("::foreign::Blob".to_string()),
+            ),
+        ],
+        string_fields: vec![(
+            ".pkg.WithCustomElements.names".to_string(),
+            StringRepr::Custom("::foreign::Name".to_string()),
+        )],
+        generate_json,
+        ..Default::default()
+    };
+    reflect_mode.apply(&mut config);
+    let files = generate(&[file], &["custom_elements.proto".to_string()], &config)
+        .expect("custom element message should generate");
+    joined(&files)
+}
+
+#[test]
+fn test_custom_element_impls_need_json_or_vtable_reflection() {
+    for generate_json in [false, true] {
+        for reflect_mode in [ReflectMode::Off, ReflectMode::Bridge, ReflectMode::VTable] {
+            let content = custom_elements_output(generate_json, reflect_mode);
+            let setup = format!("generate_json={generate_json}, {reflect_mode:?}");
+            let vtable = reflect_mode == ReflectMode::VTable;
+            for (ty, json_impl_expected) in [
+                ("::foreign::Chunk", generate_json),
+                ("::foreign::Blob", generate_json),
+                ("::foreign::Name", false),
+            ] {
+                let json_impl = format!("ProtoElemJson for {ty}");
+                let reflect_impl = format!("ReflectElement for {ty}");
+                assert_eq!(
+                    content.contains(&json_impl),
+                    json_impl_expected,
+                    "{json_impl} with {setup}: {content}"
+                );
+                assert_eq!(
+                    content.contains(&reflect_impl),
+                    vtable,
+                    "{reflect_impl} with {setup}: {content}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn test_message_enum_field() {
     let mut file = proto3_file("enumfield.proto");
@@ -2534,12 +2659,9 @@ fn editions_delimited_message_encoding() {
 
     // Field 2 (lp_child): explicit LENGTH_PREFIXED → regular message encoding.
     // prettyplease wraps Tag::new across lines for this field number, so
-    // check the decode arm instead (wire-type check on the next lines).
+    // check the decode arm instead.
     assert!(
-        content.contains(
-            "2u32 => {\n                ::buffa::encoding::check_wire_type(\n                    \
-             tag,\n                    ::buffa::encoding::WireType::LengthDelimited,"
-        ),
+        content.contains("(2u32, ::buffa::encoding::WireType::LengthDelimited) => {"),
         "lp_child should decode as length-delimited: {content}"
     );
     // And it should NOT have a StartGroup encode for field 2.

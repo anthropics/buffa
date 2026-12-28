@@ -1,0 +1,109 @@
+// Lists of messages with a oneof. They cost much more decoded than encoded.
+
+syntax = "proto2";
+
+package test.storedbytes;
+
+import "google/protobuf/any.proto";
+
+message Small {
+  optional int32 n = 1;
+}
+
+// Few of the fields are set, so the size of the struct dominates.
+message Wide {
+  optional string s1 = 1;
+  optional string s2 = 2;
+  optional string s3 = 3;
+  optional string s4 = 4;
+  optional string s5 = 5;
+  optional string s6 = 6;
+  optional string s7 = 7;
+  optional string s8 = 8;
+  optional string s9 = 9;
+  optional string s10 = 10;
+  optional string s11 = 11;
+  optional string s12 = 12;
+  optional string s13 = 13;
+  optional string s14 = 14;
+  optional string s15 = 15;
+  optional string s16 = 16;
+  optional string s17 = 17;
+  optional string s18 = 18;
+  optional string s19 = 19;
+  optional string s20 = 20;
+  optional string s21 = 21;
+  optional string s22 = 22;
+  optional string s23 = 23;
+  optional string s24 = 24;
+  optional string s25 = 25;
+  optional string s26 = 26;
+  optional string s27 = 27;
+  optional string s28 = 28;
+  optional string s29 = 29;
+  optional string s30 = 30;
+  optional string s31 = 31;
+  optional string s32 = 32;
+  optional string s33 = 33;
+  optional string s34 = 34;
+  optional string s35 = 35;
+  optional string s36 = 36;
+  optional string s37 = 37;
+  optional string s38 = 38;
+  optional string s39 = 39;
+  optional string s40 = 40;
+}
+
+// Each field is stored inline, so this is six times as large as `Wide`.
+message VeryWide {
+  optional Wide w1 = 1;
+  optional Wide w2 = 2;
+  optional Wide w3 = 3;
+  optional Wide w4 = 4;
+  optional Wide w5 = 5;
+  optional Wide w6 = 6;
+}
+
+message Item {
+  oneof kind {
+    Small small = 1;
+    Wide wide = 2;
+    VeryWide very_wide = 3;
+  }
+}
+
+message Items {
+  repeated Item items = 1;
+  repeated Wide wides = 2;
+}
+
+message Grouped {
+  optional group Choice = 1 {
+    oneof kind {
+      Small small = 1;
+    }
+  }
+}
+
+message Nest {
+  optional google.protobuf.Any any = 1;
+}
+
+message Carrier {
+  extensions 100 to 200;
+  optional int32 x = 1;
+}
+
+extend Carrier {
+  optional Items single = 100;
+  repeated Item list = 101;
+  optional group GroupItems = 102 {
+    repeated Item items = 1;
+  }
+  repeated group GroupItem = 103 {
+    oneof kind {
+      Small small = 1;
+      Wide wide = 2;
+    }
+  }
+}

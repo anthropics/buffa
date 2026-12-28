@@ -160,6 +160,19 @@ fn test_person_enum_field() {
 }
 
 #[test]
+fn dereferencing_a_message_field_ignores_only_its_own_presence() {
+    let absent: buffa::MessageField<Person> = None.into();
+    let present: buffa::MessageField<Person> = Person {
+        address: Address::default().into(),
+        ..Default::default()
+    }
+    .into();
+
+    assert_ne!(*absent, *present);
+    assert_eq!(*absent.address, *present.address);
+}
+
+#[test]
 fn test_person_nested_message_field() {
     let mut msg = Person::default();
     msg.address.get_or_insert_default().street = "123 Main St".into();

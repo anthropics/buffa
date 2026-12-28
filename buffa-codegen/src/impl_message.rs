@@ -351,15 +351,9 @@ fn message_uses_size_cache(
         Type::TYPE_GROUP => true,
         _ => false,
     };
-    let oneof_nested = |f: &FieldDescriptorProto| {
-        matches!(
-            effective_type(ctx, f, features),
-            Type::TYPE_MESSAGE | Type::TYPE_GROUP
-        )
-    };
     fields.iter().any(|kind| match kind {
         FieldKind::Scalar(f) | FieldKind::Repeated(f) => is_nested(f),
-        FieldKind::Oneof { fields, .. } => fields.iter().copied().any(oneof_nested),
+        FieldKind::Oneof { fields, .. } => fields.iter().copied().any(is_nested),
         FieldKind::Map(f) => find_map_entry_fields(msg, f)
             .map(|(_, val_fd)| {
                 effective_type_in_map_entry(ctx, val_fd, features) == Type::TYPE_MESSAGE
@@ -533,8 +527,9 @@ pub fn generate_message_impl(
     // MessageSet wire format: each LengthDelimited unknown field (i.e. each
     // extension payload) is wrapped in a group-at-field-1 Item on the wire,
     // but stored flat as `{number: type_id, data: LD(payload)}`. The gate
-    // check (`CodeGenConfig::allow_message_set`) is in `message.rs`; by the
-    // time we're here, the flag is set or the option was absent.
+    // checks (`CodeGenConfig::allow_message_set`, and that the message
+    // preserves unknown fields) are in `message.rs`; by the time we're here,
+    // both hold or the option was absent.
     let is_message_set = msg
         .options
         .as_option()
@@ -615,6 +610,8 @@ pub fn generate_message_impl(
             _ => { ::buffa::encoding::skip_field_depth(tag, buf, ctx.depth())?; }
         }
     };
+
+    let wire_type_mismatch_arms = wire_type_mismatch_arms(ctx, msg, features)?;
 
     let unknown_fields_clear_stmt = if preserve_unknown_fields {
         quote! { self.__buffa_unknown_fields.clear(); }
@@ -751,8 +748,9 @@ pub fn generate_message_impl(
                     use ::buffa::bytes::Buf as _;
                     #[allow(unused_imports)]
                     use ::buffa::Enumeration as _;
-                    match tag.field_number() {
+                    match (tag.field_number(), tag.wire_type()) {
                         #(#merge_arms)*
+                        #wire_type_mismatch_arms
                         #unknown_fields_merge_arm
                     }
                     ::core::result::Result::Ok(())
@@ -786,29 +784,22 @@ pub fn generate_message_impl(
 /// `MapView`, `MessageFieldView`).
 /// Compute-size / write-to pair for a lazy message field: each recorded
 /// fragment is re-emitted as one LengthDelimited occurrence, byte-for-byte
-/// and **without validation**. `accessor` is `fragments` (singular) or
-/// `raw_elements` (repeated).
+/// and **without validation**. `fragments` is the expression that gives them.
 fn lazy_fragment_encode_stmts(
-    ctx: &CodeGenContext,
     field: &FieldDescriptorProto,
-    accessor: TokenStream,
+    fragments: TokenStream,
 ) -> Result<(TokenStream, TokenStream), CodeGenError> {
-    let field_name = field
-        .name
-        .as_deref()
-        .ok_or(CodeGenError::MissingField("field.name"))?;
     let field_number = validated_field_number(field)?;
-    let ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
     let ld_tag_len = tag_encoded_len(field_number, 2);
     let compute = quote! {
-        for __frag in self.#ident.#accessor() {
+        for __frag in #fragments {
             size += #ld_tag_len
                 + ::buffa::encoding::varint_len(__frag.len() as u64) as u64
                 + __frag.len() as u64;
         }
     };
     let write = quote! {
-        for __frag in self.#ident.#accessor() {
+        for __frag in #fragments {
             ::buffa::encoding::Tag::new(
                 #field_number,
                 ::buffa::encoding::WireType::LengthDelimited,
@@ -831,7 +822,7 @@ pub(crate) fn build_view_encode_methods(
     preserve_unknown_fields: bool,
     features: &ResolvedFeatures,
     oneof_idents: &std::collections::HashMap<usize, proc_macro2::Ident>,
-    view_oneof_prefix: &TokenStream,
+    view_oneof_prefix: crate::view::OneofPrefix<'_>,
     is_lazy: Option<&dyn Fn(&FieldDescriptorProto) -> bool>,
     vis: &TokenStream,
 ) -> Result<TokenStream, CodeGenError> {
@@ -849,12 +840,16 @@ pub(crate) fn build_view_encode_methods(
     for kind in &fields {
         match kind {
             FieldKind::Scalar(f) if lazy_message(f) => {
-                let (compute, write) = lazy_fragment_encode_stmts(ctx, f, quote! { fragments })?;
+                let ident = ctx.field_ident(f.name.as_deref().unwrap_or(""), f.number.unwrap_or(0));
+                let (compute, write) =
+                    lazy_fragment_encode_stmts(f, quote! { self.#ident.fragments() })?;
                 compute_stmts.push(compute);
                 write_stmts.push(write);
             }
             FieldKind::Repeated(f) if lazy_message(f) => {
-                let (compute, write) = lazy_fragment_encode_stmts(ctx, f, quote! { raw_elements })?;
+                let ident = ctx.field_ident(f.name.as_deref().unwrap_or(""), f.number.unwrap_or(0));
+                let (compute, write) =
+                    lazy_fragment_encode_stmts(f, quote! { self.#ident.raw_elements() })?;
                 compute_stmts.push(compute);
                 write_stmts.push(write);
             }
@@ -899,7 +894,8 @@ pub(crate) fn build_view_encode_methods(
                 fields,
             } => {
                 let field_ident = ctx.oneof_ident(name);
-                let qualified: TokenStream = quote! { #view_oneof_prefix #enum_ident };
+                let prefix = view_oneof_prefix(fields);
+                let qualified: TokenStream = quote! { #prefix #enum_ident };
                 let mut size_arms: Vec<TokenStream> = Vec::new();
                 let mut write_arms: Vec<TokenStream> = Vec::new();
                 for field in fields {
@@ -911,6 +907,23 @@ pub(crate) fn build_view_encode_methods(
                             .as_deref()
                             .ok_or(CodeGenError::MissingField("field.name"))?,
                     );
+                    if lazy_message(field) {
+                        let (compute, write) =
+                            lazy_fragment_encode_stmts(field, quote! { __fragments })?;
+                        // A variant set to a default message has no fragment, but
+                        // it's still set.
+                        let fragments = quote! {
+                            let __fragments: &[&[u8]] = match x.fragments() {
+                                [] => &[&[]],
+                                fragments => fragments,
+                            };
+                        };
+                        size_arms
+                            .push(quote! { #qualified::#variant(x) => { #fragments #compute } });
+                        write_arms
+                            .push(quote! { #qualified::#variant(x) => { #fragments #write } });
+                        continue;
+                    }
                     let tag_len = tag_encoded_len(field_number, wire_type_byte(ty));
                     size_arms.push(oneof_size_arm(&qualified, &variant, tag_len, ty));
                     write_arms.push(oneof_write_arm(&qualified, &variant, field_number, ty));
@@ -946,8 +959,7 @@ pub(crate) fn build_view_encode_methods(
     };
 
     // Lazy bodies call ViewEncode methods on *eager* sub-views (groups, map
-    // values, oneof variants); the eager bodies live inside the ViewEncode
-    // impl itself where the trait is implicitly in scope.
+    // values); the eager bodies live inside the ViewEncode impl itself where the trait is implicitly in scope.
     let lazy_use = if is_lazy.is_some() {
         quote! {
             #[allow(unused_imports)]
@@ -1581,17 +1593,48 @@ pub(crate) fn is_non_default_expr(ty: Type, field_ident: &Ident) -> TokenStream 
     }
 }
 
-/// Generate a wire-type guard for a merge/decode match arm.
+/// The pattern of the merge/decode match arm that reads field `field_number`
+/// as type `ty`.
 ///
-/// Emits `::buffa::encoding::check_wire_type(<tag>, <expected>)?;` — the
-/// comparison and `#[cold]` error construction live in the runtime, keeping
-/// each generated decode arm to one line. Shared by owned-type merge
-/// (`impl_message.rs`), view decode (`view.rs`), and map-entry loops
-/// (`tag_expr` is `tag` or `entry_tag` accordingly).
-pub(crate) fn wire_type_check(tag_expr: &TokenStream, wire_type: &TokenStream) -> TokenStream {
-    quote! {
-        ::buffa::encoding::check_wire_type(#tag_expr, #wire_type)?;
+/// The arm matches one wire type. A record of the field with any other wire
+/// type reaches the `_` arm, which treats it as an unknown field, or an arm of
+/// [`wire_type_mismatch_arms`].
+pub(crate) fn field_arm_pattern(field_number: u32, ty: Type) -> TokenStream {
+    let wire_type = wire_type_token(ty);
+    quote! { (#field_number, #wire_type) }
+}
+
+/// The match arms that return an error for a field of `msg` with an unexpected
+/// wire type, under `reject_wire_type_mismatch`. They go after the arms that
+/// read the fields, and before the `_` arm.
+pub(crate) fn wire_type_mismatch_arms(
+    ctx: &CodeGenContext,
+    msg: &DescriptorProto,
+    features: &ResolvedFeatures,
+) -> Result<TokenStream, CodeGenError> {
+    if !ctx.config.reject_wire_type_mismatch {
+        return Ok(quote! {});
     }
+    let mut arms = Vec::with_capacity(msg.field.len());
+    for field in &msg.field {
+        let mut ty = effective_type(ctx, field, features);
+        // A packable field is read from two wire types. The error names the
+        // packed one.
+        let is_packable = field.label == Some(Label::LABEL_REPEATED) && is_packed_type(ty);
+        if is_packable || crate::message::is_map_field(msg, field) {
+            ty = Type::TYPE_BYTES;
+        }
+        let number = validated_field_number(field)?;
+        let expected = wire_type_token(ty);
+        arms.push(quote! {
+            (#number, _) => {
+                return ::core::result::Result::Err(
+                    ::buffa::encoding::wire_type_mismatch(tag, #expected),
+                );
+            }
+        });
+    }
+    Ok(quote! { #(#arms)* })
 }
 
 /// Compute the varint length of a tag value at codegen time.
@@ -1897,7 +1940,7 @@ fn scalar_write_to_stmt(
 
 /// Generate a merge match arm for a field with explicit presence (`Option<T>`).
 ///
-/// Emits `field_number => { wire_check; self.field = Some(decoded_value); }`.
+/// Emits `pattern => { self.field = Some(decoded_value); }`.
 /// Proto3 optional fields and proto2 optional non-message fields use this path.
 #[allow(clippy::too_many_arguments)]
 fn explicit_presence_merge_arm(
@@ -1905,15 +1948,14 @@ fn explicit_presence_merge_arm(
     field_number: u32,
     ty: Type,
     features: &ResolvedFeatures,
-    wire_check: &TokenStream,
+    pattern: &TokenStream,
     bytes_repr: &crate::BytesRepr,
     string_repr: crate::StringRepr,
     preserve_unknown_fields: bool,
 ) -> TokenStream {
     match ty {
         Type::TYPE_STRING if string_repr.is_default() => quote! {
-            #field_number => {
-                #wire_check
+            #pattern => {
                 ::buffa::types::merge_string(
                     self.#ident.get_or_insert_with(::buffa::alloc::string::String::new),
                     buf,
@@ -1921,8 +1963,7 @@ fn explicit_presence_merge_arm(
             }
         },
         Type::TYPE_STRING => quote! {
-            #field_number => {
-                #wire_check
+            #pattern => {
                 self.#ident = ::core::option::Option::Some(
                     ::buffa::types::decode_string_to(buf)?
                 );
@@ -1931,8 +1972,7 @@ fn explicit_presence_merge_arm(
         Type::TYPE_BYTES => {
             if bytes_repr.is_default() {
                 quote! {
-                    #field_number => {
-                        #wire_check
+                    #pattern => {
                         ::buffa::types::merge_bytes(
                             self.#ident.get_or_insert_with(::buffa::alloc::vec::Vec::new),
                             buf,
@@ -1944,8 +1984,7 @@ fn explicit_presence_merge_arm(
                 // in-place `merge_bytes` allocation reuse is `Vec<u8>`-only.
                 let decoded = bytes_decode_expr(bytes_repr);
                 quote! {
-                    #field_number => {
-                        #wire_check
+                    #pattern => {
                         self.#ident = ::core::option::Option::Some(#decoded);
                     }
                 }
@@ -1962,15 +2001,13 @@ fn explicit_presence_merge_arm(
                     unknown_route,
                 );
                 quote! {
-                    #field_number => {
-                        #wire_check
+                    #pattern => {
                         #decode
                     }
                 }
             } else {
                 quote! {
-                    #field_number => {
-                        #wire_check
+                    #pattern => {
                         self.#ident = ::core::option::Option::Some(
                             ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?)
                         );
@@ -1981,12 +2018,27 @@ fn explicit_presence_merge_arm(
         _ => {
             let decode_fn = decode_fn_token(ty);
             quote! {
-                #field_number => {
-                    #wire_check
+                #pattern => {
                     self.#ident = ::core::option::Option::Some(#decode_fn(buf)?);
                 }
             }
         }
+    }
+}
+
+/// Charge the element-memory budget for the message that decoding the singular
+/// field `ident` allocates. An inline message is part of the parent's size.
+fn charge_boxed_message(
+    ctx: &CodeGenContext,
+    proto_fqn: &str,
+    field_name: &str,
+    ident: &Ident,
+) -> TokenStream {
+    if field_pointer_repr(ctx, proto_fqn, field_name) == crate::PointerRepr::Inline {
+        return quote! {};
+    }
+    quote! {
+        ctx.register_boxed_message(::buffa::__private::boxed_message_footprint(&self.#ident))?;
     }
 }
 
@@ -2007,9 +2059,7 @@ fn scalar_merge_arm(
     let bytes_repr = field_bytes_repr(ctx, proto_fqn, field_name);
     let string_repr = field_string_repr(ctx, proto_fqn, field_name);
     let ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
-    let wire_type = wire_type_token(ty);
-
-    let wire_check = wire_type_check(&quote! { tag }, &wire_type);
+    let pattern = field_arm_pattern(field_number, ty);
 
     // Explicit-presence field: assign Some(decoded_value).
     if is_explicit_presence_scalar(field, ty, features) {
@@ -2018,7 +2068,7 @@ fn scalar_merge_arm(
             field_number,
             ty,
             features,
-            &wire_check,
+            &pattern,
             &bytes_repr,
             string_repr,
             preserve_unknown_fields,
@@ -2037,8 +2087,7 @@ fn scalar_merge_arm(
         Type::TYPE_STRING => {
             return Ok(if string_repr.is_default() {
                 quote! {
-                    #field_number => {
-                        #wire_check
+                    #pattern => {
                         ::buffa::types::merge_string(&mut self.#ident, buf)?;
                     }
                 }
@@ -2046,8 +2095,7 @@ fn scalar_merge_arm(
                 // Non-default string types are constructed fresh on decode; the
                 // in-place `merge_string` allocation reuse is `String`-only.
                 quote! {
-                    #field_number => {
-                        #wire_check
+                    #pattern => {
                         self.#ident = ::buffa::types::decode_string_to(buf)?;
                     }
                 }
@@ -2056,8 +2104,7 @@ fn scalar_merge_arm(
         Type::TYPE_BYTES => {
             return Ok(if bytes_repr.is_default() {
                 quote! {
-                    #field_number => {
-                        #wire_check
+                    #pattern => {
                         ::buffa::types::merge_bytes(&mut self.#ident, buf)?;
                     }
                 }
@@ -2066,8 +2113,7 @@ fn scalar_merge_arm(
                 // in-place `merge_bytes` allocation reuse is `Vec<u8>`-only.
                 let decoded = bytes_decode_expr(&bytes_repr);
                 quote! {
-                    #field_number => {
-                        #wire_check
+                    #pattern => {
                         self.#ident = #decoded;
                     }
                 }
@@ -2084,23 +2130,22 @@ fn scalar_merge_arm(
                     unknown_route,
                 );
                 return Ok(quote! {
-                    #field_number => {
-                        #wire_check
+                    #pattern => {
                         #decode
                     }
                 });
             }
             return Ok(quote! {
-                #field_number => {
-                    #wire_check
+                #pattern => {
                     self.#ident = ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?);
                 }
             });
         }
         Type::TYPE_MESSAGE => {
+            let charge = charge_boxed_message(ctx, proto_fqn, field_name, &ident);
             return Ok(quote! {
-                #field_number => {
-                    #wire_check
+                #pattern => {
+                    #charge
                     // Merge into the existing sub-message value (proto merge semantics).
                     ::buffa::Message::merge_length_delimited(
                         self.#ident.get_or_insert_default(),
@@ -2111,9 +2156,10 @@ fn scalar_merge_arm(
             });
         }
         Type::TYPE_GROUP => {
+            let charge = charge_boxed_message(ctx, proto_fqn, field_name, &ident);
             return Ok(quote! {
-                #field_number => {
-                    #wire_check
+                #pattern => {
+                    #charge
                     // Merge group: read fields until EndGroup tag.
                     ::buffa::Message::merge_group(
                         self.#ident.get_or_insert_default(),
@@ -2130,8 +2176,7 @@ fn scalar_merge_arm(
     // Numeric scalars (proto3 last-wins: plain assignment overwrites any prior value).
     let decode_fn = decode_fn_token(ty);
     Ok(quote! {
-        #field_number => {
-            #wire_check
+        #pattern => {
             self.#ident = #decode_fn(buf)?;
         }
     })
@@ -2426,6 +2471,7 @@ fn repeated_merge_arm(
     let ty = effective_type(ctx, field, features);
     let bytes_repr = field_bytes_repr(ctx, proto_fqn, field_name);
     let ident = ctx.field_ident(field_name, field.number.unwrap_or(0));
+    let pattern = field_arm_pattern(field_number, ty);
     // For a custom collection, bring `ProtoList` into the arm's scope so the
     // bare `self.field.push(..)` / `.reserve(..)` below resolve to the trait
     // (a newtype has no inherent push). For the default `Vec` this stays empty,
@@ -2438,14 +2484,9 @@ fn repeated_merge_arm(
     };
 
     if ty == Type::TYPE_MESSAGE {
-        let wire_check = wire_type_check(
-            &quote! { tag },
-            &quote! { ::buffa::encoding::WireType::LengthDelimited },
-        );
         return Ok(quote! {
-            #field_number => {
+            #pattern => {
                 #list_use
-                #wire_check
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(::buffa::__private::element_footprint(&elem))?;
                 ::buffa::Message::merge_length_delimited(&mut elem, buf, ctx)?;
@@ -2454,14 +2495,9 @@ fn repeated_merge_arm(
         });
     }
     if ty == Type::TYPE_GROUP {
-        let wire_check = wire_type_check(
-            &quote! { tag },
-            &quote! { ::buffa::encoding::WireType::StartGroup },
-        );
         return Ok(quote! {
-            #field_number => {
+            #pattern => {
                 #list_use
-                #wire_check
                 let mut elem = ::core::default::Default::default();
                 ctx.register_element_memory(::buffa::__private::element_footprint(&elem))?;
                 ::buffa::Message::merge_group(&mut elem, buf, ctx, #field_number)?;
@@ -2470,10 +2506,6 @@ fn repeated_merge_arm(
         });
     }
     if !is_packed_type(ty) {
-        let wire_check = wire_type_check(
-            &quote! { tag },
-            &quote! { ::buffa::encoding::WireType::LengthDelimited },
-        );
         let decode_expr = match ty {
             Type::TYPE_STRING if field_string_repr(ctx, proto_fqn, field_name).is_default() => {
                 quote! { ::buffa::types::decode_string(buf)? }
@@ -2504,9 +2536,8 @@ fn repeated_merge_arm(
             }
         };
         return Ok(quote! {
-            #field_number => {
+            #pattern => {
                 #list_use
-                #wire_check
                 let __elem = #decode_expr;
                 ctx.register_element_memory(::buffa::__private::element_footprint(&__elem))?;
                 self.#ident.push(__elem);
@@ -2514,7 +2545,6 @@ fn repeated_merge_arm(
         });
     }
     // Packed: accept both packed (LengthDelimited) and unpacked (element wire type).
-    let element_wire_type = wire_type_token(ty);
     // Packed path: decode from a length-limited sub-buffer.
     let closed = is_closed_enum(features);
     let push_known = quote! { self.#ident.push(__v); };
@@ -2616,30 +2646,21 @@ fn repeated_merge_arm(
     };
 
     Ok(quote! {
-        #field_number => {
+        // Packed encoding.
+        (#field_number, ::buffa::encoding::WireType::LengthDelimited) => {
             #list_use
-            if tag.wire_type() == ::buffa::encoding::WireType::LengthDelimited {
-                // Packed encoding.
-                let len = ::buffa::encoding::decode_varint(buf)?;
-                let len = usize::try_from(len)
-                    .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
-                if buf.remaining() < len {
-                    return ::core::result::Result::Err(::buffa::DecodeError::UnexpectedEof);
-                }
-                #packed_body
-            } else if tag.wire_type() == #element_wire_type {
-                // Unpacked (backward compatibility with older encoders).
-                #decode_unpacked_elem
-            } else {
-                // This field accepts LengthDelimited (packed) or the element
-                // wire type (unpacked); report the packed wire type as expected.
-                return ::core::result::Result::Err(
-                    ::buffa::encoding::wire_type_mismatch(
-                        tag,
-                        ::buffa::encoding::WireType::LengthDelimited,
-                    ),
-                );
+            let len = ::buffa::encoding::decode_varint(buf)?;
+            let len = usize::try_from(len)
+                .map_err(|_| ::buffa::DecodeError::MessageTooLarge)?;
+            if buf.remaining() < len {
+                return ::core::result::Result::Err(::buffa::DecodeError::UnexpectedEof);
             }
+            #packed_body
+        }
+        // Unpacked (backward compatibility with older encoders).
+        #pattern => {
+            #list_use
+            #decode_unpacked_elem
         }
     })
 }
@@ -2774,7 +2795,7 @@ fn oneof_write_arm(
 
 /// Generate a `merge` match arm for one oneof variant.
 ///
-/// Emits `field_number => { wire_check; self.field = Some(EnumIdent::Variant(decoded)); }`.
+/// Emits `pattern => { self.field = Some(EnumIdent::Variant(decoded)); }`.
 /// Message variants use merge-into-existing semantics; closed enums with
 /// unknown values are routed to `__buffa_unknown_fields` and the oneof is
 /// left unset (matching Java's reference behavior and the singular-field spec).
@@ -2794,8 +2815,7 @@ fn oneof_merge_arm(
     // pointer; `None` for the default `Box` or a non-message variant.
     custom_box: Option<&(TokenStream, TokenStream)>,
 ) -> TokenStream {
-    let wire_type = wire_type_token(ty);
-    let wire_check = wire_type_check(&quote! { tag }, &wire_type);
+    let pattern = field_arm_pattern(field_number, ty);
     // Message/group variants merge into the existing value. When boxed, the
     // binding is `&mut **existing` — `DerefMut` through any `ProtoBox` (`Box` or
     // custom) yields `&mut M`; when stored inline it is `&mut M`.
@@ -2803,6 +2823,12 @@ fn oneof_merge_arm(
         quote! { &mut **existing }
     } else {
         quote! { existing }
+    };
+    // A boxed value is allocated outside the parent message, so it is charged.
+    let charge = if boxed {
+        quote! { ctx.register_boxed_message(::buffa::__private::element_footprint(&val))?; }
+    } else {
+        quote! {}
     };
     // The freshly-decoded value's wrapping. A custom pointer constructs via the
     // trait (fully-qualified, so an inherent `new` can't shadow it); the default
@@ -2824,8 +2850,7 @@ fn oneof_merge_arm(
                 quote! { ::buffa::types::decode_string_to(buf)? }
             };
             quote! {
-                #field_number => {
-                    #wire_check
+                #pattern => {
                     self.#field_ident = ::core::option::Option::Some(
                         #enum_ident::#variant_ident(#decoded)
                     );
@@ -2835,8 +2860,7 @@ fn oneof_merge_arm(
         Type::TYPE_BYTES => {
             let decoded = bytes_decode_expr(bytes_repr);
             quote! {
-                #field_number => {
-                    #wire_check
+                #pattern => {
                     self.#field_ident = ::core::option::Option::Some(
                         #enum_ident::#variant_ident(#decoded)
                     );
@@ -2858,15 +2882,13 @@ fn oneof_merge_arm(
                     unknown_route,
                 );
                 quote! {
-                    #field_number => {
-                        #wire_check
+                    #pattern => {
                         #decode
                     }
                 }
             } else {
                 quote! {
-                    #field_number => {
-                        #wire_check
+                    #pattern => {
                         self.#field_ident = ::core::option::Option::Some(
                             #enum_ident::#variant_ident(
                                 ::buffa::EnumValue::from(::buffa::types::decode_int32(buf)?)
@@ -2877,8 +2899,7 @@ fn oneof_merge_arm(
             }
         }
         Type::TYPE_MESSAGE => quote! {
-            #field_number => {
-                #wire_check
+            #pattern => {
                 // Proto3 merge semantics: if this oneof variant is already
                 // set, merge into the existing value rather than replacing it.
                 if let ::core::option::Option::Some(
@@ -2887,6 +2908,7 @@ fn oneof_merge_arm(
                     ::buffa::Message::merge_length_delimited(#existing_ref, buf, ctx)?;
                 } else {
                     let mut val #val_ascription = ::core::default::Default::default();
+                    #charge
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.#field_ident = ::core::option::Option::Some(
                         #enum_ident::#variant_ident(#wrapped_val)
@@ -2895,14 +2917,14 @@ fn oneof_merge_arm(
             }
         },
         Type::TYPE_GROUP => quote! {
-            #field_number => {
-                #wire_check
+            #pattern => {
                 if let ::core::option::Option::Some(
                     #enum_ident::#variant_ident(ref mut existing)
                 ) = self.#field_ident {
                     ::buffa::Message::merge_group(#existing_ref, buf, ctx, #field_number)?;
                 } else {
                     let mut val #val_ascription = ::core::default::Default::default();
+                    #charge
                     ::buffa::Message::merge_group(&mut val, buf, ctx, #field_number)?;
                     self.#field_ident = ::core::option::Option::Some(
                         #enum_ident::#variant_ident(#wrapped_val)
@@ -2913,8 +2935,7 @@ fn oneof_merge_arm(
         _ => {
             let decode_fn = decode_fn_token(ty);
             quote! {
-                #field_number => {
-                    #wire_check
+                #pattern => {
                     self.#field_ident = ::core::option::Option::Some(
                         #enum_ident::#variant_ident(#decode_fn(buf)?)
                     );
@@ -3558,10 +3579,7 @@ fn map_merge_arm(
         val_codec,
         ..
     } = &m;
-    let wire_check = wire_type_check(
-        &quote! { tag },
-        &quote! { ::buffa::encoding::WireType::LengthDelimited },
-    );
+    let pattern = field_arm_pattern(*field_number, Type::TYPE_MESSAGE);
     // Only closed-enum map values can produce an unknown entry that needs the
     // parent message's `UnknownFields`; every other value type stays on the
     // simpler `merge_entry` path so the generated code is unchanged for the
@@ -3585,8 +3603,7 @@ fn map_merge_arm(
         }
     };
     Ok(quote! {
-        #field_number => {
-            #wire_check
+        #pattern => {
             #merge_call
         }
     })

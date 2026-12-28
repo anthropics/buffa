@@ -21,6 +21,10 @@
 //!   import rules (`LinkOptions`), and the `DynamicMessage` runtime built on
 //!   it.
 //!
+//! The optional `arbitrary` feature enables `std`: generated fuzzing derives
+//! use standard-library recursion guards. Without it or another feature that
+//! enables `std`, disabling defaults retains `no_std` support.
+//!
 //! # Regenerating
 //!
 //! The generated code is checked in.  To regenerate (after a codegen output
@@ -48,7 +52,7 @@ pub use desc::{
     ScalarType, ServiceDescriptor, ServiceIndex, SingularKind,
 };
 #[cfg(feature = "reflect")]
-pub use pool::{DescriptorPool, LinkOptions, PoolError, MAX_SYMBOL_LEN};
+pub use pool::{DescriptorPool, InvalidJsonNameReason, LinkOptions, PoolError, MAX_SYMBOL_LEN};
 #[cfg(all(feature = "reflect", feature = "json"))]
 pub use reflect::DynamicMessageSeed;
 #[cfg(feature = "reflect")]
