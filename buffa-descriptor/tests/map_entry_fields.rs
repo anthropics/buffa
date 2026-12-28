@@ -1,6 +1,7 @@
 #![cfg(feature = "reflect")]
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use buffa::Message;
 use buffa_descriptor::generated::descriptor::descriptor_proto::ExtensionRange;
@@ -658,4 +659,90 @@ fn a_map_field_links_under_the_entry_name_protoc_derives() {
             "{field}"
         );
     }
+}
+
+/// Two map fields of one message, and a list whose type only has the name of an
+/// entry.
+#[test]
+fn map_fields_link_beside_a_list_named_like_an_entry() {
+    let message_field = |name: &str, number: i32, nested: &str| FieldDescriptorProto {
+        type_name: Some(format!(".map.entry.test.Holder.{nested}")),
+        ..entry_field(name, number, Label::LABEL_REPEATED)
+    };
+    let mut set = descriptor_set(entry());
+    let holder = &mut set.file[0].message_type[0];
+    holder.nested_type.push(DescriptorProto {
+        name: Some("ItemsEntry".into()),
+        ..Default::default()
+    });
+    holder.nested_type.push(DescriptorProto {
+        name: Some("OtherEntry".into()),
+        ..entry()
+    });
+    holder.field.push(message_field("items", 2, "ItemsEntry"));
+    holder.field.push(message_field("other", 3, "OtherEntry"));
+    let pool = DescriptorPool::new(set.clone()).unwrap();
+    let holder = pool.message_by_name("map.entry.test.Holder").unwrap();
+    for number in [1, 3] {
+        assert!(matches!(
+            holder.field(number).unwrap().kind(),
+            FieldKind::Map { .. }
+        ));
+    }
+    assert!(matches!(
+        holder.field(2).unwrap().kind(),
+        FieldKind::List(SingularKind::Message(_))
+    ));
+
+    // A later field that is not named for the entry that it has as its type.
+    set.file[0].message_type[0]
+        .field
+        .push(message_field("again", 4, "OtherEntry"));
+    let error = DescriptorPool::new(set).unwrap_err();
+    assert!(
+        matches!(&error, PoolError::InvalidMapEntryUse { field, .. }
+            if field == "map.entry.test.Holder.again"),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
+fn pool_of_many_map_fields_is_linear_in_them() {
+    const FIELDS: i32 = 4_000;
+    const OTHERS: i32 = 20_000;
+    let mut set = descriptor_set(entry());
+    let holder = &mut set.file[0].message_type[0];
+    let (fields, entries): (Vec<_>, Vec<_>) = (1..=FIELDS)
+        .map(|n| {
+            let nested = DescriptorProto {
+                name: Some(format!("M{n}Entry")),
+                ..entry()
+            };
+            let field = FieldDescriptorProto {
+                type_name: Some(format!(".map.entry.test.Holder.M{n}Entry")),
+                ..entry_field(&format!("m{n}"), n, Label::LABEL_REPEATED)
+            };
+            (field, nested)
+        })
+        .unzip();
+    holder.field = fields;
+    // The entries come after many nested types of another kind.
+    holder.nested_type = (1..=OTHERS)
+        .map(|n| DescriptorProto {
+            name: Some(format!("N{n}")),
+            ..Default::default()
+        })
+        .chain(entries)
+        .collect();
+    let start = Instant::now();
+    let pool = DescriptorPool::new(set).unwrap();
+    let took = start.elapsed();
+    let holder = pool.message_by_name("map.entry.test.Holder").unwrap();
+    assert!(matches!(
+        holder.field(FIELDS as u32).unwrap().kind(),
+        FieldKind::Map { .. }
+    ));
+    // A fraction of a second, or seconds if each map field looks at every
+    // nested type for its entry.
+    assert!(took < Duration::from_secs(1));
 }
