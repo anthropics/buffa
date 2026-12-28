@@ -1308,6 +1308,7 @@ pub struct LinkOptions {
     import_visibility: bool,
     redacted_strings: bool,
     required_dependencies: bool,
+    strict_utf8_mapping: bool,
 }
 
 impl Default for LinkOptions {
@@ -1316,6 +1317,7 @@ impl Default for LinkOptions {
             import_visibility: true,
             redacted_strings: false,
             required_dependencies: false,
+            strict_utf8_mapping: false,
         }
     }
 }
@@ -1350,6 +1352,18 @@ impl LinkOptions {
         self
     }
 
+    /// Match code generated with `strict_utf8_mapping(true)` in reflective
+    /// JSON. Encode and parse strings with `utf8_validation = NONE` as
+    /// base64, including map keys. The default is `false`.
+    ///
+    /// The schema and wire decoder still treat these fields as strings.
+    /// Decoding JSON therefore requires the decoded bytes to be valid UTF-8.
+    #[must_use]
+    pub fn with_strict_utf8_mapping(mut self, on: bool) -> Self {
+        self.strict_utf8_mapping = on;
+        self
+    }
+
     /// Whether a file whose `dependency` list names a file that is neither in
     /// the pool nor in the set being added is rejected
     /// ([`PoolError::DependencyNotFound`]). Default `false`. Weak
@@ -1370,6 +1384,12 @@ impl LinkOptions {
     #[must_use]
     pub fn redacted_strings(&self) -> bool {
         self.redacted_strings
+    }
+
+    /// See [`with_strict_utf8_mapping`](Self::with_strict_utf8_mapping).
+    #[must_use]
+    pub fn strict_utf8_mapping(&self) -> bool {
+        self.strict_utf8_mapping
     }
 
     /// See [`with_required_dependencies`](Self::with_required_dependencies).
@@ -3493,11 +3513,39 @@ impl DescriptorPool {
             });
         }
 
+        // Codegen resolves each synthetic map field against the enclosing
+        // message. A string key and value can have different settings.
+        #[cfg(feature = "json")]
+        let (base64_key, base64_string) = if !self.link_options.strict_utf8_mapping {
+            (false, false)
+        } else if let Some(entry) = map_entry {
+            let mapped = |number| {
+                entry.field.iter().any(|field| {
+                    field.number == Some(number)
+                        && field.r#type == Some(ProtoType::TYPE_STRING)
+                        && features::resolve_child(parent_features, features::field_features(field))
+                            .utf8_validation
+                            == features::Utf8Validation::None
+                })
+            };
+            (mapped(1), mapped(2))
+        } else {
+            (
+                false,
+                f.r#type == Some(ProtoType::TYPE_STRING)
+                    && resolved.utf8_validation == features::Utf8Validation::None,
+            )
+        };
+
         Ok(FieldDescriptor {
             name,
             json_name,
             number,
             kind,
+            #[cfg(feature = "json")]
+            base64_key,
+            #[cfg(feature = "json")]
+            base64_string,
             presence,
             packed,
             delimited,

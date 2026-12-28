@@ -169,6 +169,44 @@ pub(crate) fn encode_fds_once(file_descriptors: &[FileDescriptorProto]) -> Vec<u
     .encode_to_vec()
 }
 
+// Keep the embedded schema portable. Only the generated pool knows how
+// the generated Rust types represent unvalidated strings in JSON.
+fn pool_body(strict_utf8_mapping: bool) -> TokenStream {
+    let decode = if strict_utf8_mapping {
+        quote! {
+            ::buffa_descriptor::DescriptorPool::decode_with_link_options(
+                FILE_DESCRIPTOR_SET_BYTES,
+                &options,
+                ::buffa_descriptor::LinkOptions::new().with_strict_utf8_mapping(true),
+            )
+        }
+    } else {
+        quote! {
+            ::buffa_descriptor::DescriptorPool::decode_with_options(
+                FILE_DESCRIPTOR_SET_BYTES,
+                &options,
+            )
+        }
+    };
+    quote! {
+        static POOL: ::std::sync::OnceLock<
+            ::buffa::alloc::sync::Arc<::buffa_descriptor::DescriptorPool>,
+        > = ::std::sync::OnceLock::new();
+        POOL.get_or_init(|| {
+            let options = ::buffa::DecodeOptions::new()
+                .with_element_memory_limit(
+                    FILE_DESCRIPTOR_SET_BYTES
+                        .len()
+                        .saturating_mul(64)
+                        .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
+                );
+            ::buffa::alloc::sync::Arc::new(
+                #decode.expect("buffa-codegen emitted a linkable FileDescriptorSet"),
+            )
+        })
+    }
+}
+
 /// Generate the `__buffa::reflect` submodule: the embedded
 /// `FILE_DESCRIPTOR_SET_BYTES` constant and the lazy `descriptor_pool()`
 /// accessor that all `Reflectable` impls in this package call.
@@ -186,8 +224,9 @@ pub(crate) fn encode_fds_once(file_descriptors: &[FileDescriptorProto]) -> Vec<u
 /// token count — and the codegen time and memory it costs — stays
 /// independent of `fds_bytes`'s length, which can reach the tens of
 /// megabytes for a codegen run spanning a large proto tree.
-pub(crate) fn reflect_pool_module(fds_bytes: &[u8]) -> TokenStream {
+pub(crate) fn reflect_pool_module(fds_bytes: &[u8], strict_utf8_mapping: bool) -> TokenStream {
     let fds_bytes_literal = proc_macro2::Literal::byte_string(fds_bytes);
+    let body = pool_body(strict_utf8_mapping);
     quote! {
         /// Reflection support: embedded descriptor pool shared by this
         /// package's [`Reflectable`](::buffa_descriptor::reflect::Reflectable)
@@ -225,25 +264,7 @@ pub(crate) fn reflect_pool_module(fds_bytes: &[u8]) -> TokenStream {
             /// it generated this code from, so a panic indicates a codegen
             /// bug, not consumer input.
             pub fn descriptor_pool() -> &'static ::buffa::alloc::sync::Arc<::buffa_descriptor::DescriptorPool> {
-                static POOL: ::std::sync::OnceLock<
-                    ::buffa::alloc::sync::Arc<::buffa_descriptor::DescriptorPool>,
-                > = ::std::sync::OnceLock::new();
-                POOL.get_or_init(|| {
-                    let options = ::buffa::DecodeOptions::new()
-                        .with_element_memory_limit(
-                            FILE_DESCRIPTOR_SET_BYTES
-                                .len()
-                                .saturating_mul(64)
-                                .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
-                        );
-                    ::buffa::alloc::sync::Arc::new(
-                        ::buffa_descriptor::DescriptorPool::decode_with_options(
-                            FILE_DESCRIPTOR_SET_BYTES,
-                            &options,
-                        )
-                        .expect("buffa-codegen emitted a linkable FileDescriptorSet"),
-                    )
-                })
+                #body
             }
         }
     }
@@ -285,6 +306,10 @@ pub(crate) fn shared_root_module(source: FdsSource<'_>) -> TokenStream {
         FdsSource::IncludeBytes(arg) => quote! { include_bytes!(#arg) },
     };
     let root = quote::format_ident!("{SHARED_ROOT_MOD}");
+    // The packaging plugin does not see the codegen options. Each package
+    // selects the matching accessor, so only the selected pool is built.
+    let body = pool_body(false);
+    let strict_body = pool_body(true);
     quote! {
         /// Crate-wide reflection descriptor pool, embedded once for the whole
         /// generated module tree. Every package's `__buffa::reflect` surface
@@ -296,8 +321,9 @@ pub(crate) fn shared_root_module(source: FdsSource<'_>) -> TokenStream {
             /// stripped. The single embedded copy for the generated tree.
             pub const FILE_DESCRIPTOR_SET_BYTES: &[u8] = #const_value;
 
-            /// The one lazily-built descriptor pool for the whole tree, built
-            /// from [`FILE_DESCRIPTOR_SET_BYTES`] on first access.
+            /// The shared pool for the default string mapping. Use your
+            /// package's `descriptor_pool()` to select the pool matching its
+            /// `strict_utf8_mapping` setting.
             ///
             /// The element-memory bound scales with the embedded descriptor
             /// length so large schema trees can exceed the untrusted-input
@@ -311,26 +337,15 @@ pub(crate) fn shared_root_module(source: FdsSource<'_>) -> TokenStream {
             /// they're emitted by `buffa-codegen` from the same descriptors it
             /// generated this code from, so a panic indicates a codegen bug,
             /// not consumer input.
+            #[allow(dead_code)]
             pub fn descriptor_pool() -> &'static ::buffa::alloc::sync::Arc<::buffa_descriptor::DescriptorPool> {
-                static POOL: ::std::sync::OnceLock<
-                    ::buffa::alloc::sync::Arc<::buffa_descriptor::DescriptorPool>,
-                > = ::std::sync::OnceLock::new();
-                POOL.get_or_init(|| {
-                    let options = ::buffa::DecodeOptions::new()
-                        .with_element_memory_limit(
-                            FILE_DESCRIPTOR_SET_BYTES
-                                .len()
-                                .saturating_mul(64)
-                                .max(::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT),
-                        );
-                    ::buffa::alloc::sync::Arc::new(
-                        ::buffa_descriptor::DescriptorPool::decode_with_options(
-                            FILE_DESCRIPTOR_SET_BYTES,
-                            &options,
-                        )
-                        .expect("buffa-codegen emitted a linkable FileDescriptorSet"),
-                    )
-                })
+                #body
+            }
+
+            #[allow(dead_code)]
+            #[doc(hidden)]
+            pub fn strict_utf8_descriptor_pool() -> &'static ::buffa::alloc::sync::Arc<::buffa_descriptor::DescriptorPool> {
+                #strict_body
             }
         }
     }
@@ -392,8 +407,14 @@ fn shared_root_path(package: &str, root_override: Option<&str>) -> TokenStream {
 pub(crate) fn reflect_pool_module_shared(
     package: &str,
     root_override: Option<&str>,
+    strict_utf8_mapping: bool,
 ) -> TokenStream {
     let root = shared_root_path(package, root_override);
+    let accessor = if strict_utf8_mapping {
+        quote! { #root::strict_utf8_descriptor_pool() }
+    } else {
+        quote! { #root::descriptor_pool() }
+    };
     quote! {
         /// Reflection support: this package's view onto the crate-wide
         /// descriptor pool. In shared-pool mode the bytes and pool live once
@@ -408,12 +429,9 @@ pub(crate) fn reflect_pool_module_shared(
             pub use #root::FILE_DESCRIPTOR_SET_BYTES;
 
             /// The crate-wide descriptor pool, shared by every package's
-            /// `Reflectable` impls. Delegates to the single lazily-built pool
-            /// at the module-tree root, so all packages observe the same
-            /// [`DescriptorPool`](::buffa_descriptor::DescriptorPool)
-            /// instance.
+            /// `Reflectable` impls using the same `strict_utf8_mapping` setting.
             pub fn descriptor_pool() -> &'static ::buffa::alloc::sync::Arc<::buffa_descriptor::DescriptorPool> {
-                #root::descriptor_pool()
+                #accessor
             }
         }
     }
@@ -510,7 +528,7 @@ mod tests {
             assert_eq!(decoded.file.len(), 1);
             assert_eq!(decoded.file[0].name.as_deref(), Some("test.proto"));
         }
-        let tokens = reflect_pool_module(&bytes);
+        let tokens = reflect_pool_module(&bytes, false);
         let parsed = syn::parse2::<syn::ItemMod>(tokens.clone());
         assert!(parsed.is_ok(), "generated module must parse: {tokens}");
         assert!(tokens.to_string().contains("FILE_DESCRIPTOR_SET_BYTES"));
@@ -530,8 +548,8 @@ mod tests {
     fn reflect_pool_module_emits_one_token_regardless_of_fds_size() {
         // Token count (and thus codegen time/memory) must stay independent
         // of `fds_bytes`'s length.
-        let small = reflect_pool_module(&[0u8; 8]);
-        let large = reflect_pool_module(&[0u8; 1_000_000]);
+        let small = reflect_pool_module(&[0u8; 8], false);
+        let large = reflect_pool_module(&[0u8; 1_000_000], false);
         // Recurses into delimited groups so a bracket group's contents
         // (e.g. an array literal) are counted too, rather than treated as
         // one opaque token.
@@ -624,7 +642,7 @@ mod tests {
 
     #[test]
     fn reflect_pool_module_shared_delegates_without_embedding_bytes() {
-        let tokens = reflect_pool_module_shared("foo.v1", None);
+        let tokens = reflect_pool_module_shared("foo.v1", None, false);
         let parsed = syn::parse2::<syn::ItemMod>(tokens.clone());
         assert!(parsed.is_ok(), "generated module must parse: {tokens}");
         let rendered = tokens.to_string();
@@ -653,7 +671,8 @@ mod tests {
     #[test]
     fn reflect_pool_module_shared_with_root_override_uses_it_verbatim() {
         let tokens =
-            reflect_pool_module_shared("foo.v1", Some("::my_shared_fds_crate::__buffa_fds"));
+            reflect_pool_module_shared("foo.v1", Some("::my_shared_fds_crate::__buffa_fds"), true);
+        assert!(tokens.to_string().contains("strict_utf8_descriptor_pool"));
         let parsed = syn::parse2::<syn::ItemMod>(tokens.clone());
         assert!(parsed.is_ok(), "generated module must parse: {tokens}");
         let rendered = tokens.to_string();

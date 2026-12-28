@@ -121,6 +121,8 @@ fn run_shared_pool_compile(mode: Mode) {
     cfg.generate_reflection = true;
     cfg.generate_reflection_vtable = true;
     cfg.shared_descriptor_pool = true;
+    let strict = mode == Mode::RootOverride;
+    cfg.strict_utf8_mapping = strict;
     if mode == Mode::RootOverride {
         // Points back at this same tree's own root module (assembled below
         // at `gen/mod.rs`, so `crate::gen::__buffa_fds`) — no second crate
@@ -200,6 +202,7 @@ use {crate_ident}::gen::descriptor_pool as root_pool;
 
 #[test]
 fn packages_share_one_pool_instance() {{
+    assert_eq!(a::descriptor_pool().link_options().strict_utf8_mapping(), {strict});
     assert!(
         std::sync::Arc::ptr_eq(a::descriptor_pool(), b::descriptor_pool()),
         "every package must observe the same shared DescriptorPool"

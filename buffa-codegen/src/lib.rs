@@ -5477,9 +5477,10 @@ fn generate_package_mod(
             reflect::reflect_pool_module_shared(
                 current_package,
                 ctx.config.shared_descriptor_pool_root.as_deref(),
+                ctx.config.strict_utf8_mapping,
             )
         } else {
-            reflect::reflect_pool_module(fds_bytes)
+            reflect::reflect_pool_module(fds_bytes, ctx.config.strict_utf8_mapping)
         };
         (
             feature_gates::cfg_block(pool_module, gate),

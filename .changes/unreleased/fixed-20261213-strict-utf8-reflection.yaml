@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **Reflective JSON matches generated JSON for strings mapped to bytes** (#861). With `strict_utf8_mapping(true)`, the generated descriptor pool uses base64 for strings with `utf8_validation = NONE`, including map keys and values. The exported schema and wire decoding are unchanged.
+time: 2026-12-13T16:55:00+01:00
