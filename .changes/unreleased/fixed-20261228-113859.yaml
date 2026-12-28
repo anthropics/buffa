@@ -1,0 +1,3 @@
+kind: Fixed
+body: '**Preserve YAML infinities and NaN in floating-point wrappers inside `Any`.** When `buffa-yaml` reads a registered `FloatValue` or `DoubleValue`, native `.inf`, `-.inf` and `.nan` now survive unpacking even when `value` comes before `@type`. Previously, all three became zero.'
+time: 2026-12-28T11:38:59.417594-06:00

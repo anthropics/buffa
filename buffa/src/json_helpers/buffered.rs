@@ -194,20 +194,41 @@ pub fn object<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Map<String, 
 
 impl<'de> Deserialize<'de> for BufferedValue {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        d.deserialize_any(ValueVisitor).map(Self)
+        d.deserialize_any(ValueVisitor(None)).map(Self)
     }
 }
 
 impl<'de> Deserialize<'de> for BufferedObject {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        d.deserialize_map(ObjectVisitor).map(Self)
+        d.deserialize_map(ObjectVisitor(None)).map(Self)
     }
 }
 
-fn read_object<'de, A: MapAccess<'de>>(mut map: A) -> Result<Map<String, Value>, A::Error> {
+/// Buffers an `Any` object, keeping a native NaN or infinity from its
+/// `value` field separate until the wrapper type is known.
+///
+/// # Errors
+///
+/// Returns the errors that [`object`] returns.
+#[doc(hidden)]
+pub fn any_object<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<(BufferedObject, Option<f64>), D::Error> {
+    let mut special = None;
+    let obj = d.deserialize_map(ObjectVisitor(Some(&mut special)))?;
+    Ok((BufferedObject(obj), special))
+}
+
+fn read_object<'de, A: MapAccess<'de>>(
+    mut map: A,
+    mut special: Option<&mut Option<f64>>,
+) -> Result<Map<String, Value>, A::Error> {
     let mut out = Map::new();
     while let Some(key) = map.next_key::<String>()? {
-        let BufferedValue(value) = map.next_value()?;
+        // A wrapper in a nested Any is reached through successive "value"
+        // keys. A later occurrence of the key replaces the earlier value.
+        let slot = special.as_deref_mut().filter(|_| key == "value");
+        let value = map.next_value_seed(ValueVisitor(slot))?;
         out.insert(key, value);
     }
     Ok(out)
@@ -237,43 +258,43 @@ impl<'de> Visitor<'de> for EnumVisitor {
     // Each scalar method forwards to `ValueVisitor`. There is no `visit_seq`
     // or `visit_map`, so an array or object is an invalid type.
     fn visit_bool<E: Error>(self, v: bool) -> Result<Value, E> {
-        ValueVisitor.visit_bool(v)
+        ValueVisitor(None).visit_bool(v)
     }
     fn visit_i64<E: Error>(self, v: i64) -> Result<Value, E> {
-        ValueVisitor.visit_i64(v)
+        ValueVisitor(None).visit_i64(v)
     }
     fn visit_i128<E: Error>(self, v: i128) -> Result<Value, E> {
-        ValueVisitor.visit_i128(v)
+        ValueVisitor(None).visit_i128(v)
     }
     fn visit_u64<E: Error>(self, v: u64) -> Result<Value, E> {
-        ValueVisitor.visit_u64(v)
+        ValueVisitor(None).visit_u64(v)
     }
     fn visit_u128<E: Error>(self, v: u128) -> Result<Value, E> {
-        ValueVisitor.visit_u128(v)
+        ValueVisitor(None).visit_u128(v)
     }
     fn visit_f64<E: Error>(self, v: f64) -> Result<Value, E> {
-        ValueVisitor.visit_f64(v)
+        ValueVisitor(None).visit_f64(v)
     }
     fn visit_str<E: Error>(self, v: &str) -> Result<Value, E> {
-        ValueVisitor.visit_str(v)
+        ValueVisitor(None).visit_str(v)
     }
     fn visit_string<E: Error>(self, v: String) -> Result<Value, E> {
-        ValueVisitor.visit_string(v)
+        ValueVisitor(None).visit_string(v)
     }
     fn visit_none<E: Error>(self) -> Result<Value, E> {
-        ValueVisitor.visit_none()
+        ValueVisitor(None).visit_none()
     }
     fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
         d.deserialize_any(self)
     }
     fn visit_unit<E: Error>(self) -> Result<Value, E> {
-        ValueVisitor.visit_unit()
+        ValueVisitor(None).visit_unit()
     }
 }
 
-struct ObjectVisitor;
+struct ObjectVisitor<'a>(Option<&'a mut Option<f64>>);
 
-impl<'de> Visitor<'de> for ObjectVisitor {
+impl<'de> Visitor<'de> for ObjectVisitor<'_> {
     type Value = Map<String, Value>;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -285,13 +306,24 @@ impl<'de> Visitor<'de> for ObjectVisitor {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-        read_object(map)
+        read_object(map, self.0)
     }
 }
 
-struct ValueVisitor;
+struct ValueVisitor<'a>(Option<&'a mut Option<f64>>);
 
-impl<'de> Visitor<'de> for ValueVisitor {
+impl<'de> DeserializeSeed<'de> for ValueVisitor<'_> {
+    type Value = Value;
+
+    fn deserialize<D: Deserializer<'de>>(mut self, d: D) -> Result<Value, D::Error> {
+        if let Some(slot) = self.0.as_deref_mut() {
+            *slot = None;
+        }
+        d.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for ValueVisitor<'_> {
     type Value = Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -321,6 +353,9 @@ impl<'de> Visitor<'de> for ValueVisitor {
     fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
         // A non-finite float has no JSON form; `serde_json` buffers it as
         // `null`, and so does this.
+        if let Some(slot) = self.0 {
+            *slot = (!v.is_finite()).then_some(v);
+        }
         Ok(Number::from_f64(v).map_or(Value::Null, Value::Number))
     }
 
@@ -337,7 +372,7 @@ impl<'de> Visitor<'de> for ValueVisitor {
     }
 
     fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
-        BufferedValue::deserialize(d).map(|BufferedValue(v)| v)
+        d.deserialize_any(self)
     }
 
     fn visit_unit<E>(self) -> Result<Value, E> {
@@ -355,7 +390,7 @@ impl<'de> Visitor<'de> for ValueVisitor {
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Value, A::Error> {
         match classify(map)? {
             Object::Number(number) => Ok(Value::Number(number)),
-            Object::Map(entries) => read_object(entries).map(Value::Object),
+            Object::Map(entries) => read_object(entries, self.0).map(Value::Object),
         }
     }
 }
@@ -479,34 +514,34 @@ impl<'de> Visitor<'de> for ChargingValueVisitor<'_> {
     // Each scalar method forwards to `ValueVisitor`, so the two build the
     // same value for NaN and for wide integers.
     fn visit_bool<E: Error>(self, v: bool) -> Result<Value, E> {
-        ValueVisitor.visit_bool(v)
+        ValueVisitor(None).visit_bool(v)
     }
     fn visit_i64<E: Error>(self, v: i64) -> Result<Value, E> {
-        ValueVisitor.visit_i64(v)
+        ValueVisitor(None).visit_i64(v)
     }
     fn visit_i128<E: Error>(self, v: i128) -> Result<Value, E> {
-        ValueVisitor.visit_i128(v)
+        ValueVisitor(None).visit_i128(v)
     }
     fn visit_u64<E: Error>(self, v: u64) -> Result<Value, E> {
-        ValueVisitor.visit_u64(v)
+        ValueVisitor(None).visit_u64(v)
     }
     fn visit_u128<E: Error>(self, v: u128) -> Result<Value, E> {
-        ValueVisitor.visit_u128(v)
+        ValueVisitor(None).visit_u128(v)
     }
     fn visit_f64<E: Error>(self, v: f64) -> Result<Value, E> {
-        ValueVisitor.visit_f64(v)
+        ValueVisitor(None).visit_f64(v)
     }
     fn visit_str<E: Error>(self, v: &str) -> Result<Value, E> {
-        ValueVisitor.visit_str(v)
+        ValueVisitor(None).visit_str(v)
     }
     fn visit_string<E: Error>(self, v: String) -> Result<Value, E> {
-        ValueVisitor.visit_string(v)
+        ValueVisitor(None).visit_string(v)
     }
     fn visit_none<E: Error>(self) -> Result<Value, E> {
-        ValueVisitor.visit_none()
+        ValueVisitor(None).visit_none()
     }
     fn visit_unit<E: Error>(self) -> Result<Value, E> {
-        ValueVisitor.visit_unit()
+        ValueVisitor(None).visit_unit()
     }
 
     // The values inside a container go through the charging seed, so the
@@ -739,6 +774,23 @@ mod tests {
                 BufferedValue::deserialize(F64Deserializer::<Error>::new(v)).unwrap();
             assert_eq!(value, Value::Null);
         }
+    }
+
+    #[test]
+    fn any_buffer_tracks_only_the_last_value() {
+        use serde::de::value::{Error, MapDeserializer};
+
+        let entries = [("value", f64::INFINITY), ("other", f64::NEG_INFINITY)];
+        let (BufferedObject(obj), special) =
+            any_object(MapDeserializer::<_, Error>::new(entries.into_iter())).unwrap();
+        assert_eq!(obj["value"], Value::Null);
+        assert_eq!(special, Some(f64::INFINITY));
+
+        let entries = [("value", f64::INFINITY), ("value", 1.25)];
+        let (BufferedObject(obj), special) =
+            any_object(MapDeserializer::<_, Error>::new(entries.into_iter())).unwrap();
+        assert_eq!(obj["value"], json!(1.25));
+        assert_eq!(special, None);
     }
 
     #[test]

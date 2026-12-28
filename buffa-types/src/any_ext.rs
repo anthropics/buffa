@@ -500,14 +500,45 @@ impl serde::Serialize for Any {
     }
 }
 
+// YAML can supply a native NaN or infinity. Use its ProtoJSON spelling
+// only for a registered floating-point wrapper. An opaque payload would
+// otherwise interpret "Infinity" as base64.
+#[cfg(feature = "json")]
+fn restore_float_wrapper(
+    mut obj: &mut serde_json::Map<String, serde_json::Value>,
+    v: f64,
+) -> Result<(), serde_json::Error> {
+    use crate::google::protobuf::{DoubleValue, FloatValue};
+    use buffa::MessageName;
+    use serde_json::Value;
+
+    while let Some(Value::String(url)) = obj.get("@type") {
+        let name = buffa::any_registry::with_any_registry(|reg| {
+            let entry = reg?.lookup(url).filter(|entry| entry.is_wkt)?;
+            entry.type_url.rsplit('/').next()
+        });
+        match (name, obj.get_mut("value")) {
+            (Some(DoubleValue::FULL_NAME | FloatValue::FULL_NAME), Some(value @ Value::Null)) => {
+                *value = buffa::json_helpers::double::serialize(&v, serde_json::value::Serializer)?;
+                break;
+            }
+            (Some(Any::FULL_NAME), Some(Value::Object(inner))) => obj = inner,
+            _ => break,
+        }
+    }
+    Ok(())
+}
+
 #[cfg(feature = "json")]
 impl<'de> serde::Deserialize<'de> for Any {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use buffa::json_helpers::buffered::{any_object, BufferedObject};
+
         // Buffer the entire object so @type can appear at any position.
-        // `BufferedObject`, never `serde_json::Map`'s own `Deserialize`:
-        // see `buffa::json_helpers::buffered`.
-        let buffa::json_helpers::buffered::BufferedObject(mut obj) =
-            serde::Deserialize::deserialize(d)?;
+        let (BufferedObject(mut obj), special) = any_object(d)?;
+        if let Some(v) = special {
+            restore_float_wrapper(&mut obj, v).map_err(serde::de::Error::custom)?;
+        }
 
         let type_url = match obj.remove("@type") {
             Some(serde_json::Value::String(s)) => s,
