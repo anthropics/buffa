@@ -873,17 +873,37 @@ fn find_autolink_end(bytes: &[u8], start: usize) -> Option<usize> {
 }
 
 /// If `bytes[start..]` begins a bare `http(s)://` URL, return the
-/// past-the-end byte index. The URL ends at whitespace or `)`.
+/// past-the-end byte index.
+///
+/// The URL ends at whitespace, at `<` or `>`, or at a `)` or `]` that the URL
+/// did not open. Punctuation at its end belongs to the sentence, as in GitHub
+/// Flavored Markdown's extended autolinks.
 fn find_bare_url_end(bytes: &[u8], start: usize) -> Option<usize> {
     let rest = &bytes[start..];
     if !(rest.starts_with(b"http://") || rest.starts_with(b"https://")) {
         return None;
     }
-    let mut j = start;
-    while j < bytes.len() && !bytes[j].is_ascii_whitespace() && bytes[j] != b')' {
-        j += 1;
+    let (mut parens, mut brackets) = (0usize, 0usize);
+    let mut end = start;
+    while end < bytes.len() {
+        match bytes[end] {
+            b'<' | b'>' => break,
+            b if b.is_ascii_whitespace() => break,
+            b')' if parens == 0 => break,
+            b']' if brackets == 0 => break,
+            b'(' => parens += 1,
+            b')' => parens -= 1,
+            b'[' => brackets += 1,
+            b']' => brackets -= 1,
+            _ => {}
+        }
+        end += 1;
     }
-    Some(j)
+    // Stops at the `/` of the scheme at the latest.
+    while b".,:;!?'\"*_~".contains(&bytes[end - 1]) {
+        end -= 1;
+    }
+    Some(end)
 }
 
 /// Format a `SourceCodeInfo.Location` into a doc-comment string.
@@ -1489,6 +1509,44 @@ mod tests {
                 "(https://example.com)",
                 "(<https://example.com>)",
                 "bare_url_in_parens",
+            ),
+            // Punctuation of the sentence stays out of the link
+            (
+                "See https://example.com/x.",
+                "See <https://example.com/x>.",
+                "bare_url_full_stop",
+            ),
+            (
+                "https://example.com/a, https://example.com/b?c=1.5!",
+                "<https://example.com/a>, <https://example.com/b?c=1.5>!",
+                "bare_url_list",
+            ),
+            (
+                "(see https://example.com/x).",
+                "(see <https://example.com/x>).",
+                "bare_url_paren_full_stop",
+            ),
+            (
+                "\"https://example.com/x\" **https://example.com/y**",
+                "\"<https://example.com/x>\" **<https://example.com/y>**",
+                "bare_url_quoted_and_bold",
+            ),
+            // Brackets that the URL opens are part of it
+            (
+                "(https://example.com/#m())",
+                "(<https://example.com/#m()>)",
+                "bare_url_own_parens",
+            ),
+            (
+                "[http://[::1]:80/x]",
+                r"\[<http://[::1]:80/x>\]",
+                "bare_url_own_brackets",
+            ),
+            // `<` and `>` cannot be in an autolink
+            (
+                "https://example.com/<id>/x",
+                r"<https://example.com/>\<id\>/x",
+                "bare_url_placeholder",
             ),
             // Existing autolinks preserved
             ("<https://example.com>", "<https://example.com>", "autolink"),
