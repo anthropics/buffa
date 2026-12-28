@@ -1222,6 +1222,19 @@ mod tests {
         }
 
         #[test]
+        fn serialize_float_value_keeps_its_shortest_digits() {
+            use crate::google::protobuf::FloatValue;
+
+            with_registry(|| {
+                let any = Any::pack(&FloatValue::from(0.1), FloatValue::TYPE_URL);
+                assert_eq!(
+                    serde_json::to_string(&any).unwrap(),
+                    r#"{"@type":"type.googleapis.com/google.protobuf.FloatValue","value":0.1}"#
+                );
+            });
+        }
+
+        #[test]
         fn serialize_value_wkt_requires_kind() {
             use crate::google::protobuf::Value;
 

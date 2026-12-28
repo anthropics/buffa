@@ -759,7 +759,7 @@ where
     let m: M = options
         .decode_from_slice(bytes)
         .map_err(|e| options.describe_error(&e))?;
-    serde_json::to_value(&m).map_err(|e| format!("{e}"))
+    crate::json_value::to_value(&m).map_err(|e| format!("{e}"))
 }
 
 /// JSON → `Any.value` bytes: deserialize `M` via its `Deserialize` impl, then

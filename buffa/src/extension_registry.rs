@@ -525,17 +525,7 @@ pub mod helpers {
 
     pub fn float_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         Float::decode(n, f)
-            .map(|v| {
-                if v.is_nan() {
-                    serde_json::Value::String("NaN".into())
-                } else if v == f32::INFINITY {
-                    serde_json::Value::String("Infinity".into())
-                } else if v == f32::NEG_INFINITY {
-                    serde_json::Value::String("-Infinity".into())
-                } else {
-                    serde_json::json!(v)
-                }
-            })
+            .map(f32_to_value)
             .ok_or_else(|| missing(n))
     }
     pub fn float_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
@@ -656,7 +646,7 @@ pub mod helpers {
     /// JSON encode for a message-typed extension.
     ///
     /// Decodes `M` from the unknown fields (merging all records per proto
-    /// spec), then `serde_json::to_value` runs `M`'s own `Serialize` impl.
+    /// spec), then `json_value::to_value` runs `M`'s own `Serialize` impl.
     pub fn message_to_json<M>(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String>
     where
         M: crate::Message + Default + serde::Serialize,
@@ -664,7 +654,7 @@ pub mod helpers {
         let _depth_guard = enter_expansion(n)?;
         let m = decode_message(n, f, decode_for_output::<M, MessageCodec<M>>)?
             .ok_or_else(|| missing(n))?;
-        serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))
+        crate::json_value::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))
     }
 
     /// JSON decode for a message-typed extension.
@@ -692,7 +682,7 @@ pub mod helpers {
         let _depth_guard = enter_expansion(n)?;
         let m = decode_message(n, f, decode_for_output::<M, GroupCodec<M>>)?
             .ok_or_else(|| missing(n))?;
-        serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))
+        crate::json_value::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))
     }
 
     /// JSON decode for a group-encoded extension.
@@ -759,7 +749,7 @@ pub mod helpers {
         } else if v == f32::NEG_INFINITY {
             serde_json::Value::String("-Infinity".into())
         } else {
-            serde_json::json!(v)
+            serde_json::json!(crate::json_value::widen(v))
         }
     }
     fn f64_to_value(v: f64) -> serde_json::Value {
@@ -947,7 +937,9 @@ pub mod helpers {
         let ms = decode_message(n, f, decode_repeated_for_output::<MessageCodec<M>>)?;
         let mut arr = Vec::with_capacity(ms.len());
         for m in ms {
-            arr.push(serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))?);
+            arr.push(
+                crate::json_value::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))?,
+            );
         }
         Ok(serde_json::Value::Array(arr))
     }
@@ -972,7 +964,9 @@ pub mod helpers {
         let ms = decode_message(n, f, decode_repeated_for_output::<GroupCodec<M>>)?;
         let mut arr = Vec::with_capacity(ms.len());
         for m in ms {
-            arr.push(serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))?);
+            arr.push(
+                crate::json_value::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))?,
+            );
         }
         Ok(serde_json::Value::Array(arr))
     }

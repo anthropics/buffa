@@ -15,6 +15,7 @@ import "google/protobuf/struct.proto";
 message Ann {
   optional string doc = 1;
   optional int32 priority = 2;
+  optional float score = 3;
 }
 
 enum Color {
@@ -40,6 +41,8 @@ extend Carrier {
   optional google.protobuf.NullValue null_value = 108;
   repeated google.protobuf.Value values = 109;
   repeated google.protobuf.NullValue null_values = 110;
+  optional float ratio = 111;
+  repeated float ratios = 112;
 }
 
 // Extends itself, so an element of the repeated extension carries extensions
