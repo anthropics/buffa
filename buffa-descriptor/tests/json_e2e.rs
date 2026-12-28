@@ -3,7 +3,14 @@
 #![cfg(all(feature = "reflect", feature = "json"))]
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use buffa::encoding::{encode_varint, Tag, WireType};
+use buffa_descriptor::generated::descriptor::descriptor_proto::ExtensionRange;
+use buffa_descriptor::generated::descriptor::field_descriptor_proto::{Label, Type};
+use buffa_descriptor::generated::descriptor::{
+    DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet,
+};
 use buffa_descriptor::reflect::{DynamicMessage, MapKey, MapValue, ReflectMessageMut, Value};
 use buffa_descriptor::DescriptorPool;
 
@@ -730,4 +737,131 @@ fn generated_enum_unknown_name_error_names_the_value() {
         err.to_string(),
         r#"invalid value: string "PURPLE", expected a known enum variant name at line 1 column 8"#
     );
+}
+
+fn int32_field(name: &str, number: i32) -> FieldDescriptorProto {
+    FieldDescriptorProto {
+        name: Some(name.into()),
+        number: Some(number),
+        label: Some(Label::LABEL_OPTIONAL),
+        r#type: Some(Type::TYPE_INT32),
+        ..Default::default()
+    }
+}
+
+/// `message Wide` with `fields` and an extension range from 100 on, with
+/// `extensions` of it, and `message List { repeated Wide items = 1; }`.
+fn wide_pool(
+    fields: Vec<FieldDescriptorProto>,
+    extensions: Vec<FieldDescriptorProto>,
+) -> Arc<DescriptorPool> {
+    let items = FieldDescriptorProto {
+        label: Some(Label::LABEL_REPEATED),
+        r#type: Some(Type::TYPE_MESSAGE),
+        type_name: Some(".wide.Wide".into()),
+        ..int32_field("items", 1)
+    };
+    let set = FileDescriptorSet {
+        file: vec![FileDescriptorProto {
+            name: Some("wide.proto".into()),
+            package: Some("wide".into()),
+            message_type: vec![
+                DescriptorProto {
+                    name: Some("Wide".into()),
+                    field: fields,
+                    extension_range: vec![ExtensionRange {
+                        start: Some(100),
+                        end: Some(20_000),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                DescriptorProto {
+                    name: Some("List".into()),
+                    field: vec![items],
+                    ..Default::default()
+                },
+            ],
+            extension: extensions
+                .into_iter()
+                .map(|extension| FieldDescriptorProto {
+                    extendee: Some(".wide.Wide".into()),
+                    ..extension
+                })
+                .collect(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    Arc::new(DescriptorPool::new(set).unwrap())
+}
+
+#[test]
+fn to_json_writes_fields_as_declared_then_extensions_by_number() {
+    // The message holds most of the fields of its type, then few of them
+    // because of the other fields, then because of the other extensions.
+    for (other_fields, other_extensions) in [(0, 0), (60, 0), (0, 60)] {
+        let unset = FieldDescriptorProto {
+            label: Some(Label::LABEL_REPEATED),
+            ..int32_field("unset", 4)
+        };
+        let mut fields = vec![
+            int32_field("third", 3),
+            int32_field("first", 1),
+            unset,
+            int32_field("second", 2),
+        ];
+        fields.extend((10..10 + other_fields).map(|n| int32_field(&format!("f{n}"), n)));
+        let mut extensions = vec![int32_field("late", 150), int32_field("early", 101)];
+        extensions.extend((200..200 + other_extensions).map(|n| int32_field(&format!("e{n}"), n)));
+        let pool = wide_pool(fields, extensions);
+        let idx = pool.message_index("wide.Wide").unwrap();
+        let mut wire = Vec::new();
+        for number in [1, 2, 3, 101, 150] {
+            Tag::new(number, WireType::Varint).encode(&mut wire);
+            encode_varint(u64::from(number), &mut wire);
+        }
+        let mut message = DynamicMessage::decode(Arc::clone(&pool), idx, &wire).unwrap();
+        // An empty list is stored and is not set.
+        let unset = pool.message(idx).field(4).unwrap();
+        message.set(unset, Value::List(Vec::new()));
+        assert_eq!(
+            message.to_json().unwrap(),
+            r#"{"third":3,"first":1,"second":2,"[wide.early]":101,"[wide.late]":150}"#
+        );
+    }
+}
+
+#[test]
+fn to_json_of_a_wide_type_is_linear_in_the_fields_that_are_set() {
+    const FIELDS: i32 = 4_000;
+    const ITEMS: usize = 1_000;
+    let pool = wide_pool(
+        (1..=99)
+            .chain(20_000..20_000 + FIELDS)
+            .map(|n| int32_field(&format!("f{n}"), n))
+            .collect(),
+        (100..100 + FIELDS)
+            .map(|n| int32_field(&format!("e{n}"), n))
+            .collect(),
+    );
+    let idx = pool.message_index("wide.List").unwrap();
+    // Empty items, then one with a field and an extension.
+    let mut wire = [0x0a, 0x00].repeat(ITEMS);
+    let mut item = Vec::new();
+    for number in [100, 20_000] {
+        Tag::new(number, WireType::Varint).encode(&mut item);
+        encode_varint(1, &mut item);
+    }
+    Tag::new(1, WireType::LengthDelimited).encode(&mut wire);
+    encode_varint(item.len() as u64, &mut wire);
+    wire.extend_from_slice(&item);
+    let message = DynamicMessage::decode(pool, idx, &wire).unwrap();
+    let start = Instant::now();
+    let json = message.to_json().unwrap();
+    let took = start.elapsed();
+    assert!(json.ends_with(r#"{},{"f20000":1,"[wide.e100]":1}]}"#));
+    // Some milliseconds, or seconds if each item asks every field and
+    // extension of its type.
+    assert!(took < Duration::from_secs(1));
 }

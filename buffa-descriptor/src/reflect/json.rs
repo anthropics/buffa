@@ -122,6 +122,24 @@ fn serialize_fields<M: SerializeMap>(
 ) -> Result<(), M::Error> {
     let md = msg.message_descriptor();
     let pool = msg.pool();
+    // An upper bound of the fields that are set.
+    let held = msg.iter_set_fields().size_hint().1.unwrap_or(usize::MAX);
+    if held == 0 {
+        return Ok(());
+    }
+    // The walk below asks each declared field and extension of the type whether
+    // it is set. It is the faster one for a message that holds one in eight of
+    // them or more. For a message that holds fewer, only the set ones are listed.
+    let most = held.saturating_mul(8);
+    if md.fields.len() > most
+        || (!md.extension_ranges().is_empty()
+            && pool
+                .extensions_of(msg.message_index())
+                .nth(most - md.fields.len())
+                .is_some())
+    {
+        return serialize_set_fields(map, msg, depth);
+    }
     for fd in &md.fields {
         if !msg.has(fd) {
             continue;
@@ -142,6 +160,34 @@ fn serialize_fields<M: SerializeMap>(
             .field_by_number(fd.number)
             .expect("has() ⇒ field is present");
         map.serialize_entry(ext.json_key(), &FieldRef::new(pool, fd, value, depth))?;
+    }
+    Ok(())
+}
+
+/// [`serialize_fields`] for a message that holds few of the fields of its type.
+/// It writes the same entries in the same order.
+fn serialize_set_fields<M: SerializeMap>(
+    map: &mut M,
+    msg: &DynamicMessage,
+    depth: u32,
+) -> Result<(), M::Error> {
+    let md = msg.message_descriptor();
+    let pool = msg.pool();
+    // These come in number order, and only an extension has a number in an
+    // extension range.
+    let (extensions, mut declared): (Vec<_>, Vec<_>) = msg
+        .iter_set_fields()
+        .partition(|(fd, _)| md.in_extension_range(fd.number));
+    // Declared fields serialize in the order of their declaration. That is the
+    // order of their addresses, as all of them are in `md.fields`.
+    declared.sort_unstable_by_key(|&(fd, _)| fd as *const FieldDescriptor);
+    for (fd, value) in declared {
+        map.serialize_entry(&fd.json_name, &FieldRef::new(pool, fd, value, depth))?;
+    }
+    for (fd, value) in extensions {
+        if let Some(ext) = pool.extension_for(msg.message_index(), fd.number) {
+            map.serialize_entry(ext.json_key(), &FieldRef::new(pool, fd, value, depth))?;
+        }
     }
     Ok(())
 }
