@@ -1,4 +1,4 @@
 kind: Fixed
 body: |-
-    **`DynamicMessage` writes JSON faster for a type with many fields or extensions** (#NNN). Each message used to ask every one of them whether it was set.
+    **`DynamicMessage` writes JSON faster for a type with many fields or extensions** (#972). Each message used to ask every one of them whether it was set.
 time: 2026-12-28T08:15:00+00:00
