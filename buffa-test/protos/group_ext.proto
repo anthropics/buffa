@@ -12,6 +12,7 @@ option features.message_encoding = DELIMITED;
 
 message Inner {
   int32 c = 1;
+  float f = 2;
 }
 
 // Extendee with an extension range.

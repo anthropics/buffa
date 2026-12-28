@@ -15,6 +15,7 @@ use alloc::string::String;
 use core::fmt::Write;
 
 use super::string::{escape_bytes, escape_str};
+use crate::f32_digits::F32Digits;
 use crate::type_registry::MAX_OWN_EXPANSION_DEPTH;
 use crate::unknown_fields::{UnknownFieldData, UnknownFields};
 
@@ -663,41 +664,6 @@ impl<'a> TextEncoder<'a> {
     /// Propagates [`core::fmt::Error`] from the underlying writer.
     pub fn write_enum_number(&mut self, v: i32) -> core::fmt::Result {
         self.write_i32(v)
-    }
-}
-
-/// The `Display` text of one finite `f32`, held on the stack.
-struct F32Digits {
-    buf: [u8; Self::CAPACITY],
-    len: usize,
-}
-
-impl F32Digits {
-    /// Buffer length in bytes. A finite `f32` prints as at most 48 bytes (a
-    /// sign and `0.` before 45 decimal places, for example the negative
-    /// subnormal nearest zero), so 64 leaves a margin. A longer text fails
-    /// the write, and `write_f32` then prints the `f64` digits.
-    const CAPACITY: usize = 64;
-
-    const fn new() -> Self {
-        Self {
-            buf: [0; Self::CAPACITY],
-            len: 0,
-        }
-    }
-
-    fn as_str(&self) -> Option<&str> {
-        core::str::from_utf8(self.buf.get(..self.len)?).ok()
-    }
-}
-
-impl Write for F32Digits {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let end = self.len + s.len();
-        let dst = self.buf.get_mut(self.len..end).ok_or(core::fmt::Error)?;
-        dst.copy_from_slice(s.as_bytes());
-        self.len = end;
-        Ok(())
     }
 }
 

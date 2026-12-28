@@ -1,0 +1,5 @@
+kind: Fixed
+body: |-
+    **JSON prints a `float` inside an `Any` or an extension with `f32` digits.** The conversion of the `Any` payload or the extension to a `serde_json::Value` widened each `f32` to `f64`, so `0.1` was written as `0.10000000149011612`. It is now written as `0.1`, as in a message that is not packed. This covers `FloatValue` in an `Any`, message and group extensions, and `float` extensions.
+    A `float` still reads back as the same `f32`. The JSON text changes wherever the widened `f64` printed digits the `f32` does not have (`0.1`, not `0.5`), so golden files written from the old output will differ. The two values ±`7.038531e-26` keep the longer digits, because a reader that narrows an `f64` would take the short ones to a neighbouring `f32`.
+time: 2026-12-28T19:00:00+05:30

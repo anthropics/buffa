@@ -4,8 +4,8 @@
 
 use super::install_type_registry;
 use crate::extjson::__buffa::ext::{
-    ANN, ANNS, BIGS, BRANCH, COLOR, COLORS, KID, KIDS, NULL_VALUE, NULL_VALUES, NUMS, VALUE,
-    VALUES, WEIGHT,
+    ANN, ANNS, BIGS, BRANCH, COLOR, COLORS, KID, KIDS, NULL_VALUE, NULL_VALUES, NUMS, RATIO,
+    RATIOS, VALUE, VALUES, WEIGHT,
 };
 use crate::extjson::{Ann, Branch, Carrier, Color, Tree};
 use buffa::{Enumeration, ExtensionSet};
@@ -532,4 +532,74 @@ fn json_any_roundtrips_message_through_json() {
     let ann_back = Ann::decode_from_slice(&bytes_back).expect("decode");
     assert_eq!(ann_back.doc.as_deref(), Some("via any entry"));
     assert_eq!(ann_back.priority, Some(3));
+}
+
+// ── `float` digits ────────────────────────────────────────────────────────
+
+#[test]
+fn float_in_an_extension_keeps_its_shortest_digits() {
+    let ann = Ann {
+        score: Some(0.1),
+        ..Default::default()
+    };
+    let mut c = Carrier::default();
+    c.set_extension(&ANN, ann.clone());
+    c.set_extension(&ANNS, vec![ann]);
+    c.set_extension(&RATIO, 0.1);
+    c.set_extension(&RATIOS, vec![1e-7, 3.3]);
+    let back = json_roundtrip(
+        &c,
+        serde_json::json!({
+            "[buffa.test.extjson.ann]": {"score": 0.1},
+            "[buffa.test.extjson.anns]": [{"score": 0.1}],
+            "[buffa.test.extjson.ratio]": 0.1,
+            "[buffa.test.extjson.ratios]": [1e-7, 3.3],
+        }),
+    );
+    assert_eq!(back.extension(&RATIO), Some(0.1));
+    assert_eq!(back.extension(&RATIOS), vec![1e-7, 3.3]);
+}
+
+#[test]
+fn float_in_a_group_extension_keeps_its_shortest_digits() {
+    use crate::groupext::__buffa::ext::{DELIM_INNER, DELIM_REPEATED};
+    use crate::groupext::{Carrier, Inner};
+
+    install_type_registry();
+    let inner = Inner {
+        f: Some(0.1),
+        ..Default::default()
+    };
+    let mut c = Carrier::default();
+    c.set_extension(&DELIM_INNER, inner.clone());
+    c.set_extension(&DELIM_REPEATED, vec![inner]);
+    assert_eq!(
+        serde_json::to_value(&c).expect("serialize"),
+        serde_json::json!({
+            "[buffa.test.groupext.delim_inner]": {"f": 0.1},
+            "[buffa.test.groupext.delim_repeated]": [{"f": 0.1}],
+        })
+    );
+}
+
+#[test]
+fn float_in_an_any_keeps_its_shortest_digits() {
+    install_type_registry();
+    let ann = Ann {
+        score: Some(0.1),
+        ..Default::default()
+    };
+    let any = Any::pack_message(&ann);
+    let json = r#"{"@type":"type.googleapis.com/buffa.test.extjson.Ann","score":0.1}"#;
+    assert_eq!(serde_json::to_string(&any).expect("serialize"), json);
+
+    // The payload of the outer `Any` holds the `Any` above.
+    let tree = Tree {
+        any: buffa::MessageField::some(any),
+        ..Default::default()
+    };
+    assert_eq!(
+        serde_json::to_string(&Any::pack_message(&tree)).expect("serialize"),
+        format!(r#"{{"@type":"type.googleapis.com/buffa.test.extjson.Tree","any":{json}}}"#),
+    );
 }

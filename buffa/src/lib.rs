@@ -222,10 +222,14 @@ pub mod error;
 pub mod extension;
 #[cfg(feature = "json")]
 pub mod extension_registry;
+#[cfg(any(feature = "json", feature = "text"))]
+mod f32_digits;
 #[cfg(feature = "json")]
 pub mod json;
 #[cfg(feature = "json")]
 pub mod json_helpers;
+#[cfg(feature = "json")]
+mod json_value;
 // Generated-code plumbing: codecs are named via turbofish by `write_to` /
 // `merge_field` emission, never by hand-written code. Hidden so the codec
 // ZSTs and their sealed traits don't surface as consumer API on docs.rs.
