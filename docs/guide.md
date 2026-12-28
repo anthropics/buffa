@@ -2665,6 +2665,12 @@ embeds the set inline in `mod.rs`, since the plugin protocol carries only
 text. Packages generated with the option *off* silently keep building their
 own separate pools — set it uniformly across a tree.
 
+Use the package's `descriptor_pool()` to get the pool that matches its
+string mapping. When several codegen runs share a root, keep
+`strict_utf8_mapping` consistent across them. Different settings share
+the descriptor bytes but use separate lazy pools. Regenerate the root and
+packages together with matching versions of both plugins and `buffa-descriptor`.
+
 Two Cargo notes:
 
 - The consuming crate must depend on `buffa-descriptor` with the `reflect`
@@ -2731,16 +2737,17 @@ let s = unsafe { std::str::from_utf8_unchecked(msg.raw_name) };  // fast path
 strict mapping turns ALL proto2 string fields into `Vec<u8>`. Only enable for
 new code or editions projects where you control which fields opt into `NONE`.
 
-**JSON encoding:** when strict mapping normalizes a field to bytes, JSON
-serialization uses base64 (the proto3 JSON encoding for `bytes`), not a JSON
-string. If you need JSON interop with other protobuf implementations that
-expect string fields to be JSON strings, keep `strict_utf8_mapping` disabled
-for those fields (or use `VERIFY`).
+**JSON encoding** uses base64 for strings mapped to bytes, including map
+keys. For example, both generated code and `to_dynamic()` write `"YWJj"`
+for the bytes of `abc`. To exchange plain text with other implementations,
+keep `strict_utf8_mapping` disabled or use `VERIFY`.
 
-With reflection enabled, generation fails if strict mapping changes a string
-to bytes, including a map key or value. Reflection reads the original string
-descriptor and expects UTF-8. Disable one option or, in editions, set
-`features.utf8_validation = VERIFY` on the affected field.
+The generated descriptor pool carries this setting. If you load the
+exported schema yourself, pass `LinkOptions::new().with_strict_utf8_mapping(true)`
+to `DescriptorPool::decode_with_link_options` for the same JSON behavior.
+Reflection still stores strings as UTF-8. It rejects JSON whose base64
+decodes to invalid UTF-8, and `to_dynamic()` keeps such wire data as an
+unknown field (see `has_undecoded_fields()`).
 
 ## Unknown field preservation
 

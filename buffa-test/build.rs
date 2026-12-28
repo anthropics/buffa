@@ -478,6 +478,7 @@ fn main() {
         .files(&["protos/vtable_unvalidated_string.proto"])
         .includes(&["protos/"])
         .strict_utf8_mapping(true)
+        .generate_json(true)
         .reflect_mode(buffa_build::ReflectMode::VTable)
         .compile()
         .expect("buffa_build failed for vtable_unvalidated_string.proto");
@@ -1019,6 +1020,7 @@ fn main() {
         .includes(&["protos/"])
         .strict_utf8_mapping(true)
         .generate_json(true)
+        .reflect_mode(buffa_build::ReflectMode::Bridge)
         .compile()
         .expect("buffa_build failed for utf8_validation.proto");
 

@@ -198,7 +198,13 @@ impl<'a> FieldRef<'a> {
 
 impl Serialize for FieldRef<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let singular = |kind, v| SingularRef::new(self.pool, kind, v, self.depth);
+        let singular = |kind, value| SingularRef {
+            pool: self.pool,
+            kind,
+            value,
+            depth: self.depth,
+            base64_string: self.fd.base64_string,
+        };
         match (&self.fd.kind, self.value) {
             (FieldKind::Singular(sk), v) => singular(*sk, v).serialize(s),
             (FieldKind::List(sk), Value::List(items)) => {
@@ -208,10 +214,14 @@ impl Serialize for FieldRef<'_> {
                 }
                 seq.end()
             }
-            (FieldKind::Map { key, value: vk }, Value::Map(m)) => {
+            (FieldKind::Map { value: vk, .. }, Value::Map(m)) => {
                 let mut map = s.serialize_map(Some(m.len()))?;
                 for (k, v) in m {
-                    map.serialize_entry(&MapKeyRef { key: *key, k }, &singular(*vk, v))?;
+                    let key = MapKeyRef {
+                        base64: self.fd.base64_key,
+                        k,
+                    };
+                    map.serialize_entry(&key, &singular(*vk, v))?;
                 }
                 map.end()
             }
@@ -227,22 +237,15 @@ struct SingularRef<'a> {
     kind: SingularKind,
     value: &'a Value,
     depth: u32,
-}
-
-impl<'a> SingularRef<'a> {
-    fn new(pool: &'a DescriptorPool, kind: SingularKind, value: &'a Value, depth: u32) -> Self {
-        Self {
-            pool,
-            kind,
-            value,
-            depth,
-        }
-    }
+    base64_string: bool,
 }
 
 impl Serialize for SingularRef<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match (self.kind, self.value) {
+            (SingularKind::Scalar(ScalarType::String), Value::String(t)) if self.base64_string => {
+                json_helpers::bytes::serialize(t.as_bytes(), s)
+            }
             (SingularKind::Scalar(sc), v) => serialize_scalar(sc, v, s),
             (SingularKind::Enum(eidx), Value::EnumNumber(n)) => {
                 serialize_enum(self.pool, eidx, *n, s)
@@ -297,20 +300,20 @@ fn serialize_enum<S: Serializer>(
 }
 
 struct MapKeyRef<'a> {
-    key: ScalarType,
+    base64: bool,
     k: &'a MapKey,
 }
 
 impl Serialize for MapKeyRef<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         // Map keys are always strings in proto3 JSON.
-        let _ = self.key;
         match self.k {
             MapKey::Bool(b) => s.serialize_str(if *b { "true" } else { "false" }),
             MapKey::I32(n) => s.serialize_str(&n.to_string()),
             MapKey::I64(n) => s.serialize_str(&n.to_string()),
             MapKey::U32(n) => s.serialize_str(&n.to_string()),
             MapKey::U64(n) => s.serialize_str(&n.to_string()),
+            MapKey::String(t) if self.base64 => json_helpers::bytes::serialize(t.as_bytes(), s),
             MapKey::String(t) => s.serialize_str(t),
         }
     }
@@ -892,8 +895,6 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
                 )));
             };
             // Extract the small Copy parts before mutating `msg`.
-            let kind = fd.kind;
-            let enum_type = fd.enum_type;
             let number = fd.number;
             let oneof_index = fd.oneof_index;
             let synthetic = oneof_index
@@ -907,8 +908,7 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
             }
             let v = map.next_value_seed(FieldSeed {
                 pool: &self.pool,
-                kind,
-                enum_type,
+                fd,
                 flags: self.flags,
                 budget: self.budget,
             })?;
@@ -925,9 +925,8 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
                     // survive in the field map.
                     msg.clear_other_oneof_members(oi, number);
                 }
-                // Re-resolve the field by number (the `fd` borrow was
-                // released before `next_value_seed` mutated `msg`). The
-                // declared-field lookup misses extension numbers, so fall
+                // Re-resolve the field by number. The declared-field
+                // lookup misses extension numbers, so fall
                 // back to the pool's extension index. Membership is proven
                 // by construction here — the field was just resolved from
                 // this message's own pool — and oneof siblings were cleared
@@ -946,8 +945,7 @@ impl<'de> Visitor<'de> for MessageVisitor<'_> {
 
 struct FieldSeed<'a> {
     pool: &'a Arc<DescriptorPool>,
-    kind: FieldKind,
-    enum_type: Option<EnumType>,
+    fd: &'a FieldDescriptor,
     flags: ParseFlags,
     budget: &'a Cell<usize>,
 }
@@ -959,11 +957,11 @@ impl<'de> DeserializeSeed<'de> for FieldSeed<'_> {
     type Value = Option<Value>;
 
     fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
-        match self.kind {
+        match self.fd.kind {
             FieldKind::Singular(sk) => SingularSeed {
                 pool: self.pool,
                 kind: sk,
-                enum_type: self.enum_type,
+                fd: self.fd,
                 flags: self.flags,
                 budget: self.budget,
             }
@@ -971,7 +969,7 @@ impl<'de> DeserializeSeed<'de> for FieldSeed<'_> {
             FieldKind::List(sk) => d.deserialize_any(ListVisitor {
                 pool: self.pool,
                 kind: sk,
-                enum_type: self.enum_type,
+                fd: self.fd,
                 flags: self.flags,
                 budget: self.budget,
             }),
@@ -981,7 +979,7 @@ impl<'de> DeserializeSeed<'de> for FieldSeed<'_> {
                     pool: self.pool,
                     key,
                     value,
-                    enum_type: self.enum_type,
+                    fd: self.fd,
                     flags: self.flags,
                     budget: self.budget,
                 },
@@ -993,7 +991,7 @@ impl<'de> DeserializeSeed<'de> for FieldSeed<'_> {
 struct SingularSeed<'a> {
     pool: &'a Arc<DescriptorPool>,
     kind: SingularKind,
-    enum_type: Option<EnumType>,
+    fd: &'a FieldDescriptor,
     flags: ParseFlags,
     budget: &'a Cell<usize>,
 }
@@ -1003,8 +1001,11 @@ impl<'de> DeserializeSeed<'de> for SingularSeed<'_> {
 
     fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
         match self.kind {
+            SingularKind::Scalar(ScalarType::String) if self.fd.base64_string => {
+                Ok(Option::<Base64String>::deserialize(d)?.map(|v| Value::String(v.0)))
+            }
             SingularKind::Scalar(sc) => deserialize_optional_scalar(sc, d),
-            SingularKind::Enum(eidx) => deserialize_enum(self.pool, eidx, self.enum_type, d),
+            SingularKind::Enum(eidx) => deserialize_enum(self.pool, eidx, self.fd.enum_type, d),
             SingularKind::Message(midx) => {
                 // `google.protobuf.Value` treats JSON `null` as a present
                 // `null_value` member, not "unset" — dispatch straight to the
@@ -1287,10 +1288,23 @@ fn deserialize_enum<'de, D: Deserializer<'de>>(
     })
 }
 
+// Use the same base64 dialects as generated bytes fields. Reflection still
+// stores a schema string, so invalid UTF-8 must not be replaced or discarded.
+struct Base64String(String);
+
+impl<'de> Deserialize<'de> for Base64String {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let bytes = json_helpers::bytes::deserialize(d)?;
+        String::from_utf8(bytes)
+            .map(Self)
+            .map_err(de::Error::custom)
+    }
+}
+
 struct ListVisitor<'a> {
     pool: &'a Arc<DescriptorPool>,
     kind: SingularKind,
-    enum_type: Option<EnumType>,
+    fd: &'a FieldDescriptor,
     flags: ParseFlags,
     budget: &'a Cell<usize>,
 }
@@ -1308,7 +1322,7 @@ impl<'de> Visitor<'de> for ListVisitor<'_> {
         while let Some(v) = seq.next_element_seed(SingularSeed {
             pool: self.pool,
             kind: self.kind,
-            enum_type: self.enum_type,
+            fd: self.fd,
             flags: self.flags,
             budget: self.budget,
         })? {
@@ -1328,7 +1342,7 @@ struct MapFieldVisitor<'a> {
     pool: &'a Arc<DescriptorPool>,
     key: ScalarType,
     value: SingularKind,
-    enum_type: Option<EnumType>,
+    fd: &'a FieldDescriptor,
     flags: ParseFlags,
     budget: &'a Cell<usize>,
 }
@@ -1345,12 +1359,21 @@ impl<'de> Visitor<'de> for MapFieldVisitor<'_> {
         // Collect into a Vec then sort+dedup once at the end, rather than
         // sorted-insert per entry (which is `O(n)` per insert into a `Vec`).
         let mut out: Vec<(MapKey, Value)> = Vec::new();
-        while let Some(key) = map.next_key::<String>()? {
-            let k = parse_map_key(self.key, &key).map_err(de::Error::custom)?;
+        let next_key = |map: &mut A| {
+            if self.fd.base64_key {
+                map.next_key::<Base64String>()
+                    .map(|key| key.map(|s| MapKey::String(s.0)))
+            } else {
+                map.next_key::<String>()?
+                    .map(|key| parse_map_key(self.key, &key).map_err(de::Error::custom))
+                    .transpose()
+            }
+        };
+        while let Some(k) = next_key(&mut map)? {
             let v = map.next_value_seed(SingularSeed {
                 pool: self.pool,
                 kind: self.value,
-                enum_type: self.enum_type,
+                fd: self.fd,
                 flags: self.flags,
                 budget: self.budget,
             })?;

@@ -196,6 +196,11 @@ pub struct FieldDescriptor {
     pub(crate) json_name: String,
     pub(crate) number: u32,
     pub(crate) kind: FieldKind,
+    // JSON representation only. The field kind remains faithful to the schema.
+    #[cfg(all(feature = "reflect", feature = "json"))]
+    pub(crate) base64_key: bool,
+    #[cfg(all(feature = "reflect", feature = "json"))]
+    pub(crate) base64_string: bool,
     pub(crate) presence: FieldPresence,
     pub(crate) packed: bool,
     pub(crate) delimited: bool,
@@ -951,6 +956,10 @@ mod tests {
             json_name: name.into(),
             number,
             kind: FieldKind::Singular(SingularKind::Scalar(ty)),
+            #[cfg(all(feature = "reflect", feature = "json"))]
+            base64_key: false,
+            #[cfg(all(feature = "reflect", feature = "json"))]
+            base64_string: false,
             presence: FieldPresence::Implicit,
             packed: false,
             delimited: false,

@@ -1067,13 +1067,9 @@ impl Config {
     /// only for new code or when profiling identifies UTF-8 validation as a
     /// bottleneck (it can be 10%+ of decode CPU for string-heavy messages).
     ///
-    /// **JSON note**: fields normalized to bytes serialize as base64 in JSON
-    /// (the proto3 JSON encoding for `bytes`). Keep strict mapping disabled
-    /// for fields that need JSON string interop with other implementations.
-    ///
-    /// With [`generate_reflection`](Self::generate_reflection), compilation fails
-    /// if this option maps any generated string to bytes. The reflection
-    /// descriptor still requires a UTF-8 string.
+    /// Generated and reflective JSON use base64 for strings mapped to bytes.
+    /// Reflection still requires valid UTF-8 after base64 decoding.
+    /// Keep strict mapping disabled for fields that need plain text in JSON.
     ///
     /// **Interaction with [`use_bytes_type`]**: when both are enabled,
     /// `map<bytes, bytes>` values stay `Vec<u8>` (the bytes-keyed JSON helper

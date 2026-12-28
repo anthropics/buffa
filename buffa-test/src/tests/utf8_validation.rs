@@ -172,7 +172,55 @@ fn to_dynamic_keeps_the_messages_around_an_undecodable_field() {
 }
 
 #[test]
+fn reflected_json_matches_generated_bytes_for_owned_messages_and_views() {
+    use crate::vtable_unvalidated_string::{Name, NameView, FILE_DESCRIPTOR_SET_BYTES};
+    use buffa_descriptor::reflect::{DynamicMessage, ReflectMessage};
+    use buffa_descriptor::DescriptorPool;
+    use std::sync::Arc;
+
+    let msg = Name {
+        raw: Some(b"abc".to_vec()),
+        checked: Some("abc".into()),
+        tags: vec![b"abc".to_vec()],
+        ..Default::default()
+    };
+    let json = serde_json::to_value(&msg).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({"raw":"YWJj", "checked":"abc", "tags":["YWJj"]})
+    );
+    let wire = msg.encode_to_vec();
+    let view = NameView::decode_view(&wire).unwrap();
+    for snapshot in [msg.to_dynamic(), view.to_dynamic()] {
+        assert_eq!(serde_json::to_value(&snapshot).unwrap(), json);
+        let parse = |s: &str| {
+            DynamicMessage::from_json(Arc::clone(snapshot.pool()), snapshot.message_index(), s)
+        };
+        assert_eq!(
+            parse(&json.to_string())
+                .unwrap()
+                .to_message::<Name>()
+                .unwrap(),
+            msg
+        );
+        assert!(parse(r#"{"raw":"/w=="}"#).is_err());
+        assert!(parse(r#"{"raw":"!!!"}"#).is_err());
+        assert_eq!(parse(r#"{"raw":null}"#).unwrap().to_json().unwrap(), "{}");
+    }
+
+    // The exported schema is unchanged. A pool without the codegen option
+    // still reads the same wire bytes as ordinary strings.
+    let pool = Arc::new(DescriptorPool::decode(FILE_DESCRIPTOR_SET_BYTES).unwrap());
+    let idx = pool
+        .message_index("vtable_unvalidated_string.Name")
+        .unwrap();
+    let plain = DynamicMessage::from_message(&msg, pool, idx);
+    assert_eq!(serde_json::to_value(plain).unwrap()["raw"], "abc");
+}
+
+#[test]
 fn json_none_fields_base64_encode() {
+    use buffa_descriptor::reflect::{DynamicMessage, Reflectable};
     // With strict_utf8_mapping, NONE string fields are Vec<u8> and
     // JSON-serialize as base64 (the proto3 JSON encoding for bytes).
     let msg = StringNoValidation {
@@ -195,6 +243,15 @@ fn json_none_fields_base64_encode() {
     assert_eq!(decoded.raw_name, Some(b"hello".to_vec()));
     assert_eq!(decoded.validated_name, Some("world".to_string()));
     assert_eq!(decoded.raw_labels.get(&b"k".to_vec()), Some(&b"v".to_vec()));
+    let snapshot = msg.reflect().to_dynamic();
+    assert_eq!(
+        serde_json::to_value(&snapshot).unwrap(),
+        serde_json::to_value(&msg).unwrap()
+    );
+    let parsed =
+        DynamicMessage::from_json(snapshot.pool().clone(), snapshot.message_index(), &json)
+            .unwrap();
+    assert_eq!(parsed.to_message::<StringNoValidation>().unwrap(), msg);
 }
 
 #[test]

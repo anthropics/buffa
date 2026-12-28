@@ -1532,10 +1532,6 @@ pub struct CodeGenConfig {
     ///
     /// **This is a breaking change for proto2** — enable only for new code or
     /// when profiling identifies UTF-8 validation as a bottleneck.
-    ///
-    /// With [`generate_reflection`](Self::generate_reflection), generation fails
-    /// if this option maps any generated string to bytes. The reflection
-    /// descriptor still requires a UTF-8 string.
     pub strict_utf8_mapping: bool,
     /// Permit `option message_set_wire_format = true` on input messages.
     ///
@@ -3561,8 +3557,6 @@ fn warn_excluded_refs_msg(
 ///   without `generate_reflection`, `shared_descriptor_pool_root` without
 ///   `shared_descriptor_pool`, or `idiomatic_imports` without
 ///   `file_per_package`.
-/// - [`CodeGenError::Other`] if `strict_utf8_mapping` maps a generated string
-///   to bytes while `generate_reflection` is enabled.
 /// - [`CodeGenError::Other`] if an active feature-gate name in
 ///   [`CodeGenConfig::feature_gate_names`] is not a valid Cargo feature name,
 ///   or if `shared_descriptor_pool_root` or an `exclude_packages` entry is
@@ -5483,9 +5477,10 @@ fn generate_package_mod(
             reflect::reflect_pool_module_shared(
                 current_package,
                 ctx.config.shared_descriptor_pool_root.as_deref(),
+                ctx.config.strict_utf8_mapping,
             )
         } else {
-            reflect::reflect_pool_module(fds_bytes)
+            reflect::reflect_pool_module(fds_bytes, ctx.config.strict_utf8_mapping)
         };
         (
             feature_gates::cfg_block(pool_module, gate),
