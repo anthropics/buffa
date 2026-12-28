@@ -133,6 +133,16 @@ message MixedOneofAndFields {
   }
 }
 
+// The proto names `name` and `label` are also the JSON names of other fields.
+message SharedJsonKeys {
+  string name = 1 [json_name = "legacyName"];
+  string display_name = 2 [json_name = "name"];
+  oneof choice {
+    string label = 3 [json_name = "legacyLabel"];
+    string title = 4 [json_name = "label"];
+  }
+}
+
 // Generated deserializers once declared helper types with these names, which
 // hid a message of the same name.
 message _V {

@@ -178,6 +178,40 @@ fn test_json_message_has_derive_and_field_attrs() {
 }
 
 #[test]
+fn test_json_key_shared_by_two_fields_belongs_to_the_json_name() {
+    let mut name = make_field("name", 1, Label::LABEL_OPTIONAL, Type::TYPE_STRING);
+    name.json_name = Some("legacyName".to_string());
+    let mut display_name = make_field("display_name", 2, Label::LABEL_OPTIONAL, Type::TYPE_STRING);
+    display_name.json_name = Some("name".to_string());
+    let mut file = proto3_file("shared_key.proto");
+    file.message_type.push(DescriptorProto {
+        name: Some("Msg".to_string()),
+        field: vec![name, display_name],
+        ..Default::default()
+    });
+    let requested = ["shared_key.proto".to_string()];
+
+    let files = generate(&[file.clone()], &requested, &json_config()).expect("should generate");
+    let content = joined(&files);
+    assert!(content.contains(r#""legacyName" => {"#), "{content}");
+    assert!(
+        content.contains(r#""name" | "display_name" => {"#),
+        "{content}"
+    );
+
+    // With a serde attribute from the user, the message derives `Deserialize`.
+    let config = CodeGenConfig {
+        type_attributes: vec![(".".to_string(), "#[serde(bound = \"\")]".to_string())],
+        ..json_config()
+    };
+    let files = generate(&[file], &requested, &config).expect("should generate");
+    let content = joined(&files);
+    assert!(content.contains("::serde::Deserialize)"), "{content}");
+    assert!(content.contains(r#"alias = "display_name""#), "{content}");
+    assert!(!content.contains(r#"alias = "name""#), "{content}");
+}
+
+#[test]
 fn test_json_oneof_field_is_flattened() {
     let mut file = proto3_file("oneof_json.proto");
     file.message_type.push(DescriptorProto {
