@@ -63,6 +63,10 @@ fn clone_options<T: Clone + Default, P: buffa::ProtoBox<T>>(
     opts.as_option().cloned().map(Box::new)
 }
 
+/// The map entries nested in one message, by name. The first field that needs
+/// one fills it.
+type MapEntries<'a> = OnceCell<hashbrown::HashMap<&'a str, &'a DescriptorProto>>;
+
 /// The name protoc gives the entry message of map field `field_name`
 /// (`MapEntryName` in `compiler/parser.cc`) and requires of it
 /// (`ToCamelCase(name, false)` followed by `Entry` in `descriptor.cc`):
@@ -2508,6 +2512,7 @@ impl DescriptorPool {
                 .options
                 .deprecated_legacy_json_field_conflicts
                 .unwrap_or(false);
+        let map_entries = MapEntries::new();
         for (i, f) in msg.field.iter().enumerate() {
             if let Some(oneof_index) = f.oneof_index {
                 let valid = usize::try_from(oneof_index)
@@ -2521,7 +2526,7 @@ impl DescriptorPool {
                     });
                 }
             }
-            let fd = self.link_field(&fqn, f, &msg_features, Some(msg), scope)?;
+            let fd = self.link_field(&fqn, f, &msg_features, Some(msg), &map_entries, scope)?;
             if reserved_names.contains(fd.name.as_str()) {
                 return Err(PoolError::ReservedMessageFieldName {
                     message: fqn.clone(),
@@ -2981,7 +2986,14 @@ impl DescriptorPool {
         }
         // The field links exactly like a declared field. `containing_msg` is
         // `None` because an extension never links as a map field.
-        let mut field = self.link_field(scope_fqn, ext, parent_features, None, scope)?;
+        let mut field = self.link_field(
+            scope_fqn,
+            ext,
+            parent_features,
+            None,
+            &MapEntries::new(),
+            scope,
+        )?;
         // An extension whose type is a map entry does not link. protoc accepts
         // one shape, a repeated extension of the entry's containing message
         // that is named for the entry, and treats it as a map field. The pool
@@ -3189,12 +3201,13 @@ impl DescriptorPool {
         }
     }
 
-    fn link_field(
+    fn link_field<'a>(
         &self,
         msg_fqn: &str,
         f: &FieldDescriptorProto,
         parent_features: &ResolvedFeatures,
-        containing_msg: Option<&DescriptorProto>,
+        containing_msg: Option<&'a DescriptorProto>,
+        map_entries: &MapEntries<'a>,
         scope: LinkScope<'_>,
     ) -> Result<FieldDescriptor, PoolError> {
         let name = f.name.clone().unwrap_or_default();
@@ -3263,7 +3276,8 @@ impl DescriptorPool {
         // fields — the lookup is skipped entirely.
         let map_entry = match element {
             SingularKind::Message(midx) => {
-                let entry = containing_msg.and_then(|m| self.find_map_entry(msg_fqn, m, f, midx));
+                let entry = containing_msg
+                    .and_then(|m| self.find_map_entry(msg_fqn, m, map_entries, f, midx));
                 // As in protoc, a map entry can be the type of its own map
                 // field only, which is the field `find_map_entry` accepts.
                 // `link_extension` rejects an extension whose type is one.
@@ -3705,10 +3719,12 @@ impl DescriptorPool {
     }
 
     /// Find the nested map-entry message for a repeated message field.
+    /// `map_entries` is that of `containing`.
     fn find_map_entry<'a>(
         &self,
         msg_fqn: &str,
         containing: &'a DescriptorProto,
+        map_entries: &MapEntries<'a>,
         f: &FieldDescriptorProto,
         element: MessageIndex,
     ) -> Option<&'a DescriptorProto> {
@@ -3731,15 +3747,17 @@ impl DescriptorPool {
         if entry_name != map_entry_name(f.name.as_deref().unwrap_or_default()) {
             return None;
         }
-        let entry = containing
-            .nested_type
-            .iter()
-            .find(|n| n.name.as_deref() == Some(entry_name))?;
-        if entry.options.as_option().and_then(|o| o.map_entry) == Some(true) {
-            Some(entry)
-        } else {
-            None
-        }
+        // An index, because a message can have thousands of map fields and of
+        // nested types. No two nested types have one name: pass 1 refused that.
+        let by_name = map_entries.get_or_init(|| {
+            containing
+                .nested_type
+                .iter()
+                .filter(|n| n.options.as_option().and_then(|o| o.map_entry) == Some(true))
+                .filter_map(|n| Some((n.name.as_deref()?, n)))
+                .collect()
+        });
+        by_name.get(entry_name).copied()
     }
 
     fn resolve_map_entry(

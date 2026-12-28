@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **`DescriptorPool` links a message with many map fields faster** (#NNN). Each one used to search every nested type of the message for its entry.
+time: 2026-12-28T08:18:00+00:00
