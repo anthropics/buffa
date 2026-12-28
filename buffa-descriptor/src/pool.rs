@@ -375,7 +375,7 @@ pub enum PoolError {
     TooManyFields { message: String, count: usize },
     /// Two fields in one message declare the same field number.
     DuplicateFieldNumber { message: String, number: u32 },
-    /// Two fields in one message claim the same proto or JSON name.
+    /// Two fields in one message have the same proto name or the same JSON name.
     DuplicateFieldName { message: String, name: String },
     /// A field's JSON name is invalid. `reason` distinguishes NUL characters
     /// from non-extension names shaped like extension keys.
@@ -2488,7 +2488,10 @@ impl DescriptorPool {
             }
         }
         let reserved_ranges = ReservedRanges::for_message(&fqn, &msg.reserved_range)?;
-        let mut field_names: BTreeMap<String, usize> = BTreeMap::new();
+        let mut field_names = BTreeSet::new();
+        // Apart from the proto names, because protoc allows a JSON name that is
+        // the proto name of another field.
+        let mut json_names = BTreeSet::new();
         // Two fields resolving to one JSON name make JSON lookup ambiguous, but
         // protobuf permits it where JSON is best-effort: protoc emits such a
         // set for proto2 with only a warning, and honours
@@ -2541,17 +2544,14 @@ impl DescriptorPool {
                     number: fd.number,
                 });
             }
-            if field_names.insert(fd.name.clone(), i).is_some() {
+            if !field_names.insert(fd.name.clone()) {
                 return Err(PoolError::DuplicateFieldName {
                     message: fqn.clone(),
                     name: fd.name.clone(),
                 });
             }
             self.register_symbol(&format!("{fqn}.{}", fd.name), SymbolKind::Field)?;
-            if enforce_json_names
-                && fd.json_name != fd.name
-                && field_names.insert(fd.json_name.clone(), i).is_some()
-            {
+            if enforce_json_names && !json_names.insert(fd.json_name.clone()) {
                 return Err(PoolError::DuplicateFieldName {
                     message: fqn.clone(),
                     name: fd.json_name.clone(),
@@ -2577,8 +2577,9 @@ impl DescriptorPool {
             fields.push(fd);
         }
         field_by_number.sort_unstable_by_key(|&(n, _)| n);
-        // Equal names can occur where JSON-name conflicts are allowed
-        // (proto2, or `deprecated_legacy_json_field_conflicts`). Order them so
+        // A proto name can equal another field's JSON name, and two JSON names
+        // can be equal where such conflicts are allowed (proto2, or
+        // `deprecated_legacy_json_field_conflicts`). Order equal names so
         // the first entry is the one `field_by_name` returns: a field's own
         // proto name before another field's JSON name, then the earlier
         // declared field. `field_by_json_key` picks among the equal entries

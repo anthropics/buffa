@@ -5865,6 +5865,38 @@ fn json_key_prefers_a_custom_json_name_over_another_fields_proto_name() {
     assert_eq!(msg.field_by_number(1), None);
 }
 
+/// protoc compares the JSON names of a proto3 message with each other, not with
+/// the proto names, so it writes a set where one field has the proto name of
+/// another as its `json_name`.
+#[test]
+fn proto3_json_name_can_be_the_proto_name_of_another_field() {
+    for fields in [
+        [("name", 1, "legacyName"), ("display_name", 2, "name")],
+        [("display_name", 2, "name"), ("name", 1, "legacyName")],
+    ] {
+        let (p, idx) = pool_with_message("proto3", None, &fields);
+        for (name, number) in [("name", 1), ("legacyName", 1), ("display_name", 2)] {
+            assert_eq!(
+                p.message(idx).field_by_name(name).unwrap().number(),
+                number,
+                "{name} in {fields:?}"
+            );
+        }
+
+        #[cfg(feature = "json")]
+        {
+            // Each field holds its own number; the output is in declaration order.
+            let json = r#"{"legacyName":1,"name":2}"#;
+            let msg = buffa_descriptor::DynamicMessage::from_json(p, idx, json).unwrap();
+            let [(_, n1, j1), (_, n2, j2)] = fields;
+            assert_eq!(
+                msg.to_json().unwrap(),
+                format!(r#"{{"{j1}":{n1},"{j2}":{n2}}}"#)
+            );
+        }
+    }
+}
+
 /// A proto3 message that opts out with `deprecated_legacy_json_field_conflicts`
 /// resolves a shared name by the same rules as proto2: `field_by_name` takes
 /// the proto name, the JSON parser the first declared field with that JSON

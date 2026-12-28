@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **`DescriptorPool` accepts a field whose `json_name` is the proto name of another field in a proto3 or editions file.** It rejected `string name = 1 [json_name = "legacyName"]` next to `string display_name = 2 [json_name = "name"]` with `PoolError::DuplicateFieldName`, although protoc writes such a file, and the `descriptor_pool()` of code generated from it panicked. Two fields with one JSON name are still rejected.
+time: 2026-12-26T10:50:00+00:00
