@@ -5885,9 +5885,14 @@ fn proto3_json_name_can_be_the_proto_name_of_another_field() {
 
         #[cfg(feature = "json")]
         {
+            // Each field holds its own number; the output is in declaration order.
             let json = r#"{"legacyName":1,"name":2}"#;
             let msg = buffa_descriptor::DynamicMessage::from_json(p, idx, json).unwrap();
-            assert_eq!(msg.to_json().unwrap(), json, "{fields:?}");
+            let [(_, n1, j1), (_, n2, j2)] = fields;
+            assert_eq!(
+                msg.to_json().unwrap(),
+                format!(r#"{{"{j1}":{n1},"{j2}":{n2}}}"#)
+            );
         }
     }
 }
