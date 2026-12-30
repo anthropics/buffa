@@ -2604,6 +2604,31 @@ impl<'a> UnknownFieldsView<'a> {
         Ok(())
     }
 
+    /// [`push_record`](Self::push_record) for the view of a message with
+    /// `option message_set_wire_format = true`.
+    ///
+    /// This rejects an `Item` that decoding an owned message rejects, so that
+    /// [`to_owned_message_set`](Self::to_owned_message_set) can't fail later.
+    ///
+    /// # Errors
+    ///
+    /// As [`push_record`](Self::push_record), and
+    /// [`DecodeError::InvalidMessageSet`](crate::DecodeError::InvalidMessageSet)
+    /// if an `Item` has no valid `type_id`.
+    #[doc(hidden)]
+    pub fn push_message_set_record(
+        &mut self,
+        tail: &'a [u8],
+        span_len: usize,
+        ctx: crate::DecodeContext<'_>,
+    ) -> Result<(), crate::DecodeError> {
+        let record = tail
+            .get(..span_len)
+            .ok_or(crate::DecodeError::UnexpectedEof)?;
+        crate::message_set::check_record(record, ctx)?;
+        self.push_record(tail, span_len, ctx)
+    }
+
     /// Preserve one unrecognized value of a closed enum as synthetic varint
     /// wire bytes.
     ///
@@ -2683,8 +2708,35 @@ impl<'a> UnknownFieldsView<'a> {
     /// what decoding charged — so any such view converts successfully. Only
     /// views holding [`push_raw`](Self::push_raw) spans can fail here.
     pub fn to_owned(&self) -> Result<crate::UnknownFields, crate::DecodeError> {
-        use crate::encoding::{decode_unknown_field, Tag};
+        self.replay(crate::encoding::decode_unknown_field)
+    }
 
+    /// [`to_owned`](Self::to_owned) for the view of a message with
+    /// `option message_set_wire_format = true`.
+    ///
+    /// A view keeps each MessageSet `Item` as the group it has on the wire. An
+    /// owned message keeps it as a record at the extension's field number,
+    /// which is where the extension accessors look for it.
+    ///
+    /// # Errors
+    ///
+    /// As [`to_owned`](Self::to_owned): only a view that holds
+    /// [`push_raw`](Self::push_raw) spans can fail, because
+    /// [`push_message_set_record`](Self::push_message_set_record) checked the
+    /// others.
+    #[doc(hidden)]
+    pub fn to_owned_message_set(&self) -> Result<crate::UnknownFields, crate::DecodeError> {
+        self.replay(crate::message_set::decode_record)
+    }
+
+    fn replay<'s>(
+        &'s self,
+        decode: impl Fn(
+            crate::encoding::Tag,
+            &mut &'s [u8],
+            crate::DecodeContext<'_>,
+        ) -> Result<crate::UnknownField, crate::DecodeError>,
+    ) -> Result<crate::UnknownFields, crate::DecodeError> {
         let Some(state) = self.state.as_deref() else {
             return Ok(crate::UnknownFields::new());
         };
@@ -2706,9 +2758,8 @@ impl<'a> UnknownFieldsView<'a> {
         for record in &state.records {
             let mut cur = record.as_slice();
             while !cur.is_empty() {
-                let tag = Tag::decode(&mut cur)?;
-                let field = decode_unknown_field(tag, &mut cur, ctx)?;
-                out.push(field);
+                let tag = crate::encoding::Tag::decode(&mut cur)?;
+                out.push(decode(tag, &mut cur, ctx)?);
             }
         }
         Ok(out)

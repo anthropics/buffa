@@ -231,9 +231,10 @@ pub(crate) fn generate_lazy_view_with_nesting(
         quote! {}
     };
     let unknown_field_handling = if preserve_unknown_fields {
+        let (push, _) = crate::view::unknown_fields_methods(msg);
         quote! {
             let span_len = before_tag.len() - cur.len();
-            view.__buffa_unknown_fields.push_record(before_tag, span_len, ctx)?;
+            view.__buffa_unknown_fields.#push(before_tag, span_len, ctx)?;
         }
     } else {
         quote! {}
@@ -999,10 +1000,11 @@ fn build_lazy_to_owned_fields(
     }
 
     if scope.preserve_unknown_fields() {
+        let (_, to_owned) = crate::view::unknown_fields_methods(msg);
         out.push(quote! {
             __buffa_unknown_fields: self
                 .__buffa_unknown_fields
-                .to_owned()?
+                .#to_owned()?
                 .into(),
         });
     }

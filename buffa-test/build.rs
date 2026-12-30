@@ -1494,7 +1494,7 @@ fn main() {
     buffa_build::Config::new()
         .files(&["protos/messageset.proto"])
         .includes(&["protos/"])
-        .generate_views(false)
+        .lazy_views(true)
         .allow_message_set(true)
         .compile()
         .expect("buffa_build failed for messageset.proto");

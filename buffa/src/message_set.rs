@@ -69,8 +69,25 @@ pub fn merge_item(
     // allowance slot here so MessageSet items draw from the same limit as
     // regular unknowns.
     ctx.register_unknown_field()?;
-    let mut type_id: Option<u32> = None;
     let mut message: Vec<u8> = Vec::new();
+    let type_id = read_item(buf, ctx, |buf, len| {
+        let start = message.len();
+        message.resize(start + len, 0);
+        buf.copy_to_slice(&mut message[start..]);
+    })?;
+    Ok((type_id, message))
+}
+
+/// Read an `Item` as [`merge_item`] does, and return its `type_id`.
+///
+/// `read_message` is called for each `message` field. It must consume the
+/// given number of bytes, which `buf` is known to have.
+fn read_item<B: Buf>(
+    buf: &mut B,
+    ctx: crate::DecodeContext<'_>,
+    mut read_message: impl FnMut(&mut B, usize),
+) -> Result<u32, DecodeError> {
+    let mut type_id: Option<u32> = None;
 
     loop {
         let tag = Tag::decode(buf)?;
@@ -96,10 +113,7 @@ pub fn merge_item(
                 if len > buf.remaining() as u64 {
                     return Err(DecodeError::UnexpectedEof);
                 }
-                let len = len as usize;
-                let start = message.len();
-                message.resize(start + len, 0);
-                buf.copy_to_slice(&mut message[start..]);
+                read_message(buf, len as usize);
             }
             (_, WireType::EndGroup) => {
                 // EndGroup for a different field number — the stream is
@@ -115,8 +129,41 @@ pub fn merge_item(
         }
     }
 
-    let type_id = type_id.ok_or(DecodeError::InvalidMessageSet("missing type_id"))?;
-    Ok((type_id, message))
+    type_id.ok_or(DecodeError::InvalidMessageSet("missing type_id"))
+}
+
+fn is_item(tag: Tag) -> bool {
+    tag.field_number() == 1 && tag.wire_type() == WireType::StartGroup
+}
+
+/// Check that [`decode_record`] will accept `record`, which starts with its
+/// tag and is otherwise known to be well formed.
+pub(crate) fn check_record(
+    mut record: &[u8],
+    ctx: crate::DecodeContext<'_>,
+) -> Result<(), DecodeError> {
+    if is_item(Tag::decode(&mut record)?) {
+        read_item(&mut record, ctx.descend()?, |buf, len| buf.advance(len))?;
+    }
+    Ok(())
+}
+
+/// [`decode_unknown_field`](crate::encoding::decode_unknown_field) for a
+/// record of a MessageSet: an `Item` group becomes a flat record at the
+/// extension's field number, as an owned message stores it.
+pub(crate) fn decode_record(
+    tag: Tag,
+    buf: &mut impl Buf,
+    ctx: crate::DecodeContext<'_>,
+) -> Result<crate::UnknownField, DecodeError> {
+    if !is_item(tag) {
+        return crate::encoding::decode_unknown_field(tag, buf, ctx);
+    }
+    let (number, payload) = merge_item(buf, ctx.descend()?)?;
+    Ok(crate::UnknownField {
+        number,
+        data: crate::UnknownFieldData::LengthDelimited(payload),
+    })
 }
 
 /// Encoded length of one MessageSet `Item` wrapping `payload_len` bytes at
