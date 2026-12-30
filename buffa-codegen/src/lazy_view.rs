@@ -351,6 +351,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
             ///
             /// **Not part of the public API.**
             #[doc(hidden)]
+            #[inline]
             pub fn _decode_lazy_ctx(
                 buf: &'a [u8],
                 ctx: ::buffa::DecodeContext<'_>,
@@ -365,6 +366,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
             ///
             /// **Not part of the public API.**
             #[doc(hidden)]
+            #[inline(always)]
             pub fn _merge_lazy(
                 &mut self,
                 buf: &'a [u8],
@@ -397,6 +399,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
         impl<'a> ::buffa::LazyMessageView<'a> for #lazy_ident<'a> {
             type Owned = #owned_path;
 
+            #[inline]
             fn decode_lazy(
                 buf: &'a [u8],
             ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
@@ -409,6 +412,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
                 )
             }
 
+            #[inline]
             fn decode_lazy_with_ctx(
                 buf: &'a [u8],
                 ctx: ::buffa::DecodeContext<'_>,
@@ -416,6 +420,7 @@ pub(crate) fn generate_lazy_view_with_nesting(
                 Self::_decode_lazy_ctx(buf, ctx)
             }
 
+            #[inline]
             fn merge_lazy(
                 &mut self,
                 buf: &'a [u8],

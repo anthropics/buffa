@@ -1,0 +1,2 @@
+kind: Fixed
+body: "Inline generated lazy-view merge decoders to reduce overhead for small messages."
