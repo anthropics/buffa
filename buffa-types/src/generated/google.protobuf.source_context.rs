@@ -4,6 +4,8 @@
 /// `SourceContext` represents information about the source of a
 /// protobuf element, like the file in which it is defined.
 #[derive(Clone, PartialEq, Default)]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
+#[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 #[derive(Eq, Hash)]
 pub struct SourceContext {
@@ -11,7 +13,17 @@ pub struct SourceContext {
     /// protobuf element.  For example: `"google/protobuf/source_context.proto"`.
     ///
     /// Field 1: `file_name`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "fileName",
+            alias = "file_name",
+            with = "::buffa::json_helpers::proto_string",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        )
+    )]
     pub file_name: ::buffa::alloc::string::String,
+    #[cfg_attr(feature = "json", serde(skip))]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
 }
@@ -233,6 +245,82 @@ impl ::buffa::text::TextFormat for SourceContext {
         ::core::result::Result::Ok(())
     }
 }
+#[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for SourceContext {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut SourceContext);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct SourceContext")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 1usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        "fileName" | "file_name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "fileName",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.file_name, ::buffa::alloc::string::String,
+                                ::buffa::json_helpers::proto_string::deserialize
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct("SourceContext", &["fileName", "file_name"], __visitor)
+    }
+}
+#[cfg(feature = "json")]
+impl ::buffa::json_helpers::ProtoElemJson for SourceContext {
+    fn serialize_proto_json<__S: ::serde::Serializer>(
+        v: &Self,
+        s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, __D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[cfg(feature = "json")]
+#[doc(hidden)]
+pub const __SOURCE_CONTEXT_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/google.protobuf.SourceContext",
+    to_json: ::buffa::type_registry::any_to_json::<SourceContext>,
+    from_json: ::buffa::type_registry::any_from_json::<SourceContext>,
+    is_wkt: false,
+};
 #[doc(hidden)]
 pub const __SOURCE_CONTEXT_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buffa::type_registry::TextAnyEntry {
     type_url: "type.googleapis.com/google.protobuf.SourceContext",

@@ -69,6 +69,7 @@ pub(super) fn install_type_registry() {
         crate::extjson::__buffa::register_types(&mut reg);
         crate::groupext::__buffa::register_types(&mut reg);
         crate::strictjson::__buffa::register_types(&mut reg);
+        buffa_types::register_wkt_types(&mut reg);
         set_type_registry(reg);
     });
 }

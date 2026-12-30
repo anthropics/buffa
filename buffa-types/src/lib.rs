@@ -101,11 +101,7 @@
 //!
 //! - **`std`** (default) — standard-library integration (`SystemTime`
 //!   conversions, `std::error::Error`). Without it the crate is `no_std` + `alloc`.
-//! - **`json`** — proto3 canonical JSON serde for the JSON-mappable WKTs
-//!   (`Timestamp`, `Duration`, `Any`, `Struct`/`Value`/`ListValue`, `FieldMask`,
-//!   `Empty`, wrappers). `Api`/`Type`/`Enum`/`SourceContext` and the messages
-//!   they contain have no serde impls; a `json = true` message embedding one
-//!   of them does not compile.
+//! - **`json`** — proto3 canonical JSON serde for all of the types.
 //! - **`arbitrary`** — `arbitrary::Arbitrary` derives for fuzzing. Enables
 //!   `std`, which the generated derives and their map implementations require.
 //! - **`chrono`** — `Timestamp` ↔ `chrono::DateTime` and `Duration` ↔

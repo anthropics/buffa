@@ -686,6 +686,7 @@ fn main() {
     buffa_build::Config::new()
         .files(&["protos/wkt_api.proto"])
         .includes(&["protos/"])
+        .generate_json(true)
         .compile()
         .expect("buffa_build failed for wkt_api.proto");
 

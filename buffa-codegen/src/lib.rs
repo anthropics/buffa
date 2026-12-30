@@ -1907,6 +1907,13 @@ pub struct CodeGenConfig {
     ///
     /// Defaults to `false`.
     pub gate_reflect_on_crate_feature: bool,
+    /// Gate the serde impls behind a `json` crate feature, *without* gating
+    /// views/text/reflect: the JSON counterpart of
+    /// [`gate_reflect_on_crate_feature`](Self::gate_reflect_on_crate_feature),
+    /// set by `gen_wkt_types` for `buffa-types`.
+    ///
+    /// Defaults to `false`.
+    pub gate_json_on_crate_feature: bool,
     /// Emit idiomatic `UpperCamelCase` constant aliases alongside each enum
     /// variant.
     ///
@@ -2164,6 +2171,7 @@ impl Default for CodeGenConfig {
             shared_descriptor_pool_root: None,
             shared_corpus_context: None,
             gate_reflect_on_crate_feature: false,
+            gate_json_on_crate_feature: false,
             idiomatic_enum_aliases: true,
             idiomatic_imports: false,
             idiomatic_field_names: false,

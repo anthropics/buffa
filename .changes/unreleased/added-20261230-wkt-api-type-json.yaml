@@ -1,0 +1,5 @@
+kind: Added
+body: |-
+    **types: `Api`, `Type`, `Enum`, `SourceContext` and the messages they contain implement `Serialize` and `Deserialize`** under the `json` feature.
+    A message with a field of one of these types, such as `google.api.Service`, now compiles with `generate_json(true)`, and `register_wkt_types` registers them for JSON `Any` expansion.
+time: 2026-12-30T05:00:00+00:00

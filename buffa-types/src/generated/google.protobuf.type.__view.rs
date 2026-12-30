@@ -291,6 +291,51 @@ impl<'a> ::buffa::ViewEncode<'a> for TypeView<'a> {
         self.__buffa_unknown_fields.write_to(buf);
     }
 }
+#[cfg(feature = "json")]
+/// Serializes this view as protobuf JSON.
+///
+/// Implicit-presence fields with default values are omitted, `required`
+/// fields are always emitted, explicit-presence (`optional`) fields are
+/// emitted only when set, bytes fields are base64-encoded, and enum
+/// values are their proto name strings.
+///
+/// This impl uses `serialize_map(None)` because the number of emitted
+/// fields depends on default-omission rules; serializers that require
+/// known map lengths (e.g. `bincode`) will return a runtime error.
+/// Use the owned message type for those formats.
+impl<'__a> ::serde::Serialize for TypeView<'__a> {
+    fn serialize<__S: ::serde::Serializer>(
+        &self,
+        __s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        use ::serde::ser::SerializeMap as _;
+        let mut __map = __s.serialize_map(::core::option::Option::None)?;
+        if !::buffa::json_helpers::skip_if::is_empty_str(self.name) {
+            __map.serialize_entry("name", self.name)?;
+        }
+        if !self.fields.is_empty() {
+            __map.serialize_entry("fields", &*self.fields)?;
+        }
+        if !self.oneofs.is_empty() {
+            __map.serialize_entry("oneofs", &*self.oneofs)?;
+        }
+        if !self.options.is_empty() {
+            __map.serialize_entry("options", &*self.options)?;
+        }
+        {
+            if let ::core::option::Option::Some(__v) = self.source_context.as_option() {
+                __map.serialize_entry("sourceContext", __v)?;
+            }
+        }
+        if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.syntax) {
+            __map.serialize_entry("syntax", &self.syntax)?;
+        }
+        if !::buffa::json_helpers::skip_if::is_empty_str(self.edition) {
+            __map.serialize_entry("edition", self.edition)?;
+        }
+        __map.end()
+    }
+}
 impl<'a> ::buffa::MessageName for TypeView<'a> {
     const PACKAGE: &'static str = "google.protobuf";
     const NAME: &'static str = "Type";
@@ -450,6 +495,15 @@ impl ::core::convert::AsRef<::buffa::OwnedView<TypeView<'static>>> for TypeOwned
 impl ::buffa::HasMessageView for super::super::Type {
     type View<'a> = TypeView<'a>;
     type ViewHandle = TypeOwnedView;
+}
+#[cfg(feature = "json")]
+impl ::serde::Serialize for TypeOwnedView {
+    fn serialize<__S: ::serde::Serializer>(
+        &self,
+        __s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        ::serde::Serialize::serialize(&self.0, __s)
+    }
 }
 #[cfg(feature = "reflect")]
 const _: () = {
@@ -854,6 +908,66 @@ impl<'a> ::buffa::ViewEncode<'a> for FieldView<'a> {
         self.__buffa_unknown_fields.write_to(buf);
     }
 }
+#[cfg(feature = "json")]
+/// Serializes this view as protobuf JSON.
+///
+/// Implicit-presence fields with default values are omitted, `required`
+/// fields are always emitted, explicit-presence (`optional`) fields are
+/// emitted only when set, bytes fields are base64-encoded, and enum
+/// values are their proto name strings.
+///
+/// This impl uses `serialize_map(None)` because the number of emitted
+/// fields depends on default-omission rules; serializers that require
+/// known map lengths (e.g. `bincode`) will return a runtime error.
+/// Use the owned message type for those formats.
+impl<'__a> ::serde::Serialize for FieldView<'__a> {
+    fn serialize<__S: ::serde::Serializer>(
+        &self,
+        __s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        use ::serde::ser::SerializeMap as _;
+        let mut __map = __s.serialize_map(::core::option::Option::None)?;
+        if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.kind) {
+            __map.serialize_entry("kind", &self.kind)?;
+        }
+        if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.cardinality) {
+            __map.serialize_entry("cardinality", &self.cardinality)?;
+        }
+        if !::buffa::json_helpers::skip_if::is_zero_i32(&self.number) {
+            __map
+                .serialize_entry(
+                    "number",
+                    &::buffa::json_helpers::ProtoJson(&self.number),
+                )?;
+        }
+        if !::buffa::json_helpers::skip_if::is_empty_str(self.name) {
+            __map.serialize_entry("name", self.name)?;
+        }
+        if !::buffa::json_helpers::skip_if::is_empty_str(self.type_url) {
+            __map.serialize_entry("typeUrl", self.type_url)?;
+        }
+        if !::buffa::json_helpers::skip_if::is_zero_i32(&self.oneof_index) {
+            __map
+                .serialize_entry(
+                    "oneofIndex",
+                    &::buffa::json_helpers::ProtoJson(&self.oneof_index),
+                )?;
+        }
+        if self.packed {
+            __map.serialize_entry("packed", &self.packed)?;
+        }
+        if !self.options.is_empty() {
+            __map.serialize_entry("options", &*self.options)?;
+        }
+        if !::buffa::json_helpers::skip_if::is_empty_str(self.json_name) {
+            __map.serialize_entry("jsonName", self.json_name)?;
+        }
+        if !::buffa::json_helpers::skip_if::is_empty_str(self.default_value) {
+            __map.serialize_entry("defaultValue", self.default_value)?;
+        }
+        __map.end()
+    }
+}
 impl<'a> ::buffa::MessageName for FieldView<'a> {
     const PACKAGE: &'static str = "google.protobuf";
     const NAME: &'static str = "Field";
@@ -1032,6 +1146,15 @@ impl ::core::convert::AsRef<::buffa::OwnedView<FieldView<'static>>> for FieldOwn
 impl ::buffa::HasMessageView for super::super::Field {
     type View<'a> = FieldView<'a>;
     type ViewHandle = FieldOwnedView;
+}
+#[cfg(feature = "json")]
+impl ::serde::Serialize for FieldOwnedView {
+    fn serialize<__S: ::serde::Serializer>(
+        &self,
+        __s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        ::serde::Serialize::serialize(&self.0, __s)
+    }
 }
 #[cfg(feature = "reflect")]
 const _: () = {
@@ -1438,6 +1561,48 @@ impl<'a> ::buffa::ViewEncode<'a> for EnumView<'a> {
         self.__buffa_unknown_fields.write_to(buf);
     }
 }
+#[cfg(feature = "json")]
+/// Serializes this view as protobuf JSON.
+///
+/// Implicit-presence fields with default values are omitted, `required`
+/// fields are always emitted, explicit-presence (`optional`) fields are
+/// emitted only when set, bytes fields are base64-encoded, and enum
+/// values are their proto name strings.
+///
+/// This impl uses `serialize_map(None)` because the number of emitted
+/// fields depends on default-omission rules; serializers that require
+/// known map lengths (e.g. `bincode`) will return a runtime error.
+/// Use the owned message type for those formats.
+impl<'__a> ::serde::Serialize for EnumView<'__a> {
+    fn serialize<__S: ::serde::Serializer>(
+        &self,
+        __s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        use ::serde::ser::SerializeMap as _;
+        let mut __map = __s.serialize_map(::core::option::Option::None)?;
+        if !::buffa::json_helpers::skip_if::is_empty_str(self.name) {
+            __map.serialize_entry("name", self.name)?;
+        }
+        if !self.enumvalue.is_empty() {
+            __map.serialize_entry("enumvalue", &*self.enumvalue)?;
+        }
+        if !self.options.is_empty() {
+            __map.serialize_entry("options", &*self.options)?;
+        }
+        {
+            if let ::core::option::Option::Some(__v) = self.source_context.as_option() {
+                __map.serialize_entry("sourceContext", __v)?;
+            }
+        }
+        if !::buffa::json_helpers::skip_if::is_default_enum_value(&self.syntax) {
+            __map.serialize_entry("syntax", &self.syntax)?;
+        }
+        if !::buffa::json_helpers::skip_if::is_empty_str(self.edition) {
+            __map.serialize_entry("edition", self.edition)?;
+        }
+        __map.end()
+    }
+}
 impl<'a> ::buffa::MessageName for EnumView<'a> {
     const PACKAGE: &'static str = "google.protobuf";
     const NAME: &'static str = "Enum";
@@ -1590,6 +1755,15 @@ impl ::core::convert::AsRef<::buffa::OwnedView<EnumView<'static>>> for EnumOwned
 impl ::buffa::HasMessageView for super::super::Enum {
     type View<'a> = EnumView<'a>;
     type ViewHandle = EnumOwnedView;
+}
+#[cfg(feature = "json")]
+impl ::serde::Serialize for EnumOwnedView {
+    fn serialize<__S: ::serde::Serializer>(
+        &self,
+        __s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        ::serde::Serialize::serialize(&self.0, __s)
+    }
 }
 #[cfg(feature = "reflect")]
 const _: () = {
@@ -1875,6 +2049,41 @@ impl<'a> ::buffa::ViewEncode<'a> for EnumValueView<'a> {
         self.__buffa_unknown_fields.write_to(buf);
     }
 }
+#[cfg(feature = "json")]
+/// Serializes this view as protobuf JSON.
+///
+/// Implicit-presence fields with default values are omitted, `required`
+/// fields are always emitted, explicit-presence (`optional`) fields are
+/// emitted only when set, bytes fields are base64-encoded, and enum
+/// values are their proto name strings.
+///
+/// This impl uses `serialize_map(None)` because the number of emitted
+/// fields depends on default-omission rules; serializers that require
+/// known map lengths (e.g. `bincode`) will return a runtime error.
+/// Use the owned message type for those formats.
+impl<'__a> ::serde::Serialize for EnumValueView<'__a> {
+    fn serialize<__S: ::serde::Serializer>(
+        &self,
+        __s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        use ::serde::ser::SerializeMap as _;
+        let mut __map = __s.serialize_map(::core::option::Option::None)?;
+        if !::buffa::json_helpers::skip_if::is_empty_str(self.name) {
+            __map.serialize_entry("name", self.name)?;
+        }
+        if !::buffa::json_helpers::skip_if::is_zero_i32(&self.number) {
+            __map
+                .serialize_entry(
+                    "number",
+                    &::buffa::json_helpers::ProtoJson(&self.number),
+                )?;
+        }
+        if !self.options.is_empty() {
+            __map.serialize_entry("options", &*self.options)?;
+        }
+        __map.end()
+    }
+}
 impl<'a> ::buffa::MessageName for EnumValueView<'a> {
     const PACKAGE: &'static str = "google.protobuf";
     const NAME: &'static str = "EnumValue";
@@ -2009,6 +2218,15 @@ for EnumValueOwnedView {
 impl ::buffa::HasMessageView for super::super::EnumValue {
     type View<'a> = EnumValueView<'a>;
     type ViewHandle = EnumValueOwnedView;
+}
+#[cfg(feature = "json")]
+impl ::serde::Serialize for EnumValueOwnedView {
+    fn serialize<__S: ::serde::Serializer>(
+        &self,
+        __s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        ::serde::Serialize::serialize(&self.0, __s)
+    }
 }
 #[cfg(feature = "reflect")]
 const _: () = {
@@ -2274,6 +2492,36 @@ impl<'a> ::buffa::ViewEncode<'a> for OptionView<'a> {
         self.__buffa_unknown_fields.write_to(buf);
     }
 }
+#[cfg(feature = "json")]
+/// Serializes this view as protobuf JSON.
+///
+/// Implicit-presence fields with default values are omitted, `required`
+/// fields are always emitted, explicit-presence (`optional`) fields are
+/// emitted only when set, bytes fields are base64-encoded, and enum
+/// values are their proto name strings.
+///
+/// This impl uses `serialize_map(None)` because the number of emitted
+/// fields depends on default-omission rules; serializers that require
+/// known map lengths (e.g. `bincode`) will return a runtime error.
+/// Use the owned message type for those formats.
+impl<'__a> ::serde::Serialize for OptionView<'__a> {
+    fn serialize<__S: ::serde::Serializer>(
+        &self,
+        __s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        use ::serde::ser::SerializeMap as _;
+        let mut __map = __s.serialize_map(::core::option::Option::None)?;
+        if !::buffa::json_helpers::skip_if::is_empty_str(self.name) {
+            __map.serialize_entry("name", self.name)?;
+        }
+        {
+            if let ::core::option::Option::Some(__v) = self.value.as_option() {
+                __map.serialize_entry("value", __v)?;
+            }
+        }
+        __map.end()
+    }
+}
 impl<'a> ::buffa::MessageName for OptionView<'a> {
     const PACKAGE: &'static str = "google.protobuf";
     const NAME: &'static str = "Option";
@@ -2401,6 +2649,15 @@ for OptionOwnedView {
 impl ::buffa::HasMessageView for super::super::Option {
     type View<'a> = OptionView<'a>;
     type ViewHandle = OptionOwnedView;
+}
+#[cfg(feature = "json")]
+impl ::serde::Serialize for OptionOwnedView {
+    fn serialize<__S: ::serde::Serializer>(
+        &self,
+        __s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        ::serde::Serialize::serialize(&self.0, __s)
+    }
 }
 #[cfg(feature = "reflect")]
 const _: () = {

@@ -16,6 +16,8 @@
 /// information necessary to model the schema and preserve semantics. Instead
 /// make use of FileDescriptorSet which preserves the necessary information.
 #[derive(Clone, PartialEq, Default)]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
+#[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 #[derive(Eq, Hash)]
 pub struct Api {
@@ -23,14 +25,38 @@ pub struct Api {
     /// followed by the interface's simple name.
     ///
     /// Field 1: `name`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "name",
+            with = "::buffa::json_helpers::proto_string",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        )
+    )]
     pub name: ::buffa::alloc::string::String,
     /// The methods of this interface, in unspecified order.
     ///
     /// Field 2: `methods`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "methods",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+            deserialize_with = "::buffa::json_helpers::null_as_default"
+        )
+    )]
     pub methods: ::buffa::alloc::vec::Vec<Method>,
     /// Any metadata attached to the interface.
     ///
     /// Field 3: `options`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "options",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+            deserialize_with = "::buffa::json_helpers::null_as_default"
+        )
+    )]
     pub options: ::buffa::alloc::vec::Vec<Option>,
     /// A version string for this interface. If specified, must have the form
     /// `major-version.minor-version`, as in `1.10`. If the minor version is
@@ -53,11 +79,27 @@ pub struct Api {
     /// experimental, non-GA interfaces.
     ///
     /// Field 4: `version`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "version",
+            with = "::buffa::json_helpers::proto_string",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        )
+    )]
     pub version: ::buffa::alloc::string::String,
     /// Source context for the protocol buffer service represented by this
     /// message.
     ///
     /// Field 5: `source_context`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "sourceContext",
+            alias = "source_context",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_unset_message_field"
+        )
+    )]
     pub source_context: ::buffa::MessageField<
         SourceContext,
         ::buffa::Inline<SourceContext>,
@@ -65,15 +107,40 @@ pub struct Api {
     /// Included interfaces. See [Mixin].
     ///
     /// Field 6: `mixins`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "mixins",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+            deserialize_with = "::buffa::json_helpers::null_as_default"
+        )
+    )]
     pub mixins: ::buffa::alloc::vec::Vec<Mixin>,
     /// The source syntax of the service.
     ///
     /// Field 7: `syntax`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "syntax",
+            with = "::buffa::json_helpers::proto_enum",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+        )
+    )]
     pub syntax: ::buffa::EnumValue<Syntax>,
     /// The source edition string, only valid when syntax is SYNTAX_EDITIONS.
     ///
     /// Field 8: `edition`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "edition",
+            with = "::buffa::json_helpers::proto_string",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        )
+    )]
     pub edition: ::buffa::alloc::string::String,
+    #[cfg_attr(feature = "json", serde(skip))]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
 }
@@ -536,6 +603,166 @@ impl ::buffa::text::TextFormat for Api {
         ::core::result::Result::Ok(())
     }
 }
+#[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for Api {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut Api);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct Api")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 8usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        "name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "name",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.name, ::buffa::alloc::string::String,
+                                ::buffa::json_helpers::proto_string::deserialize
+                            );
+                        }
+                        "methods" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "methods",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.methods, ::buffa::alloc::vec::Vec < Method >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "options" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "options",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.options, ::buffa::alloc::vec::Vec < Option >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "version" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "version",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.version, ::buffa::alloc::string::String,
+                                ::buffa::json_helpers::proto_string::deserialize
+                            );
+                        }
+                        "sourceContext" | "source_context" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "sourceContext",
+                            )?;
+                            ::buffa::json_helpers::next_value_into(
+                                &mut map,
+                                &mut __r.source_context,
+                            )?;
+                        }
+                        "mixins" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[5],
+                                "mixins",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.mixins, ::buffa::alloc::vec::Vec < Mixin >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "syntax" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[6],
+                                "syntax",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.syntax, ::buffa::EnumValue < Syntax >,
+                                ::buffa::json_helpers::proto_enum::deserialize
+                            );
+                        }
+                        "edition" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[7],
+                                "edition",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.edition, ::buffa::alloc::string::String,
+                                ::buffa::json_helpers::proto_string::deserialize
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct(
+            "Api",
+            &[
+                "name",
+                "methods",
+                "options",
+                "version",
+                "sourceContext",
+                "source_context",
+                "mixins",
+                "syntax",
+                "edition",
+            ],
+            __visitor,
+        )
+    }
+}
+#[cfg(feature = "json")]
+impl ::buffa::json_helpers::ProtoElemJson for Api {
+    fn serialize_proto_json<__S: ::serde::Serializer>(
+        v: &Self,
+        s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, __D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[cfg(feature = "json")]
+#[doc(hidden)]
+pub const __API_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/google.protobuf.Api",
+    to_json: ::buffa::type_registry::any_to_json::<Api>,
+    from_json: ::buffa::type_registry::any_from_json::<Api>,
+    is_wkt: false,
+};
 #[doc(hidden)]
 pub const __API_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buffa::type_registry::TextAnyEntry {
     type_url: "type.googleapis.com/google.protobuf.Api",
@@ -549,32 +776,86 @@ pub const __API_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buffa::type_r
 /// information necessary to model the schema and preserve semantics. Instead
 /// make use of FileDescriptorSet which preserves the necessary information.
 #[derive(Clone, PartialEq, Default)]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
+#[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 #[derive(Eq, Hash)]
 pub struct Method {
     /// The simple name of this method.
     ///
     /// Field 1: `name`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "name",
+            with = "::buffa::json_helpers::proto_string",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        )
+    )]
     pub name: ::buffa::alloc::string::String,
     /// A URL of the input message type.
     ///
     /// Field 2: `request_type_url`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "requestTypeUrl",
+            alias = "request_type_url",
+            with = "::buffa::json_helpers::proto_string",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        )
+    )]
     pub request_type_url: ::buffa::alloc::string::String,
     /// If true, the request is streamed.
     ///
     /// Field 3: `request_streaming`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "requestStreaming",
+            alias = "request_streaming",
+            with = "::buffa::json_helpers::proto_bool",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+        )
+    )]
     pub request_streaming: bool,
     /// The URL of the output message type.
     ///
     /// Field 4: `response_type_url`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "responseTypeUrl",
+            alias = "response_type_url",
+            with = "::buffa::json_helpers::proto_string",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        )
+    )]
     pub response_type_url: ::buffa::alloc::string::String,
     /// If true, the response is streamed.
     ///
     /// Field 5: `response_streaming`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "responseStreaming",
+            alias = "response_streaming",
+            with = "::buffa::json_helpers::proto_bool",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_false"
+        )
+    )]
     pub response_streaming: bool,
     /// Any metadata attached to the method.
     ///
     /// Field 6: `options`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "options",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_vec",
+            deserialize_with = "::buffa::json_helpers::null_as_default"
+        )
+    )]
     pub options: ::buffa::alloc::vec::Vec<Option>,
     /// The source syntax of this method.
     ///
@@ -583,6 +864,14 @@ pub struct Method {
     ///
     /// Field 7: `syntax`
     #[deprecated]
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "syntax",
+            with = "::buffa::json_helpers::proto_enum",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_default_enum_value"
+        )
+    )]
     pub syntax: ::buffa::EnumValue<Syntax>,
     /// The source edition string, only valid when syntax is SYNTAX_EDITIONS.
     ///
@@ -591,7 +880,16 @@ pub struct Method {
     ///
     /// Field 8: `edition`
     #[deprecated]
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "edition",
+            with = "::buffa::json_helpers::proto_string",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        )
+    )]
     pub edition: ::buffa::alloc::string::String,
+    #[cfg_attr(feature = "json", serde(skip))]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
 }
@@ -1006,6 +1304,170 @@ impl ::buffa::text::TextFormat for Method {
         ::core::result::Result::Ok(())
     }
 }
+#[cfg(feature = "json")]
+#[allow(deprecated)]
+impl<'de> ::serde::Deserialize<'de> for Method {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut Method);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct Method")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 8usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        "name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "name",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.name, ::buffa::alloc::string::String,
+                                ::buffa::json_helpers::proto_string::deserialize
+                            );
+                        }
+                        "requestTypeUrl" | "request_type_url" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "requestTypeUrl",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.request_type_url, ::buffa::alloc::string::String,
+                                ::buffa::json_helpers::proto_string::deserialize
+                            );
+                        }
+                        "requestStreaming" | "request_streaming" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[2],
+                                "requestStreaming",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.request_streaming, bool,
+                                ::buffa::json_helpers::proto_bool::deserialize
+                            );
+                        }
+                        "responseTypeUrl" | "response_type_url" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[3],
+                                "responseTypeUrl",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.response_type_url, ::buffa::alloc::string::String,
+                                ::buffa::json_helpers::proto_string::deserialize
+                            );
+                        }
+                        "responseStreaming" | "response_streaming" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[4],
+                                "responseStreaming",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.response_streaming, bool,
+                                ::buffa::json_helpers::proto_bool::deserialize
+                            );
+                        }
+                        "options" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[5],
+                                "options",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.options, ::buffa::alloc::vec::Vec < Option >,
+                                ::buffa::json_helpers::repeated_message
+                            );
+                        }
+                        "syntax" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[6],
+                                "syntax",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.syntax, ::buffa::EnumValue < Syntax >,
+                                ::buffa::json_helpers::proto_enum::deserialize
+                            );
+                        }
+                        "edition" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[7],
+                                "edition",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.edition, ::buffa::alloc::string::String,
+                                ::buffa::json_helpers::proto_string::deserialize
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct(
+            "Method",
+            &[
+                "name",
+                "requestTypeUrl",
+                "request_type_url",
+                "requestStreaming",
+                "request_streaming",
+                "responseTypeUrl",
+                "response_type_url",
+                "responseStreaming",
+                "response_streaming",
+                "options",
+                "syntax",
+                "edition",
+            ],
+            __visitor,
+        )
+    }
+}
+#[cfg(feature = "json")]
+impl ::buffa::json_helpers::ProtoElemJson for Method {
+    fn serialize_proto_json<__S: ::serde::Serializer>(
+        v: &Self,
+        s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, __D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[cfg(feature = "json")]
+#[doc(hidden)]
+pub const __METHOD_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/google.protobuf.Method",
+    to_json: ::buffa::type_registry::any_to_json::<Method>,
+    from_json: ::buffa::type_registry::any_from_json::<Method>,
+    is_wkt: false,
+};
 #[doc(hidden)]
 pub const __METHOD_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buffa::type_registry::TextAnyEntry {
     type_url: "type.googleapis.com/google.protobuf.Method",
@@ -1101,18 +1563,37 @@ pub const __METHOD_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buffa::typ
 /// }
 /// ```
 #[derive(Clone, PartialEq, Default)]
+#[cfg_attr(feature = "json", derive(::serde::Serialize))]
+#[cfg_attr(feature = "json", serde(default))]
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 #[derive(Eq, Hash)]
 pub struct Mixin {
     /// The fully qualified name of the interface which is included.
     ///
     /// Field 1: `name`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "name",
+            with = "::buffa::json_helpers::proto_string",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        )
+    )]
     pub name: ::buffa::alloc::string::String,
     /// If non-empty specifies a path under which inherited HTTP paths
     /// are rooted.
     ///
     /// Field 2: `root`
+    #[cfg_attr(
+        feature = "json",
+        serde(
+            rename = "root",
+            with = "::buffa::json_helpers::proto_string",
+            skip_serializing_if = "::buffa::json_helpers::skip_if::is_empty_str"
+        )
+    )]
     pub root: ::buffa::alloc::string::String,
+    #[cfg_attr(feature = "json", serde(skip))]
     #[doc(hidden)]
     pub __buffa_unknown_fields: ::buffa::UnknownFields,
 }
@@ -1354,6 +1835,92 @@ impl ::buffa::text::TextFormat for Mixin {
         ::core::result::Result::Ok(())
     }
 }
+#[cfg(feature = "json")]
+impl<'de> ::serde::Deserialize<'de> for Mixin {
+    fn deserialize<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        let mut __r = <Self as ::core::default::Default>::default();
+        <Self as ::serde::Deserialize>::deserialize_in_place(d, &mut __r)?;
+        Ok(__r)
+    }
+    fn deserialize_in_place<__D: ::serde::Deserializer<'de>>(
+        d: __D,
+        place: &mut Self,
+    ) -> ::core::result::Result<(), __D::Error> {
+        struct __BuffaVisitor<'a>(&'a mut Mixin);
+        impl<'de> ::serde::de::Visitor<'de> for __BuffaVisitor<'_> {
+            type Value = ();
+            fn expecting(
+                &self,
+                f: &mut ::core::fmt::Formatter<'_>,
+            ) -> ::core::fmt::Result {
+                f.write_str("struct Mixin")
+            }
+            fn visit_map<__A: ::serde::de::MapAccess<'de>>(
+                self,
+                mut map: __A,
+            ) -> ::core::result::Result<(), __A::Error> {
+                let __r = self.0;
+                let mut __seen = [false; 2usize];
+                while let Some(key) = map.next_key::<::buffa::json_helpers::FieldName>()?
+                {
+                    match key.as_str() {
+                        "name" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[0],
+                                "name",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.name, ::buffa::alloc::string::String,
+                                ::buffa::json_helpers::proto_string::deserialize
+                            );
+                        }
+                        "root" => {
+                            ::buffa::json_helpers::check_duplicate(
+                                &mut __seen[1],
+                                "root",
+                            )?;
+                            ::buffa::__next_value_into!(
+                                map, __r.root, ::buffa::alloc::string::String,
+                                ::buffa::json_helpers::proto_string::deserialize
+                            );
+                        }
+                        _ => {
+                            map.next_value::<::serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+        ::buffa::Message::clear(place);
+        let __visitor = __BuffaVisitor(place);
+        d.deserialize_struct("Mixin", &["name", "root"], __visitor)
+    }
+}
+#[cfg(feature = "json")]
+impl ::buffa::json_helpers::ProtoElemJson for Mixin {
+    fn serialize_proto_json<__S: ::serde::Serializer>(
+        v: &Self,
+        s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        ::serde::Serialize::serialize(v, s)
+    }
+    fn deserialize_proto_json<'de, __D: ::serde::Deserializer<'de>>(
+        d: __D,
+    ) -> ::core::result::Result<Self, __D::Error> {
+        <Self as ::serde::Deserialize>::deserialize(d)
+    }
+}
+#[cfg(feature = "json")]
+#[doc(hidden)]
+pub const __MIXIN_JSON_ANY: ::buffa::type_registry::JsonAnyEntry = ::buffa::type_registry::JsonAnyEntry {
+    type_url: "type.googleapis.com/google.protobuf.Mixin",
+    to_json: ::buffa::type_registry::any_to_json::<Mixin>,
+    from_json: ::buffa::type_registry::any_from_json::<Mixin>,
+    is_wkt: false,
+};
 #[doc(hidden)]
 pub const __MIXIN_TEXT_ANY: ::buffa::type_registry::TextAnyEntry = ::buffa::type_registry::TextAnyEntry {
     type_url: "type.googleapis.com/google.protobuf.Mixin",

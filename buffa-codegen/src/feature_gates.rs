@@ -129,13 +129,15 @@ impl<'a> FeatureGates<'a> {
     /// When it is off, `gate_reflect_on_crate_feature` turns on reflect-only
     /// gating — for crates (notably `buffa-types`) that ship views/text
     /// unconditionally but want the `buffa-descriptor`-dependent reflection
-    /// surface to be opt-in.
+    /// surface to be opt-in. `gate_json_on_crate_feature` does the same for
+    /// the serde impls.
     pub(crate) fn for_config(config: &'a CodeGenConfig) -> Self {
         let gate_all = config.gate_impls_on_crate_features;
         let gate_reflect = gate_all || config.gate_reflect_on_crate_feature;
+        let gate_json = gate_all || config.gate_json_on_crate_feature;
         let names = &config.feature_gate_names;
         Self {
-            json: (gate_all && config.generate_json).then_some(names.json.as_str()),
+            json: (gate_json && config.generate_json).then_some(names.json.as_str()),
             views: (gate_all && config.generate_views).then_some(names.views.as_str()),
             text: (gate_all && config.generate_text).then_some(names.text.as_str()),
             reflect: (gate_reflect && config.generate_reflection).then_some(names.reflect.as_str()),
@@ -357,6 +359,23 @@ mod tests {
         assert_eq!(gates.views, None);
         assert_eq!(gates.text, None);
         assert_eq!(gates.reflect, Some(REFLECT_FEATURE));
+    }
+
+    #[test]
+    fn for_config_json_only_gate() {
+        let config = CodeGenConfig {
+            generate_json: true,
+            generate_views: true,
+            generate_text: true,
+            generate_reflection: true,
+            gate_json_on_crate_feature: true,
+            ..CodeGenConfig::default()
+        };
+        let gates = FeatureGates::for_config(&config);
+        assert_eq!(gates.json, Some(JSON_FEATURE));
+        assert_eq!(gates.views, None);
+        assert_eq!(gates.text, None);
+        assert_eq!(gates.reflect, None);
     }
 
     #[test]
