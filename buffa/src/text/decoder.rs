@@ -800,7 +800,41 @@ impl<'a> TextDecoder<'a> {
         extendee: &str,
     ) -> Result<Vec<crate::UnknownField>, ParseError> {
         let full = normalize_bracket_name(name).ok_or_else(|| self.unknown_field())?;
-        let Some(entry) = crate::type_registry::global_text_ext_by_name(full.as_ref()) else {
+        self.read_extension_named(full.as_ref(), extendee)
+    }
+
+    /// [`read_extension`](Self::read_extension) for a message with
+    /// `option message_set_wire_format = true`.
+    ///
+    /// An extension of a MessageSet is by convention called
+    /// `message_set_extension` and declared in the message that is its type.
+    /// `protoc` and the other libraries write such an extension under the name
+    /// of that message, so this accepts `[pkg.Msg]` for
+    /// `pkg.Msg.message_set_extension`, as well as the full name.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`read_extension`](Self::read_extension).
+    #[doc(hidden)]
+    pub fn read_message_set_extension(
+        &mut self,
+        name: &str,
+        extendee: &str,
+    ) -> Result<Vec<crate::UnknownField>, ParseError> {
+        let full = normalize_bracket_name(name).ok_or_else(|| self.unknown_field())?;
+        if crate::type_registry::global_text_ext_by_name(full.as_ref()).is_some() {
+            return self.read_extension_named(full.as_ref(), extendee);
+        }
+        let full = alloc::format!("{full}.message_set_extension");
+        self.read_extension_named(&full, extendee)
+    }
+
+    fn read_extension_named(
+        &mut self,
+        full_name: &str,
+        extendee: &str,
+    ) -> Result<Vec<crate::UnknownField>, ParseError> {
+        let Some(entry) = crate::type_registry::global_text_ext_by_name(full_name) else {
             return Err(self.unknown_field());
         };
         if entry.extendee != extendee {

@@ -703,6 +703,34 @@ fn test_message_set_without_unknown_fields_is_rejected() {
 }
 
 #[test]
+fn message_set_text_uses_the_extension_registry() {
+    let config = CodeGenConfig {
+        allow_message_set: true,
+        generate_text: true,
+        ..CodeGenConfig::default()
+    };
+    let mut file = message_set_file();
+    let calls = |file: &FileDescriptorProto| {
+        let files = generate(
+            std::slice::from_ref(file),
+            &["msgset.proto".to_string()],
+            &config,
+        )
+        .unwrap();
+        let content = joined(&files);
+        [
+            "write_extension_fields(",
+            "read_message_set_extension(",
+            "read_extension(",
+        ]
+        .map(|call| content.contains(call))
+    };
+    assert_eq!(calls(&file), [true, true, false]);
+    file.message_type[0].options = MessageOptions::default().into();
+    assert_eq!(calls(&file), [true, false, true]);
+}
+
+#[test]
 fn test_message_set_kept_by_a_path_rule_generates_with_its_store() {
     // With preservation off globally, a rule for the MessageSet alone is
     // enough: the message keeps its unknown-field store.

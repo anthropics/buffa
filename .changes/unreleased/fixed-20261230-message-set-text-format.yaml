@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **Text format reads and writes the extensions of a MessageSet.** Previously, a message with `option message_set_wire_format = true` was written as empty, without an error, and parsing rejected every name in it. Its extensions are now written as `[pkg.ext] {...}`, like those of any other message, if they are in the type registry (see `set_type_registry`). An extension that isn't registered is still left out. Parsing also accepts `[pkg.Msg] {...}` for an extension called `pkg.Msg.message_set_extension`, which is how `protoc` writes it; buffa writes the full name. This affects only code generated with `allow_message_set(true)` and `generate_text(true)`. Regenerate it to get the fix; the regenerated code needs this release of `buffa`.
+time: 2026-12-30T12:00:00+00:00

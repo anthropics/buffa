@@ -58,10 +58,9 @@ fn text_bytes_into(repr: &crate::BytesRepr, owned: TokenStream) -> TokenStream {
 
 /// Generate `impl ::buffa::text::TextFormat for #name_ident { ... }`.
 ///
-/// Returns an empty `TokenStream` when `generate_text` is disabled, the
+/// Returns an empty `TokenStream` when `generate_text` is disabled, or the
 /// message is `google.protobuf.Any` (hand-written in `buffa-types` — consults
-/// the type registry for `[type_url] { fields }` expansion), or the message
-/// uses MessageSet wire format.
+/// the type registry for `[type_url] { fields }` expansion).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn generate_text_impl(
     ctx: &CodeGenContext,
@@ -86,45 +85,6 @@ pub(crate) fn generate_text_impl(
     // literally, skipping the expanded form).
     if proto_fqn == "google.protobuf.Any" {
         return Ok(TokenStream::new());
-    }
-
-    // MessageSet wire format: the message has no regular fields, only an
-    // extension range. Textproto representation is all `[type.url]` brackets
-    // which needs the extension registry (PR 4). Emit a stub so containing
-    // messages still compile — encode writes nothing, decode rejects names. A
-    // MessageSet field shows as `name {}` until the registry is wired.
-    let is_message_set = msg
-        .options
-        .as_option()
-        .and_then(|o| o.message_set_wire_format)
-        .unwrap_or(false);
-    if is_message_set {
-        let name_ident = format_ident!("{}", rust_name);
-        // Same gate as the main return below — a `proto2` `message_set_wire_format`
-        // type is the one early-out, and it must not leak an ungated
-        // `impl TextFormat` when `gate_impls_on_crate_features` is on.
-        return Ok(crate::feature_gates::cfg_block(
-            quote! {
-                impl ::buffa::text::TextFormat for #name_ident {
-                    fn encode_text(
-                        &self,
-                        _enc: &mut ::buffa::text::TextEncoder<'_>,
-                    ) -> ::core::fmt::Result {
-                        ::core::result::Result::Ok(())
-                    }
-                    fn merge_text(
-                        &mut self,
-                        dec: &mut ::buffa::text::TextDecoder<'_>,
-                    ) -> ::core::result::Result<(), ::buffa::text::ParseError> {
-                        if dec.read_field_name()?.is_some() {
-                            return ::core::result::Result::Err(dec.unknown_field());
-                        }
-                        ::core::result::Result::Ok(())
-                    }
-                }
-            },
-            ctx.config.feature_gates().text,
-        ));
     }
 
     let name_ident = format_ident!("{}", rust_name);
@@ -267,6 +227,16 @@ pub(crate) fn generate_text_impl(
     // without one never has a matching registry entry.
     let use_ext_text = ctx.preserve_unknown_fields(proto_fqn) && has_extension_ranges;
     let proto_fqn_lit = proto_fqn;
+    let is_message_set = msg
+        .options
+        .as_option()
+        .and_then(|o| o.message_set_wire_format)
+        .unwrap_or(false);
+    let read_extension = if is_message_set {
+        format_ident!("read_message_set_extension")
+    } else {
+        format_ident!("read_extension")
+    };
     let (ext_encode, ext_merge_arm) = if use_ext_text {
         (
             quote! {
@@ -274,7 +244,7 @@ pub(crate) fn generate_text_impl(
             },
             quote! {
                 __name if __name.starts_with('[') => {
-                    for __r in dec.read_extension(__name, #proto_fqn_lit)? {
+                    for __r in dec.#read_extension(__name, #proto_fqn_lit)? {
                         self.__buffa_unknown_fields.push(__r);
                     }
                 }
