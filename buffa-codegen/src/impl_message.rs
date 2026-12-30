@@ -333,6 +333,39 @@ fn message_uses_size_cache(
     })
 }
 
+/// Which of the two generated size methods a statement is for. They differ
+/// only in how a nested message is sized.
+#[derive(Clone, Copy)]
+enum SizePass {
+    /// `compute_size`: records each length-delimited size for `write_to`.
+    Cached,
+    /// `compute_size_uncached`: only the total is wanted.
+    Uncached,
+}
+
+impl SizePass {
+    /// Bind `out` to the size of the length-delimited message `msg`.
+    fn bind_message_size(self, out: &Ident, msg: &Ident) -> TokenStream {
+        match self {
+            Self::Cached => quote! {
+                let __slot = __cache.reserve();
+                let #out = #msg.compute_size(__cache);
+                __cache.set(__slot, #out);
+            },
+            Self::Uncached => quote! { let #out = #msg.compute_size_uncached(); },
+        }
+    }
+
+    /// Bind `out` to the size of the group `msg`, which has no length prefix
+    /// and so no cache slot of its own.
+    fn bind_group_size(self, out: &Ident, msg: &Ident) -> TokenStream {
+        match self {
+            Self::Cached => quote! { let #out = #msg.compute_size(__cache); },
+            Self::Uncached => quote! { let #out = #msg.compute_size_uncached(); },
+        }
+    }
+}
+
 /// Generate `impl DefaultInstance` and `impl Message` for a message.
 ///
 /// Emit `impl #generics ::buffa::MessageName for #ty { … }`.
@@ -405,7 +438,8 @@ pub fn generate_message_impl(
 
     let fields = classify_fields_ordered(msg, oneof_idents)?;
     // The lazy predicate applies to the lazy view family only; owned is eager.
-    let cache_ident = if message_uses_size_cache(ctx, msg, &fields, features, None) {
+    let uses_size_cache = message_uses_size_cache(ctx, msg, &fields, features, None);
+    let cache_ident = if uses_size_cache {
         format_ident!("__cache")
     } else {
         format_ident!("_cache")
@@ -415,6 +449,7 @@ pub fn generate_message_impl(
     // built in lockstep: SizeCache::consume_next() in write_to reads slots in
     // the same traversal order that compute_size's reserve()/set() filled them.
     let mut compute_stmts: Vec<TokenStream> = Vec::with_capacity(fields.len());
+    let mut uncached_stmts: Vec<TokenStream> = Vec::new();
     let mut write_stmts: Vec<TokenStream> = Vec::with_capacity(fields.len());
     let mut merge_arms: Vec<TokenStream> = Vec::with_capacity(fields.len());
     let mut clear_stmts: Vec<TokenStream> = Vec::with_capacity(fields.len());
@@ -424,7 +459,20 @@ pub fn generate_message_impl(
     for kind in per_field {
         match kind {
             FieldKind::Scalar(f) => {
-                compute_stmts.push(scalar_compute_size_stmt(ctx, f, features)?);
+                compute_stmts.push(scalar_compute_size_stmt(
+                    ctx,
+                    f,
+                    features,
+                    SizePass::Cached,
+                )?);
+                if uses_size_cache {
+                    uncached_stmts.push(scalar_compute_size_stmt(
+                        ctx,
+                        f,
+                        features,
+                        SizePass::Uncached,
+                    )?);
+                }
                 write_stmts.push(scalar_write_to_stmt(ctx, f, features)?);
                 merge_arms.push(scalar_merge_arm(
                     ctx,
@@ -444,7 +492,22 @@ pub fn generate_message_impl(
             }
             FieldKind::Repeated(f) => {
                 let repr = field_repeated_repr(ctx, proto_fqn, f.name.as_deref().unwrap_or(""));
-                compute_stmts.push(repeated_compute_size_stmt(ctx, f, features, &repr)?);
+                compute_stmts.push(repeated_compute_size_stmt(
+                    ctx,
+                    f,
+                    features,
+                    &repr,
+                    SizePass::Cached,
+                )?);
+                if uses_size_cache {
+                    uncached_stmts.push(repeated_compute_size_stmt(
+                        ctx,
+                        f,
+                        features,
+                        &repr,
+                        SizePass::Uncached,
+                    )?);
+                }
                 write_stmts.push(repeated_write_to_stmt(ctx, f, features, &repr)?);
                 merge_arms.push(repeated_merge_arm(
                     ctx,
@@ -457,7 +520,24 @@ pub fn generate_message_impl(
                 clear_stmts.push(vec_field_clear_stmt(ctx, f, &repr)?);
             }
             FieldKind::Map(f) => {
-                compute_stmts.push(map_compute_size_stmt(ctx, msg, f, proto_fqn, features)?);
+                compute_stmts.push(map_compute_size_stmt(
+                    ctx,
+                    msg,
+                    f,
+                    proto_fqn,
+                    features,
+                    SizePass::Cached,
+                )?);
+                if uses_size_cache {
+                    uncached_stmts.push(map_compute_size_stmt(
+                        ctx,
+                        msg,
+                        f,
+                        proto_fqn,
+                        features,
+                        SizePass::Uncached,
+                    )?);
+                }
                 write_stmts.push(map_write_to_stmt(ctx, msg, f, proto_fqn, features)?);
                 merge_arms.push(map_merge_arm(
                     ctx,
@@ -474,7 +554,7 @@ pub fn generate_message_impl(
                 enum_ident,
                 fields,
             } => {
-                let (cs, ws, mas) = generate_oneof_impls(
+                let (cs, us, ws, mas) = generate_oneof_impls(
                     ctx,
                     enum_ident,
                     name,
@@ -487,6 +567,9 @@ pub fn generate_message_impl(
                     preserve_unknown_fields,
                 )?;
                 compute_stmts.push(cs);
+                if uses_size_cache {
+                    uncached_stmts.push(us);
+                }
                 write_stmts.push(ws);
                 merge_arms.extend(mas);
                 let ident = ctx.oneof_ident(name);
@@ -677,6 +760,24 @@ pub fn generate_message_impl(
         quote! {}
     };
 
+    // A message with no nested message leaves the cache alone, so it takes the
+    // provided `compute_size_uncached` instead of a copy of `compute_size`.
+    let uncached_size_fn = if uses_size_cache {
+        quote! {
+            #[allow(clippy::let_and_return)]
+            fn compute_size_uncached(&self) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                #size_decl
+                #(#uncached_stmts)*
+                #unknown_fields_size_stmt
+                ::buffa::saturate_size(size)
+            }
+        }
+    } else {
+        quote! {}
+    };
+
     let message_impl = table_impl.unwrap_or_else(|| {
         quote! {
             #deprecated_field_allow
@@ -697,6 +798,8 @@ pub fn generate_message_impl(
                     #unknown_fields_size_stmt
                     ::buffa::saturate_size(size)
                 }
+
+                #uncached_size_fn
 
                 fn write_to(
                     &self,
@@ -825,7 +928,12 @@ pub(crate) fn build_view_encode_methods(
                 write_stmts.push(write);
             }
             FieldKind::Scalar(f) => {
-                compute_stmts.push(scalar_compute_size_stmt(ctx, f, features)?);
+                compute_stmts.push(scalar_compute_size_stmt(
+                    ctx,
+                    f,
+                    features,
+                    SizePass::Cached,
+                )?);
                 write_stmts.push(scalar_write_to_stmt(ctx, f, features)?);
             }
             FieldKind::Repeated(f) => {
@@ -837,6 +945,7 @@ pub(crate) fn build_view_encode_methods(
                     f,
                     features,
                     &crate::RepeatedRepr::Vec,
+                    SizePass::Cached,
                 )?);
                 write_stmts.push(repeated_write_to_stmt(
                     ctx,
@@ -896,7 +1005,13 @@ pub(crate) fn build_view_encode_methods(
                         continue;
                     }
                     let tag_len = tag_encoded_len(field_number, wire_type_byte(ty));
-                    size_arms.push(oneof_size_arm(&qualified, &variant, tag_len, ty));
+                    size_arms.push(oneof_size_arm(
+                        &qualified,
+                        &variant,
+                        tag_len,
+                        ty,
+                        SizePass::Cached,
+                    ));
                     write_arms.push(oneof_write_arm(&qualified, &variant, field_number, ty));
                 }
                 compute_stmts.push(quote! {
@@ -1630,6 +1745,7 @@ fn scalar_compute_size_stmt(
     ctx: &CodeGenContext,
     field: &FieldDescriptorProto,
     features: &ResolvedFeatures,
+    pass: SizePass,
 ) -> Result<TokenStream, CodeGenError> {
     let field_name = field
         .name
@@ -1739,15 +1855,14 @@ fn scalar_compute_size_stmt(
             });
         }
         Type::TYPE_MESSAGE => {
+            let bind = pass.bind_message_size(&format_ident!("inner_size"), &format_ident!("__v"));
             // `as_option()` rather than `is_set()` and a deref: the deref falls
             // back to `T::default_instance()`, which would pull a lazily
             // initialised static default, its initialiser and drop glue into
             // the binary for every message type an encoder can reach.
             return Ok(quote! {
                 if let ::core::option::Option::Some(__v) = self.#ident.as_option() {
-                    let __slot = __cache.reserve();
-                    let inner_size = __v.compute_size(__cache);
-                    __cache.set(__slot, inner_size);
+                    #bind
                     size += #tag_len
                         + ::buffa::encoding::varint_len(inner_size as u64) as u64
                         + inner_size as u64;
@@ -1755,10 +1870,11 @@ fn scalar_compute_size_stmt(
             });
         }
         Type::TYPE_GROUP => {
+            let bind = pass.bind_group_size(&format_ident!("inner_size"), &format_ident!("__v"));
             // Groups: start_tag + body + end_tag (no length prefix).
             return Ok(quote! {
                 if let ::core::option::Option::Some(__v) = self.#ident.as_option() {
-                    let inner_size = __v.compute_size(__cache);
+                    #bind
                     size += #tag_len + inner_size as u64 + #tag_len;
                 }
             });
@@ -2256,6 +2372,7 @@ fn repeated_compute_size_stmt(
     field: &FieldDescriptorProto,
     features: &ResolvedFeatures,
     repr: &crate::RepeatedRepr,
+    pass: SizePass,
 ) -> Result<TokenStream, CodeGenError> {
     let field_name = field
         .name
@@ -2271,12 +2388,11 @@ fn repeated_compute_size_stmt(
     let elem_tag_len = tag_encoded_len(field_number, wire_type_byte(ty));
 
     if ty == Type::TYPE_MESSAGE {
+        let bind = pass.bind_message_size(&format_ident!("inner_size"), &format_ident!("v"));
         // Messages are always length-delimited (one tag per element).
         return Ok(quote! {
             for v in #elems {
-                let __slot = __cache.reserve();
-                let inner_size = v.compute_size(__cache);
-                __cache.set(__slot, inner_size);
+                #bind
                 size += #ld_tag_len
                     + ::buffa::encoding::varint_len(inner_size as u64) as u64
                     + inner_size as u64;
@@ -2284,10 +2400,11 @@ fn repeated_compute_size_stmt(
         });
     }
     if ty == Type::TYPE_GROUP {
+        let bind = pass.bind_group_size(&format_ident!("inner_size"), &format_ident!("v"));
         // Groups: start_tag + body + end_tag per element (no length prefix).
         return Ok(quote! {
             for v in #elems {
-                let inner_size = v.compute_size(__cache);
+                #bind
                 size += #elem_tag_len + inner_size as u64 + #elem_tag_len;
             }
         });
@@ -2648,6 +2765,7 @@ fn oneof_size_arm(
     variant_ident: &Ident,
     tag_len: u64,
     ty: Type,
+    pass: SizePass,
 ) -> TokenStream {
     match ty {
         Type::TYPE_STRING => quote! {
@@ -2665,22 +2783,26 @@ fn oneof_size_arm(
                 size += #tag_len + ::buffa::types::int32_encoded_len(x.to_i32()) as u64;
             }
         },
-        Type::TYPE_MESSAGE => quote! {
-            #enum_ident::#variant_ident(x) => {
-                let __slot = __cache.reserve();
-                let inner = x.compute_size(__cache);
-                __cache.set(__slot, inner);
-                size += #tag_len
-                    + ::buffa::encoding::varint_len(inner as u64) as u64
-                    + inner as u64;
+        Type::TYPE_MESSAGE => {
+            let bind = pass.bind_message_size(&format_ident!("inner"), &format_ident!("x"));
+            quote! {
+                #enum_ident::#variant_ident(x) => {
+                    #bind
+                    size += #tag_len
+                        + ::buffa::encoding::varint_len(inner as u64) as u64
+                        + inner as u64;
+                }
             }
-        },
-        Type::TYPE_GROUP => quote! {
-            #enum_ident::#variant_ident(x) => {
-                let inner = x.compute_size(__cache);
-                size += #tag_len + inner as u64 + #tag_len;
+        }
+        Type::TYPE_GROUP => {
+            let bind = pass.bind_group_size(&format_ident!("inner"), &format_ident!("x"));
+            quote! {
+                #enum_ident::#variant_ident(x) => {
+                    #bind
+                    size += #tag_len + inner as u64 + #tag_len;
+                }
             }
-        },
+        }
         Type::TYPE_FIXED32 | Type::TYPE_SFIXED32 | Type::TYPE_FLOAT => quote! {
             #enum_ident::#variant_ident(_x) => {
                 size += #tag_len + ::buffa::types::FIXED32_ENCODED_LEN as u64;
@@ -2918,8 +3040,9 @@ fn oneof_merge_arm(
 
 /// Generate compute_size, write_to, and merge tokens for one oneof group.
 ///
-/// Returns `(compute_stmt, write_stmt, merge_arms)` where `merge_arms` is one
-/// arm per field belonging to the oneof.
+/// Returns `(compute_stmt, uncached_stmt, write_stmt, merge_arms)`: one size
+/// statement for each [`SizePass`], and in `merge_arms` one arm per field
+/// belonging to the oneof.
 #[allow(clippy::too_many_arguments)]
 fn generate_oneof_impls(
     ctx: &CodeGenContext,
@@ -2932,11 +3055,12 @@ fn generate_oneof_impls(
     nesting: usize,
     features: &ResolvedFeatures,
     preserve_unknown_fields: bool,
-) -> Result<(TokenStream, TokenStream, Vec<TokenStream>), CodeGenError> {
+) -> Result<(TokenStream, TokenStream, TokenStream, Vec<TokenStream>), CodeGenError> {
     let field_ident = ctx.oneof_ident(oneof_name);
     let qualified_enum: TokenStream = quote! { #oneof_prefix #enum_ident };
 
     let mut size_arms: Vec<TokenStream> = Vec::new();
+    let mut uncached_arms: Vec<TokenStream> = Vec::new();
     let mut write_arms: Vec<TokenStream> = Vec::new();
     let mut merge_arm_list: Vec<TokenStream> = Vec::new();
 
@@ -2950,7 +3074,9 @@ fn generate_oneof_impls(
         let variant_ident = crate::oneof::oneof_variant_ident(field_name);
         let tag_len = tag_encoded_len(field_number, wire_type_byte(ty));
 
-        size_arms.push(oneof_size_arm(&qualified_enum, &variant_ident, tag_len, ty));
+        let size_arm = |pass| oneof_size_arm(&qualified_enum, &variant_ident, tag_len, ty, pass);
+        size_arms.push(size_arm(SizePass::Cached));
+        uncached_arms.push(size_arm(SizePass::Uncached));
         write_arms.push(oneof_write_arm(
             &qualified_enum,
             &variant_ident,
@@ -2995,13 +3121,17 @@ fn generate_oneof_impls(
         ));
     }
 
-    let compute_stmt = quote! {
-        if let ::core::option::Option::Some(ref v) = self.#field_ident {
-            match v {
-                #(#size_arms)*
+    let size_stmt = |arms: &[TokenStream]| {
+        quote! {
+            if let ::core::option::Option::Some(ref v) = self.#field_ident {
+                match v {
+                    #(#arms)*
+                }
             }
         }
     };
+    let compute_stmt = size_stmt(&size_arms);
+    let uncached_stmt = size_stmt(&uncached_arms);
     let write_stmt = quote! {
         if let ::core::option::Option::Some(ref v) = self.#field_ident {
             match v {
@@ -3010,7 +3140,7 @@ fn generate_oneof_impls(
         }
     };
 
-    Ok((compute_stmt, write_stmt, merge_arm_list))
+    Ok((compute_stmt, uncached_stmt, write_stmt, merge_arm_list))
 }
 
 // ---------------------------------------------------------------------------
@@ -3461,6 +3591,7 @@ fn map_compute_size_stmt(
     field: &FieldDescriptorProto,
     proto_fqn: &str,
     features: &ResolvedFeatures,
+    pass: SizePass,
 ) -> Result<TokenStream, CodeGenError> {
     let m = map_entry_ctx(ctx, msg, field, proto_fqn, features)?;
     let MapEntryCtx {
@@ -3479,12 +3610,23 @@ fn map_compute_size_stmt(
         ..
     } = map_encoders(ctx);
     if m.val_ty == Type::TYPE_MESSAGE {
-        return Ok(quote! {
-            size += ::buffa::map_codec::#message_field_len::<#key_codec, _, _>(
-                &self.#ident,
-                #outer_tag_len,
-                __cache,
-            );
+        return Ok(match pass {
+            SizePass::Cached => quote! {
+                size += ::buffa::map_codec::#message_field_len::<#key_codec, _, _>(
+                    &self.#ident,
+                    #outer_tag_len,
+                    __cache,
+                );
+            },
+            SizePass::Uncached => {
+                let uncached = format_ident!("{}_uncached", message_field_len.to_string());
+                quote! {
+                    size += ::buffa::map_codec::#uncached::<#key_codec, _, _>(
+                        &self.#ident,
+                        #outer_tag_len,
+                    );
+                }
+            }
         });
     }
     Ok(quote! {

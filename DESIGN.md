@@ -399,6 +399,8 @@ Serialization is a two-pass process over the same `SizeCache`:
 1. **`compute_size(&self, cache)`** — walks the message tree, reserving a slot before recursing into each length-delimited sub-message and filling it with the computed size on return (pre-order reservation, post-order fill).
 2. **`write_to(&self, cache, buf)`** — walks the tree in the same order, consuming cached sizes for length-prefixed sub-message headers.
 
+`encoded_len` has no second pass, so it calls `compute_size_uncached(&self)`, which returns the same total without a cache. Codegen emits it for each unrolled message that nests another message; the provided method runs `compute_size` with a cache it discards.
+
 Both passes are O(n) in the total message size. The C++ protobuf implementation has used a per-message cached-size field for the same purpose; buffa's external cache achieves the same linearity while keeping generated structs free of hidden state, so `Send + Sync` is structural and concurrent encodes of the same `&Message` from multiple threads are sound (each thread uses its own `SizeCache`).
 
 The `Message` trait reflects this two-pass model:

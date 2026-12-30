@@ -790,11 +790,35 @@ pub fn message_field_len<KC: MapCodec, M: Message, C>(
 where
     C: MapStorage<Key = KC::Value, Value = M>,
 {
-    let mut size = 0u64;
-    for (k, v) in map.storage_iter() {
+    message_field_len_with::<KC, M, C>(map, outer_tag_len, |v| {
         let slot = cache.reserve();
         let inner = v.compute_size(cache);
         cache.set(slot, inner);
+        inner
+    })
+}
+
+/// [`message_field_len`] without a [`SizeCache`], for
+/// [`Message::compute_size_uncached`].
+pub fn message_field_len_uncached<KC: MapCodec, M: Message, C>(map: &C, outer_tag_len: u64) -> u64
+where
+    C: MapStorage<Key = KC::Value, Value = M>,
+{
+    message_field_len_with::<KC, M, C>(map, outer_tag_len, M::compute_size_uncached)
+}
+
+#[inline]
+fn message_field_len_with<KC: MapCodec, M: Message, C>(
+    map: &C,
+    outer_tag_len: u64,
+    mut inner_len: impl FnMut(&M) -> u32,
+) -> u64
+where
+    C: MapStorage<Key = KC::Value, Value = M>,
+{
+    let mut size = 0u64;
+    for (k, v) in map.storage_iter() {
+        let inner = inner_len(v);
         let entry =
             ENTRY_TAG_LEN + KC::encoded_len(k) + varint_len(inner as u64) as u64 + inner as u64;
         size += outer_tag_len + varint_len(entry) as u64 + entry;
@@ -932,11 +956,42 @@ pub fn message_field_len_omitting_defaults<KC: MapCodec, M: Message, C>(
 where
     C: MapStorage<Key = KC::Value, Value = M>,
 {
-    let mut size = 0u64;
-    for (k, v) in map.storage_iter() {
+    message_field_len_omitting_defaults_with::<KC, M, C>(map, outer_tag_len, |v| {
         let slot = cache.reserve();
         let inner = v.compute_size(cache);
         cache.set(slot, inner);
+        inner
+    })
+}
+
+/// [`message_field_len_omitting_defaults`] without a [`SizeCache`], for
+/// [`Message::compute_size_uncached`].
+pub fn message_field_len_omitting_defaults_uncached<KC: MapCodec, M: Message, C>(
+    map: &C,
+    outer_tag_len: u64,
+) -> u64
+where
+    C: MapStorage<Key = KC::Value, Value = M>,
+{
+    message_field_len_omitting_defaults_with::<KC, M, C>(
+        map,
+        outer_tag_len,
+        M::compute_size_uncached,
+    )
+}
+
+#[inline]
+fn message_field_len_omitting_defaults_with<KC: MapCodec, M: Message, C>(
+    map: &C,
+    outer_tag_len: u64,
+    mut inner_len: impl FnMut(&M) -> u32,
+) -> u64
+where
+    C: MapStorage<Key = KC::Value, Value = M>,
+{
+    let mut size = 0u64;
+    for (k, v) in map.storage_iter() {
+        let inner = inner_len(v);
         let entry = sparse_key_len::<KC>(KC::is_default(k), k) + sparse_message_len(inner);
         size += outer_tag_len + varint_len(entry) as u64 + entry;
     }

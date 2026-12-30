@@ -304,3 +304,26 @@ fn map_entries_omit_defaults_selects_the_sparse_encoders() {
         assert!(!content.contains(name), "{name} with the option");
     }
 }
+
+/// Only an owned message that nests another one gets a size-only method, and
+/// that method uses no cache in any of the nested shapes.
+#[test]
+fn size_only_method_uses_no_cache() {
+    for (content, map_len) in [
+        (corpus_output(), "::message_field_len_uncached::<"),
+        (
+            sparse_corpus_output(),
+            "::message_field_len_omitting_defaults_uncached::<",
+        ),
+    ] {
+        let bodies = fn_bodies(content, "compute_size_uncached");
+        // `Inner` holds only a scalar, so it takes the provided method.
+        assert_eq!(bodies.len(), 1, "{content}");
+        let body = bodies[0];
+        assert!(!body.contains("__cache"), "{body}");
+        assert!(!body.contains(".compute_size("), "{body}");
+        assert!(body.contains(".compute_size_uncached()"), "{body}");
+        assert!(body.contains(map_len), "{body}");
+        assert!(body.contains("::buffa::saturate_size(size)"), "{body}");
+    }
+}
