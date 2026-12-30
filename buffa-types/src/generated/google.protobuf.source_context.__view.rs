@@ -99,6 +99,31 @@ impl<'a> ::buffa::ViewEncode<'a> for SourceContextView<'a> {
         self.__buffa_unknown_fields.write_to(buf);
     }
 }
+#[cfg(feature = "json")]
+/// Serializes this view as protobuf JSON.
+///
+/// Implicit-presence fields with default values are omitted, `required`
+/// fields are always emitted, explicit-presence (`optional`) fields are
+/// emitted only when set, bytes fields are base64-encoded, and enum
+/// values are their proto name strings.
+///
+/// This impl uses `serialize_map(None)` because the number of emitted
+/// fields depends on default-omission rules; serializers that require
+/// known map lengths (e.g. `bincode`) will return a runtime error.
+/// Use the owned message type for those formats.
+impl<'__a> ::serde::Serialize for SourceContextView<'__a> {
+    fn serialize<__S: ::serde::Serializer>(
+        &self,
+        __s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        use ::serde::ser::SerializeMap as _;
+        let mut __map = __s.serialize_map(::core::option::Option::None)?;
+        if !::buffa::json_helpers::skip_if::is_empty_str(self.file_name) {
+            __map.serialize_entry("fileName", self.file_name)?;
+        }
+        __map.end()
+    }
+}
 impl<'a> ::buffa::MessageName for SourceContextView<'a> {
     const PACKAGE: &'static str = "google.protobuf";
     const NAME: &'static str = "SourceContext";
@@ -218,6 +243,15 @@ for SourceContextOwnedView {
 impl ::buffa::HasMessageView for super::super::SourceContext {
     type View<'a> = SourceContextView<'a>;
     type ViewHandle = SourceContextOwnedView;
+}
+#[cfg(feature = "json")]
+impl ::serde::Serialize for SourceContextOwnedView {
+    fn serialize<__S: ::serde::Serializer>(
+        &self,
+        __s: __S,
+    ) -> ::core::result::Result<__S::Ok, __S::Error> {
+        ::serde::Serialize::serialize(&self.0, __s)
+    }
 }
 #[cfg(feature = "reflect")]
 const _: () = {

@@ -167,3 +167,33 @@ fn test_wkt_api_types_round_trip() {
         "google/example/v1/example.proto"
     );
 }
+
+#[test]
+fn test_wkt_api_types_json() {
+    use crate::wkt_api::{__buffa::view::CatalogView, Catalog};
+    use buffa::MessageView;
+    // The members of `typeInfo` as protobuf's own JSON printer writes them.
+    let json = r#"{"typeInfo":{"name":"example.v1.Library","fields":[{"kind":"TYPE_STRING","cardinality":"CARDINALITY_OPTIONAL","number":1,"name":"shelf_name","jsonName":"shelfName"}],"options":[{"name":"deprecated","value":{"@type":"type.googleapis.com/google.protobuf.BoolValue","value":true}}],"syntax":"SYNTAX_PROTO3"},"sourceContext":{"fileName":"library.proto"}}"#;
+    super::install_type_registry();
+
+    let msg: Catalog = serde_json::from_str(json).unwrap();
+    assert_eq!(msg.type_info.fields[0].json_name, "shelfName");
+    assert_eq!(msg.source_context.file_name, "library.proto");
+    assert_eq!(serde_json::to_string(&msg).unwrap(), json);
+
+    let wire = msg.encode_to_vec();
+    let view = CatalogView::decode_view(&wire).unwrap();
+    assert_eq!(serde_json::to_string(&view).unwrap(), json);
+
+    let source_context = &*msg.source_context;
+    let any = buffa_types::Any::pack_message(source_context);
+    let any_json = serde_json::to_string(&any).unwrap();
+    assert_eq!(
+        any_json,
+        r#"{"@type":"type.googleapis.com/google.protobuf.SourceContext","fileName":"library.proto"}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<buffa_types::Any>(&any_json).unwrap(),
+        any
+    );
+}

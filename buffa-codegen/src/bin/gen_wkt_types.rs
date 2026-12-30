@@ -45,6 +45,14 @@ const WKT_PROTOS: &[&str] = &[
     "google/protobuf/wrappers.proto",
 ];
 
+/// Generated file name prefixes of the protos that use the standard JSON
+/// mapping.
+const JSON_PROTOS: &[&str] = &[
+    "google.protobuf.api.",
+    "google.protobuf.source_context.",
+    "google.protobuf.type.",
+];
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 3 {
@@ -83,10 +91,9 @@ fn main() {
     //   generate_json = false       Unchanged. JSON-mappable WKTs have
     //        hand-written serde in the *_ext.rs modules (Timestamp →
     //        RFC3339, Duration → "3.000001s", Any → type-URL dispatch,
-    //        etc.). Api/Type/SourceContext use the standard proto3 object
-    //        mapping and have no serde impls — turning
-    //        generate_json on globally would also derive serde for
-    //        Timestamp/Any and duplicate those impls.
+    //        etc.), which generated impls would duplicate. The files in
+    //        JSON_PROTOS use the standard object mapping, so they are
+    //        generated a second time with JSON on, below.
     //
     //   generate_text = true        Textproto has no special WKT treatment
     //        (unlike JSON), so the generated field-by-field impls are
@@ -159,11 +166,27 @@ fn main() {
 
     let files_to_generate: Vec<String> = WKT_PROTOS.iter().map(|s| s.to_string()).collect();
 
-    let (generated, warnings) =
-        buffa_codegen::generate_with_diagnostics(&descriptor_set.file, &files_to_generate, &config)
-            .expect("code generation failed");
-    for warning in &warnings {
-        eprintln!("warning: buffa: {warning}");
+    let generate = |config: &buffa_codegen::CodeGenConfig| {
+        let (generated, warnings) = buffa_codegen::generate_with_diagnostics(
+            &descriptor_set.file,
+            &files_to_generate,
+            config,
+        )
+        .expect("code generation failed");
+        for warning in &warnings {
+            eprintln!("warning: buffa: {warning}");
+        }
+        generated
+    };
+
+    let mut generated = generate(&config);
+    config.generate_json = true;
+    config.gate_json_on_crate_feature = true;
+    for (file, with_json) in generated.iter_mut().zip(generate(&config)) {
+        assert_eq!(file.name, with_json.name);
+        if JSON_PROTOS.iter().any(|stem| file.name.starts_with(stem)) {
+            *file = with_json;
+        }
     }
 
     let out_dir = Path::new(&args[2]);

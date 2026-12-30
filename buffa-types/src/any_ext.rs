@@ -295,15 +295,6 @@ pub fn register_wkt_types(reg: &mut buffa::type_registry::TypeRegistry) {
             });
         };
     }
-    macro_rules! register_text_only {
-        ($type:ty) => {
-            reg.register_text_any(TextAnyEntry {
-                type_url: <$type>::TYPE_URL,
-                text_encode: any_encode_text::<$type>,
-                text_merge: any_merge_text::<$type>,
-            });
-        };
-    }
 
     // WKTs with special JSON mappings (use "value" wrapping in Any JSON).
     register_type!(Duration, true);
@@ -324,20 +315,17 @@ pub fn register_wkt_types(reg: &mut buffa::type_registry::TypeRegistry) {
     register_type!(Any, true);
 
     // Regular messages (fields inlined in Any JSON). Empty has a
-    // hand-written JSON impl; Api/Type/SourceContext and their parts have
-    // generated text impls and no serde impls, so they register for
-    // textproto Any-expansion without a JSON entry.
+    // hand-written JSON impl; the others have generated ones.
     register_type!(Empty, false);
-
-    register_text_only!(Api);
-    register_text_only!(Method);
-    register_text_only!(Mixin);
-    register_text_only!(Type);
-    register_text_only!(Field);
-    register_text_only!(Enum);
-    register_text_only!(EnumValue);
-    register_text_only!(crate::google::protobuf::Option);
-    register_text_only!(SourceContext);
+    register_type!(Api, false);
+    register_type!(Method, false);
+    register_type!(Mixin, false);
+    register_type!(Type, false);
+    register_type!(Field, false);
+    register_type!(Enum, false);
+    register_type!(EnumValue, false);
+    register_type!(crate::google::protobuf::Option, false);
+    register_type!(SourceContext, false);
 }
 
 // ── TextFormat impl ─────────────────────────────────────────────────────────
@@ -1523,6 +1511,13 @@ mod tests {
         fn a_type_with_only_a_text_entry_has_no_json_entry() {
             use crate::google::protobuf::SourceContext;
             with_registry(|| {
+                let mut reg = TypeRegistry::new();
+                reg.register_text_any(buffa::type_registry::TextAnyEntry {
+                    type_url: SourceContext::TYPE_URL,
+                    text_encode: buffa::type_registry::any_encode_text::<SourceContext>,
+                    text_merge: buffa::type_registry::any_merge_text::<SourceContext>,
+                });
+                set_type_registry(reg);
                 let json = alloc::format!(
                     r#"{{"@type":"{}","fileName":"a.proto"}}"#,
                     SourceContext::TYPE_URL

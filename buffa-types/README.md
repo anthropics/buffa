@@ -39,14 +39,11 @@ messages are available under `buffa_types::google::protobuf`.
 | Flag | Default | Enables |
 |------|:-------:|---------|
 | `std` | ✓ | `Timestamp` conversions to and from `std::time::SystemTime`, and `Timestamp::now` |
-| `json` |  | Proto3 JSON via `serde` for `Timestamp`, `Duration`, `Any`, `Struct`, `Value`, `ListValue`, `FieldMask`, `Empty` and the wrappers |
+| `json` |  | Proto3 JSON via `serde` |
 | `chrono` |  | Conversions to and from `chrono` time types |
 | `jiff` |  | Conversions to and from `jiff` time types |
 | `reflect` |  | Runtime reflection for well-known types; also enables `std` |
 | `arbitrary` |  | `arbitrary::Arbitrary` implementations |
-
-`Api`, `Type`, `Enum`, `SourceContext` and the messages they contain have no
-`serde` impls, with or without `json`.
 
 For JSON, enable the feature and add `serde_json` to your crate:
 
