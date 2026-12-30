@@ -569,6 +569,38 @@ impl ::buffa::Message for CodeGeneratorRequest {
         size += self.__buffa_unknown_fields.encoded_len() as u64;
         ::buffa::saturate_size(size)
     }
+    #[allow(clippy::let_and_return)]
+    fn compute_size_uncached(&self) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u64;
+        for v in &self.file_to_generate {
+            size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
+        }
+        if let Some(ref v) = self.parameter {
+            size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
+        }
+        if let ::core::option::Option::Some(__v) = self.compiler_version.as_option() {
+            let inner_size = __v.compute_size_uncached();
+            size
+                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
+                    + inner_size as u64;
+        }
+        for v in &self.proto_file {
+            let inner_size = v.compute_size_uncached();
+            size
+                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
+                    + inner_size as u64;
+        }
+        for v in &self.source_file_descriptors {
+            let inner_size = v.compute_size_uncached();
+            size
+                += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
+                    + inner_size as u64;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u64;
+        ::buffa::saturate_size(size)
+    }
     fn write_to(
         &self,
         __cache: &mut ::buffa::SizeCache,
@@ -1076,6 +1108,32 @@ impl ::buffa::Message for CodeGeneratorResponse {
             let __slot = __cache.reserve();
             let inner_size = v.compute_size(__cache);
             __cache.set(__slot, inner_size);
+            size
+                += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
+                    + inner_size as u64;
+        }
+        size += self.__buffa_unknown_fields.encoded_len() as u64;
+        ::buffa::saturate_size(size)
+    }
+    #[allow(clippy::let_and_return)]
+    fn compute_size_uncached(&self) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u64;
+        if let Some(ref v) = self.error {
+            size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
+        }
+        if let Some(v) = self.supported_features {
+            size += 1u64 + ::buffa::types::uint64_encoded_len(v) as u64;
+        }
+        if let Some(v) = self.minimum_edition {
+            size += 1u64 + ::buffa::types::int32_encoded_len(v) as u64;
+        }
+        if let Some(v) = self.maximum_edition {
+            size += 1u64 + ::buffa::types::int32_encoded_len(v) as u64;
+        }
+        for v in &self.file {
+            let inner_size = v.compute_size_uncached();
             size
                 += 1u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
                     + inner_size as u64;
@@ -1749,6 +1807,32 @@ pub mod code_generator_response {
                 let __slot = __cache.reserve();
                 let inner_size = __v.compute_size(__cache);
                 __cache.set(__slot, inner_size);
+                size
+                    += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
+                        + inner_size as u64;
+            }
+            size += self.__buffa_unknown_fields.encoded_len() as u64;
+            ::buffa::saturate_size(size)
+        }
+        #[allow(clippy::let_and_return)]
+        fn compute_size_uncached(&self) -> u32 {
+            #[allow(unused_imports)]
+            use ::buffa::Enumeration as _;
+            let mut size = 0u64;
+            if let Some(ref v) = self.name {
+                size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
+            }
+            if let Some(ref v) = self.insertion_point {
+                size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
+            }
+            if let Some(ref v) = self.content {
+                size += 1u64 + ::buffa::types::string_encoded_len(v) as u64;
+            }
+            if let ::core::option::Option::Some(__v) = self
+                .generated_code_info
+                .as_option()
+            {
+                let inner_size = __v.compute_size_uncached();
                 size
                     += 2u64 + ::buffa::encoding::varint_len(inner_size as u64) as u64
                         + inner_size as u64;

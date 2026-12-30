@@ -89,6 +89,7 @@ mod editions_2024;
 mod editions_enum_json;
 mod element_memory_limit;
 mod encode_as_option;
+mod encoded_len;
 mod ext_options;
 mod extensions;
 mod extensions_json;

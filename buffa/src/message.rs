@@ -531,6 +531,21 @@ pub trait Message: DefaultInstance + Clone + PartialEq + Send + Sync {
     /// [`SizeCache::set`]: crate::SizeCache::set
     fn compute_size(&self, cache: &mut crate::SizeCache) -> u32;
 
+    /// Compute the same size as [`compute_size`](Self::compute_size) without
+    /// recording nested sizes, for callers that will not run `write_to`.
+    ///
+    /// [`encoded_len`](Self::encoded_len) and
+    /// [`try_encoded_len`](Self::try_encoded_len) call this; prefer them, as
+    /// they also check the 2 GiB limit. Like `compute_size`, this saturates.
+    ///
+    /// The default runs `compute_size` with a cache it discards, so a manual
+    /// implementation does not need to provide this method. One that does
+    /// must return exactly what its `compute_size` returns.
+    #[inline]
+    fn compute_size_uncached(&self) -> u32 {
+        self.compute_size(&mut crate::SizeCache::new())
+    }
+
     /// Write this message's encoded bytes to a buffer, consuming
     /// nested-message sizes from `cache` (populated by a prior
     /// `compute_size` call on the same cache).
@@ -686,10 +701,12 @@ pub trait Message: DefaultInstance + Clone + PartialEq + Send + Sync {
 
     /// Compute the encoded byte size of this message.
     ///
-    /// Walks the message tree, discarding the intermediate [`SizeCache`].
-    /// If you also intend to encode, prefer [`encode`](Self::encode) or
-    /// [`encode_to_vec`](Self::encode_to_vec) — they do a single size pass
-    /// and reuse the cache for the write.
+    /// Walks the message tree without filling a [`SizeCache`] where the
+    /// implementation provides
+    /// [`compute_size_uncached`](Self::compute_size_uncached), as generated
+    /// code does. If you also intend to encode, prefer
+    /// [`encode`](Self::encode) or [`encode_to_vec`](Self::encode_to_vec) —
+    /// they do a single size pass and reuse the cache for the write.
     ///
     /// # Panics
     ///
@@ -714,7 +731,7 @@ pub trait Message: DefaultInstance + Clone + PartialEq + Send + Sync {
     /// Returns [`EncodeError::MessageTooLarge`] if the encoded size exceeds
     /// [`MAX_MESSAGE_BYTES`].
     fn try_encoded_len(&self) -> Result<u32, EncodeError> {
-        checked_encode_size(self.compute_size(&mut crate::SizeCache::new()))
+        checked_encode_size(self.compute_size_uncached())
     }
 
     /// Encode this message as a length-delimited byte sequence.

@@ -78,6 +78,19 @@ fn benchmark_decode<M: Message + Default>(c: &mut Criterion, name: &str, dataset
         });
     });
 
+    group.bench_function("encoded_len", |b| {
+        let messages: Vec<M> = dataset
+            .payload
+            .iter()
+            .map(|p| M::decode_from_slice(p).unwrap())
+            .collect();
+        b.iter(|| {
+            for msg in &messages {
+                criterion::black_box(msg.encoded_len());
+            }
+        });
+    });
+
     group.finish();
 }
 
