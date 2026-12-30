@@ -612,3 +612,38 @@ fn gated_output_parses_as_valid_rust() {
         }
     }
 }
+
+#[test]
+fn generate_views_in_gates_selected_views_and_reexports() {
+    let mut cfg = CodeGenConfig {
+        generate_views: false,
+        generate_views_in: vec![(".pkg.Outer".into(), true)],
+        gate_impls_on_crate_features: true,
+        ..CodeGenConfig::default()
+    };
+    cfg.feature_gate_names.views = "zero-copy".into();
+    let files = generate(&[fixture()], &["gated.proto".into()], &cfg).unwrap();
+    let content = squash(&joined(&files));
+    assert!(content.contains(r#"#[cfg(feature = "zero-copy")] pub mod view"#));
+    assert!(content.contains(
+        r#"#[cfg(feature = "zero-copy")] #[doc(inline)] pub use self::__buffa::view::OuterView;"#
+    ));
+    assert!(!content.contains("ExtendableView"));
+}
+
+#[test]
+fn generate_views_in_validates_only_active_view_gates() {
+    let mut cfg = CodeGenConfig {
+        generate_views: false,
+        generate_views_in: vec![(".pkg.Outer".into(), true)],
+        gate_impls_on_crate_features: true,
+        ..CodeGenConfig::default()
+    };
+    cfg.feature_gate_names.views = "bad name".into();
+    let files = ["gated.proto".into()];
+    let err = generate(&[fixture()], &files, &cfg).expect_err("active gate must be valid");
+    assert!(err.to_string().contains("invalid views feature-gate name"));
+
+    cfg.generate_views_in.push((".".into(), false));
+    generate(&[fixture()], &files, &cfg).expect("the last rule disables every view");
+}

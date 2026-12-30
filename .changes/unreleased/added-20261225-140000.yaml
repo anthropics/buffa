@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+    **`generate_views_in` generates views for selected messages only** (#854). Pair it with `generate_views(false)` (builder `.generate_views_in(&[...])`, plugin `views_in=<path>`, repeatable) to emit view, owned-view and lazy-view types only for the listed message types and the messages nested in them — for example the request-reachable closure of a service contract — instead of for every message in the schema. With no rules the output is unchanged.
+time: 2026-12-25T14:00:00+00:00

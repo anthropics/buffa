@@ -3359,6 +3359,45 @@ fn test_preserve_unknown_fields_in_inert_rules_warn() {
 }
 
 #[test]
+fn test_generate_views_in_inert_rules_warn() {
+    let nested = |name: &str| DescriptorProto {
+        name: Some(name.to_string()),
+        ..Default::default()
+    };
+    let mut file = make_file_with_package("example/outer.proto", "example");
+    file.message_type = vec![DescriptorProto {
+        name: Some("Outer".to_string()),
+        nested_type: vec![nested("Inner")],
+        ..Default::default()
+    }];
+    let fds = vec![file];
+    let to_generate = vec!["example/outer.proto".to_string()];
+    let live = [".", ".example", ".example.Outer", ".example.Outer.Inner"];
+    let inert = [".example.Nope", ".example.Outer.Inner.field", ".other"];
+    let config = CodeGenConfig {
+        generate_views_in: live
+            .iter()
+            .chain(&inert)
+            .map(|r| ((*r).to_string(), true))
+            .collect(),
+        ..Default::default()
+    };
+    let (_, warnings) =
+        generate_with_diagnostics(&fds, &to_generate, &config).expect("generation failed");
+    let mut warned: Vec<&str> = warnings
+        .iter()
+        .filter_map(|w| match w {
+            CodeGenWarning::GenerateViewsRuleMatchedNothing { rule } => Some(rule.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut expected = inert.to_vec();
+    warned.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(warned, expected, "all warnings: {warnings:?}");
+}
+
+#[test]
 fn test_exclude_packages_drops_matching_files() {
     // Files in `buf.validate` should be dropped; the one in `example` kept.
     let fds = vec![
