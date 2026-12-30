@@ -1377,7 +1377,7 @@ impl<'a> CodeGenContext<'a> {
     /// `msg_fqn` is the message's proto path, with or without a leading dot
     /// (`"pkg.Msg"` or `".pkg.Msg"`).
     pub fn generate_views(&self, msg_fqn: &str) -> bool {
-        generate_views_enabled(&self.config, msg_fqn)
+        generate_views_enabled(self.config, msg_fqn)
     }
 
     /// The last [`CodeGenConfig::codec_strategy_in`] rule that covers this

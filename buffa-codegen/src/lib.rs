@@ -1715,6 +1715,8 @@ pub struct CodeGenConfig {
     ///
     /// The [`generate_*`] flags still control *whether* an impl kind is
     /// emitted at all — this flag only controls whether it is `cfg`-gated.
+    /// Views enabled by [`generate_views_in`](Self::generate_views_in) use
+    /// the same Cargo gate as globally enabled views.
     /// `generate_arbitrary` is always `cfg_attr`-gated on
     /// `feature = "arbitrary"` regardless of this flag, because `arbitrary`
     /// is an optional dependency by design.
@@ -3731,21 +3733,6 @@ pub fn generate_with_diagnostics(
         ));
     }
 
-    // Active feature-gate names are emitted verbatim into
-    // `#[cfg(feature = "...")]`; an invalid name fails open (the cfg is
-    // permanently false and the gated impls silently compile away), so it
-    // must be a hard error here rather than a debug assertion — build
-    // scripts and protoc plugins typically run as release builds.
-    if let Err((kind, name)) = config.feature_gates().validate() {
-        return Err(CodeGenError::Other(format!(
-            "invalid {kind} feature-gate name {name:?}: a Cargo feature name starts \
-             with an ASCII alphanumeric or '_' and contains only alphanumerics, \
-             '_', '-', '+', or '.'; an invalid name would leave the emitted \
-             #[cfg(feature = ...)] permanently false, silently compiling the \
-             gated impls away"
-        )));
-    }
-
     config.validate_type_name_prefix()?;
     context::validate_custom_attributes(config)?;
 
@@ -3809,6 +3796,31 @@ pub fn generate_with_diagnostics(
             )
         };
     let files_to_generate: &[String] = &effective_files_to_generate;
+
+    // A selective gate is inert if every matching message was excluded
+    // or a later rule disabled it. Share the walk with the lazy-view warning.
+    let mut gates = config.feature_gates();
+    let check_view_gate = gates.views.is_some() && !config.generate_views_in.is_empty();
+    let has_views = (check_view_gate || config.lazy_views)
+        && any_generated_message_views_enabled(config, file_descriptors, files_to_generate);
+    if check_view_gate && !has_views {
+        gates.views = None;
+    }
+
+    // Active feature-gate names are emitted verbatim into
+    // `#[cfg(feature = "...")]`; an invalid name fails open (the cfg is
+    // permanently false and the gated impls silently compile away), so it
+    // must be a hard error here rather than a debug assertion — build
+    // scripts and protoc plugins typically run as release builds.
+    if let Err((kind, name)) = gates.validate() {
+        return Err(CodeGenError::Other(format!(
+            "invalid {kind} feature-gate name {name:?}: a Cargo feature name starts \
+             with an ASCII alphanumeric or '_' and contains only alphanumerics, \
+             '_', '-', '+', or '.'; an invalid name would leave the emitted \
+             #[cfg(feature = ...)] permanently false, silently compiling the \
+             gated impls away"
+        )));
+    }
 
     // Feature overrides are applied by mutating the descriptor set up front,
     // so every downstream consumer — feature resolution, all generation
@@ -3957,9 +3969,7 @@ pub fn generate_with_diagnostics(
 
     // Lazy views need the eager view machinery for at least one message;
     // warn once per run when no message can get views, globally or by rule.
-    if config.lazy_views
-        && !any_generated_message_views_enabled(config, file_descriptors, files_to_generate)
-    {
+    if config.lazy_views && !has_views {
         ctx.warn(CodeGenWarning::LazyViewsRequireViews);
     }
 

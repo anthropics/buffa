@@ -105,12 +105,11 @@ pub(crate) fn is_valid_feature_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '.'))
 }
 
-/// Resolved feature-gate names for the current codegen run, computed once
-/// from [`CodeGenConfig`] and threaded through codegen call-sites.
+/// Feature-gate names for the impls this configuration can emit.
 ///
-/// Each field is `Some("name")` when the corresponding impl kind is both
-/// enabled (`generate_*` is true) and gated
-/// (`gate_impls_on_crate_features` is true), and `None` otherwise. The names
+/// With selective views, `views` is a candidate gate. Before validating
+/// its name, [`crate::generate_with_diagnostics`] checks whether any
+/// generated message actually has a view. The names
 /// borrow from the config's [`FeatureGateNames`]. Pass the field to
 /// [`cfg_block`] / [`cfg_attr`] to wrap a token stream — they're no-ops on
 /// `None`.
@@ -136,7 +135,10 @@ impl<'a> FeatureGates<'a> {
         let names = &config.feature_gate_names;
         Self {
             json: (gate_all && config.generate_json).then_some(names.json.as_str()),
-            views: (gate_all && config.generate_views).then_some(names.views.as_str()),
+            // Per-message rules decide which views exist. Every emitted
+            // view needs the gate, even when the global default is off.
+            views: (gate_all && (config.generate_views || !config.generate_views_in.is_empty()))
+                .then_some(names.views.as_str()),
             text: (gate_all && config.generate_text).then_some(names.text.as_str()),
             reflect: (gate_reflect && config.generate_reflection).then_some(names.reflect.as_str()),
         }
