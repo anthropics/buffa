@@ -2436,6 +2436,14 @@ Neither protobuf-go nor protobuf-es supports MessageSet by default (go hides
 it behind `-tags protolegacy`; es has no runtime code for it). Most users
 will never encounter this.
 
+JSON and text format write only the extensions that are in the `TypeRegistry`
+— see [Extensions](#extensions-custom-options). A MessageSet has no other
+fields, so without a registry it is written as empty. Text format writes the
+full name of an extension, as in `[pkg.Msg.message_set_extension] { ... }`.
+`protoc` writes `[pkg.Msg] { ... }` for an extension declared in the message
+that is its type. The parser accepts that form too if the extension is called
+`message_set_extension`, as is usual.
+
 ### Caching
 
 `extension()` decodes from unknown-field storage on every call — there is no

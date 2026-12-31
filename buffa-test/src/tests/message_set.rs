@@ -152,6 +152,64 @@ fn compute_size_matches_encoded_length() {
     assert_eq!(size as usize, bytes.len());
 }
 
+#[test]
+fn text_format_round_trips_extensions() {
+    use crate::msgset::{nested::MESSAGE_SET_EXTENSION, Holder, Nested};
+    use buffa::text::{decode_from_str, encode_to_string};
+
+    super::install_type_registry();
+    let mut holder = Holder::default();
+    let set = holder.set.get_or_insert_default();
+    set.set_extension(
+        &PAYLOAD_EXT,
+        Payload {
+            name: Some("hello".to_string()),
+            value: Some(42),
+            ..Default::default()
+        },
+    );
+    set.set_extension(
+        &MESSAGE_SET_EXTENSION,
+        Nested {
+            id: Some(7),
+            ..Default::default()
+        },
+    );
+
+    let text = encode_to_string(&holder);
+    assert_eq!(
+        text,
+        "set {[buffa.test.messageset.payload_ext] {name: \"hello\" value: 42} \
+         [buffa.test.messageset.Nested.message_set_extension] {id: 7}}"
+    );
+    assert_eq!(decode_from_str::<Holder>(&text).unwrap(), holder);
+
+    // As protoc writes it.
+    let text = "set {[buffa.test.messageset.payload_ext] {name: \"hello\" value: 42} \
+                [buffa.test.messageset.Nested] {id: 7}}";
+    assert_eq!(decode_from_str::<Holder>(text).unwrap(), holder);
+}
+
+#[test]
+fn text_format_rejects_names_that_are_not_extensions_of_the_message_set() {
+    super::install_type_registry();
+    for name in [
+        "payload_ext",
+        // A message that declares no `message_set_extension`.
+        "[buffa.test.messageset.Payload]",
+        "[buffa.test.messageset.unregistered]",
+        // An extension of another message.
+        "[buffa.test.extjson.weight]",
+    ] {
+        let err = buffa::text::decode_from_str::<Container>(&format!("{name} {{}}")).unwrap_err();
+        assert_eq!(
+            err.kind,
+            buffa::text::ParseErrorKind::UnknownField,
+            "{name}"
+        );
+    }
+}
+
 /// Non-Item data on a MessageSet wire (stray tag outside the group) is
 /// preserved as a regular unknown field and re-emitted as-is.
 #[test]

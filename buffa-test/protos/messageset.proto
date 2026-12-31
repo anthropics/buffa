@@ -33,3 +33,16 @@ message Marker {
 extend Container {
   optional Marker marker_ext = 2000;
 }
+
+// The usual form: the extension is declared in the message that is its type.
+// protoc prints it in text format as `[buffa.test.messageset.Nested]`.
+message Nested {
+  extend Container {
+    optional Nested message_set_extension = 3000;
+  }
+  optional int32 id = 1;
+}
+
+message Holder {
+  optional Container set = 1;
+}
