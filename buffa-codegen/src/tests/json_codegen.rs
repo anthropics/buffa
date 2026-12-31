@@ -471,6 +471,48 @@ fn test_json_extension_range_buffers_through_buffa() {
 // ── register_types / Any entry emission ──────────────────────────────────
 
 #[test]
+fn repeated_wrapper_extension_checks_for_null_elements() {
+    let message = |name: &str| DescriptorProto {
+        name: Some(name.to_string()),
+        ..Default::default()
+    };
+    let mut wkt = proto3_file("google/protobuf/wkt.proto");
+    wkt.package = Some("google.protobuf".to_string());
+    wkt.message_type = vec![message("Int32Value"), message("Duration")];
+
+    let generate_ext = |label, type_name: &str| {
+        let mut file = proto3_file("ext.proto");
+        file.package = Some("pkg".to_string());
+        file.message_type = vec![message("Target")];
+        file.message_type[0].extension_range = vec![
+            crate::generated::descriptor::descriptor_proto::ExtensionRange {
+                start: Some(100),
+                end: Some(200),
+                ..Default::default()
+            },
+        ];
+        let mut ext = make_field("ext", 100, label, Type::TYPE_MESSAGE);
+        ext.type_name = Some(type_name.to_string());
+        ext.extendee = Some(".pkg.Target".to_string());
+        file.extension = vec![ext];
+        let files = generate(
+            &[wkt.clone(), file],
+            &["ext.proto".to_string()],
+            &json_config(),
+        )
+        .expect("should generate");
+        joined(&files)
+    };
+
+    let check = "helpers::reject_null_elements(";
+    let int32 = ".google.protobuf.Int32Value";
+    assert!(generate_ext(Label::LABEL_REPEATED, int32).contains(check));
+    // `null` unsets a singular extension, and other messages reject it already.
+    assert!(!generate_ext(Label::LABEL_OPTIONAL, int32).contains(check));
+    assert!(!generate_ext(Label::LABEL_REPEATED, ".google.protobuf.Duration").contains(check));
+}
+
+#[test]
 fn test_json_any_const_emitted_per_message() {
     let mut file = proto3_file("any_entry.proto");
     file.package = Some("acme".to_string());

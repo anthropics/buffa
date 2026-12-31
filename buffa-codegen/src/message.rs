@@ -1616,7 +1616,7 @@ fn is_value_field(
         && field.type_name.as_deref() == Some(".google.protobuf.Value")
 }
 
-fn is_wkt_wrapper_type(type_name: Option<&str>) -> bool {
+pub(crate) fn is_wkt_wrapper_type(type_name: Option<&str>) -> bool {
     // Keep this list in sync with `WktKind::from_full_name` in
     // `buffa-descriptor/src/reflect/json_wkt.rs`.
     matches!(

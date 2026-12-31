@@ -4,8 +4,8 @@
 
 use super::install_type_registry;
 use crate::extjson::__buffa::ext::{
-    ANN, ANNS, BIGS, BRANCH, COLOR, COLORS, KID, KIDS, NULL_VALUE, NULL_VALUES, NUMS, VALUE,
-    VALUES, WEIGHT,
+    ANN, ANNS, BIGS, BRANCH, COLOR, COLORS, INT32_WRAPPERS, KID, KIDS, NULL_VALUE, NULL_VALUES,
+    NUMS, STRING_WRAPPERS, VALUE, VALUES, WEIGHT,
 };
 use crate::extjson::{Ann, Branch, Carrier, Color, Tree};
 use buffa::{Enumeration, ExtensionSet};
@@ -167,6 +167,42 @@ fn repeated_null_value_extension_preserves_null_elements() {
         serde_json::to_value(&c).expect("serialize"),
         serde_json::json!({"[buffa.test.extjson.null_values]": [null]})
     );
+}
+
+#[test]
+fn repeated_wrapper_extension_rejects_null_elements() {
+    install_type_registry();
+    for json in [
+        r#"{"[buffa.test.extjson.int32_wrappers]": [null]}"#,
+        r#"{"[buffa.test.extjson.int32_wrappers]": [1, null]}"#,
+        r#"{"[buffa.test.extjson.string_wrappers]": ["x", null]}"#,
+    ] {
+        let err = serde_json::from_str::<Carrier>(json).expect_err(json);
+        assert!(
+            err.to_string()
+                .contains("null is not a valid repeated-field element"),
+            "{json}: {err}"
+        );
+    }
+}
+
+#[test]
+fn repeated_wrapper_extension_json_roundtrip() {
+    let mut c = Carrier::default();
+    c.set_extension(&INT32_WRAPPERS, vec![0.into(), 7.into()]);
+    c.set_extension(&STRING_WRAPPERS, vec![String::new().into()]);
+    let json = serde_json::json!({
+        "[buffa.test.extjson.int32_wrappers]": [0, 7],
+        "[buffa.test.extjson.string_wrappers]": [""]
+    });
+    assert_eq!(json_roundtrip(&c, json), c);
+
+    // `null` in place of the whole list is absence.
+    let c: Carrier = serde_json::from_value(serde_json::json!({
+        "[buffa.test.extjson.int32_wrappers]": null
+    }))
+    .expect("deserialize");
+    assert!(c.extension(&INT32_WRAPPERS).is_empty());
 }
 
 #[test]

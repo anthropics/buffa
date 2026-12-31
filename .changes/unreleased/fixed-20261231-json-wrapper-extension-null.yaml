@@ -1,0 +1,5 @@
+kind: Fixed
+body: |-
+    **A `null` element in a repeated extension of a wrapper type is a JSON parse error**, as it already was in an ordinary `repeated` wrapper field. For `repeated google.protobuf.Int32Value wraps = 100`, generated code read `{"[pkg.wraps]": [null]}` as a list that holds 0, and `null` in a list of `StringValue` as an empty string. `DynamicMessage` already rejected both. A `null` in place of the whole list still reads as empty, and a repeated extension of `google.protobuf.Value` or `NullValue` still accepts `null` elements.
+    The check is in generated code, so regenerate to get it. Regenerated code needs this release of `buffa`, because it calls the new `extension_registry::helpers::reject_null_elements`.
+time: 2026-12-31T12:00:00Z

@@ -731,6 +731,23 @@ pub mod helpers {
         Ok(out)
     }
 
+    /// Check that `v`, the JSON value of a repeated extension, has no `null`
+    /// element. Generated code calls this for the primitive wrappers
+    /// (`google.protobuf.Int32Value` etc.), whose own `Deserialize` reads
+    /// `null` as the default value.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `v` is an array with a `null` element.
+    pub fn reject_null_elements(v: &serde_json::Value, n: u32) -> Result<(), String> {
+        match v {
+            serde_json::Value::Array(arr) if arr.iter().any(serde_json::Value::is_null) => Err(
+                format!("field {n}: null is not a valid repeated-field element"),
+            ),
+            _ => Ok(()),
+        }
+    }
+
     /// Emit `repeated_<name>_{to,from}_json` for a scalar codec. `$to_elem`
     /// maps one decoded value to a `serde_json::Value` (capturing the
     /// type-specific JSON rule); `$from_one` is the singular `*_from_json`
@@ -1639,6 +1656,20 @@ mod tests {
     fn repeated_from_json_rejects_non_array() {
         let err = repeated_int32_from_json(serde_json::json!(42), 5).unwrap_err();
         assert!(err.contains("expected array"), "{err}");
+    }
+
+    #[test]
+    fn reject_null_elements_checks_only_the_elements() {
+        let err = reject_null_elements(&serde_json::json!([1, null]), 7).unwrap_err();
+        assert_eq!(err, "field 7: null is not a valid repeated-field element");
+        for v in [
+            serde_json::json!([]),
+            serde_json::json!([1, [null]]),
+            serde_json::json!({"a": null}),
+            serde_json::json!(null),
+        ] {
+            assert_eq!(reject_null_elements(&v, 7), Ok(()), "{v}");
+        }
     }
 
     #[test]
