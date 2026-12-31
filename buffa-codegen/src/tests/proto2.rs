@@ -655,6 +655,37 @@ fn message_set_file() -> FileDescriptorProto {
 }
 
 #[test]
+fn views_of_a_message_set_check_and_unwrap_its_items() {
+    let config = CodeGenConfig {
+        allow_message_set: true,
+        generate_views: true,
+        lazy_views: true,
+        ..CodeGenConfig::default()
+    };
+    let mut file = message_set_file();
+    let calls = |file: &FileDescriptorProto| {
+        let files = generate(
+            std::slice::from_ref(file),
+            &["msgset.proto".to_string()],
+            &config,
+        )
+        .unwrap();
+        let content: String = joined(&files).split_whitespace().collect();
+        [
+            ".push_message_set_record(",
+            ".to_owned_message_set()?",
+            ".push_record(",
+            ".to_owned()?",
+        ]
+        .map(|call| content.matches(call).count())
+    };
+    // One each for the eager view and the lazy view.
+    assert_eq!(calls(&file), [2, 2, 0, 0]);
+    file.message_type[0].options = MessageOptions::default().into();
+    assert_eq!(calls(&file), [0, 0, 2, 2]);
+}
+
+#[test]
 fn test_message_set_without_unknown_fields_is_rejected() {
     // A MessageSet stores its items only as unknown fields, so dropping them
     // would leave a type that holds nothing and impls that name a missing

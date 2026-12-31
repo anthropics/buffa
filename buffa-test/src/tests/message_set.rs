@@ -201,3 +201,133 @@ fn clear_resets_to_empty() {
     container.clear();
     assert_eq!(container.encode_to_vec(), Vec::<u8>::new());
 }
+
+/// Decode `wire` as an owned message, and through each kind of view. Only
+/// decoding may fail, so this panics if a view that was decoded doesn't convert.
+fn decode_all(wire: &[u8]) -> [(&'static str, Result<Container, buffa::DecodeError>); 4] {
+    use crate::msgset::__buffa::{
+        lazy_view::ContainerLazyView,
+        view::{ContainerOwnedView, ContainerView},
+    };
+    use buffa::{LazyMessageView, MessageView};
+
+    [
+        ("owned", Container::decode_from_slice(wire)),
+        (
+            "view",
+            ContainerView::decode_view(wire).map(|v| v.to_owned_message().unwrap()),
+        ),
+        (
+            "lazy view",
+            ContainerLazyView::decode_lazy(wire).map(|v| v.to_owned_message().unwrap()),
+        ),
+        (
+            "owned view",
+            ContainerOwnedView::decode(wire.to_vec().into()).map(|v| v.to_owned_message()),
+        ),
+    ]
+}
+
+/// An owned message that was decoded through a view has the extensions of the
+/// MessageSet, and can change them.
+#[test]
+fn view_to_owned_keeps_extensions() {
+    let mut container = Container::default();
+    container.set_extension(
+        &PAYLOAD_EXT,
+        Payload {
+            name: Some("old".to_string()),
+            ..Default::default()
+        },
+    );
+    let mut wire = container.encode_to_vec();
+    wire.extend_from_slice(&[0x28, 0x2A]); // Not an Item: tag(5, Varint), varint(42)
+
+    let [(_, owned), ..] = decode_all(&wire);
+    let owned = owned.expect("owned");
+    for (path, decoded) in decode_all(&wire) {
+        let mut decoded = decoded.expect(path);
+        assert_eq!(decoded, owned, "{path}");
+        assert_eq!(decoded.encode_to_vec(), wire, "{path}");
+        let payload = decoded.extension(&PAYLOAD_EXT).expect(path);
+        assert_eq!(payload.name.as_deref(), Some("old"), "{path}");
+
+        // The old Item must not stay next to the new one, where a decoder
+        // would merge the two.
+        decoded.set_extension(&PAYLOAD_EXT, Payload::default());
+        let reread = super::round_trip(&decoded);
+        assert_eq!(reread.extension(&PAYLOAD_EXT).unwrap().name, None, "{path}");
+
+        decoded.clear_extension(&PAYLOAD_EXT);
+        assert_eq!(decoded.encode_to_vec(), [0x28, 0x2A], "{path}");
+    }
+}
+
+#[test]
+fn view_to_owned_reads_items_like_the_owned_decoder() {
+    let cases: [(&str, &[u8]); 6] = [
+        ("empty", &[]),
+        ("no message", &[0x0B, 0x10, 0xE8, 0x07, 0x0C]),
+        (
+            "message first",
+            &[0x0B, 0x1A, 0x02, 0x10, 0x07, 0x10, 0xE8, 0x07, 0x0C],
+        ),
+        (
+            "two messages and an unknown group in the Item",
+            &[
+                0x0B, 0x1A, 0x02, 0x10, 0x07, 0x2B, 0x33, 0x34, 0x2C, 0x10, 0xE8, 0x07, 0x1A, 0x02,
+                0x10, 0x08, 0x0C,
+            ],
+        ),
+        ("field 1 that isn't a group", &[0x08, 0x01]),
+        ("another group", &[0x13, 0x10, 0x01, 0x14]),
+    ];
+    for (case, wire) in cases {
+        let [(_, owned), ..] = decode_all(wire);
+        let owned = owned.expect(case);
+        for (path, decoded) in decode_all(wire) {
+            assert_eq!(decoded.expect(case), owned, "{case}: {path}");
+        }
+    }
+}
+
+/// An Item without a valid `type_id` has no field number to store it under.
+#[test]
+fn views_reject_an_item_without_a_valid_type_id() {
+    let cases: [(&str, &[u8]); 5] = [
+        ("empty Item", &[0x0B, 0x0C]),
+        ("no type_id", &[0x0B, 0x1A, 0x00, 0x0C]),
+        ("zero", &[0x0B, 0x10, 0x00, 0x1A, 0x00, 0x0C]),
+        ("zero, then valid", &[0x0B, 0x10, 0x00, 0x10, 0x04, 0x0C]),
+        (
+            "above i32::MAX",
+            &[0x0B, 0x10, 0x80, 0x80, 0x80, 0x80, 0x08, 0x0C],
+        ),
+    ];
+    for (case, wire) in cases {
+        for (path, decoded) in decode_all(wire) {
+            assert!(
+                matches!(decoded, Err(buffa::DecodeError::InvalidMessageSet(_))),
+                "{case}: {path}: {decoded:?}"
+            );
+        }
+    }
+}
+
+/// Groups nested in an Item convert at each depth that decodes.
+#[test]
+fn views_convert_nested_groups_up_to_the_recursion_limit() {
+    let mut accepted = 0;
+    for depth in 90..110 {
+        let mut wire = vec![0x0B, 0x10, 0xE8, 0x07];
+        wire.extend(std::iter::repeat(0x2B).take(depth)); // tag(5, StartGroup)
+        wire.extend(std::iter::repeat(0x2C).take(depth));
+        wire.push(0x0C);
+        let [(_, owned), views @ ..] = decode_all(&wire);
+        accepted += u32::from(owned.is_ok());
+        for (path, decoded) in views {
+            assert_eq!(decoded, owned, "{path} at depth {depth}");
+        }
+    }
+    assert!((1..20).contains(&accepted));
+}

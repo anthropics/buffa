@@ -1,0 +1,4 @@
+kind: Breaking changes
+body: |-
+    **Decoding a view of a MessageSet rejects an item without a valid `type_id`**, with `DecodeError::InvalidMessageSet`, as decoding an owned message does. Such an item was kept before. This affects only code generated with `allow_message_set(true)` and views, once it is regenerated.
+time: 2026-12-30T12:00:00+00:00

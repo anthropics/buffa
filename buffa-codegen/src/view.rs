@@ -299,9 +299,10 @@ pub(crate) fn generate_view_with_nesting(
         format_ident!("_before_tag")
     };
     let unknown_field_handling = if preserve_unknown_fields {
+        let (push, _) = unknown_fields_methods(msg);
         quote! {
             let span_len = before_tag.len() - cur.len();
-            view.__buffa_unknown_fields.push_record(before_tag, span_len, ctx)?;
+            view.__buffa_unknown_fields.#push(before_tag, span_len, ctx)?;
         }
     } else {
         quote! {}
@@ -2184,12 +2185,29 @@ fn build_to_owned_fields(
     // Errors (e.g. the unknown-field limit during re-materialization)
     // propagate instead of silently dropping the fields.
     if preserve_unknown_fields {
+        let (_, to_owned) = unknown_fields_methods(msg);
         out.push(quote! {
-            __buffa_unknown_fields: self.__buffa_unknown_fields.to_owned()?.into(),
+            __buffa_unknown_fields: self.__buffa_unknown_fields.#to_owned()?.into(),
         });
     }
 
     Ok(out)
+}
+
+/// The `UnknownFieldsView` methods that store an unknown field of `msg` while
+/// decoding, and that convert all of them to the form its owned message has.
+pub(crate) fn unknown_fields_methods(msg: &DescriptorProto) -> (Ident, Ident) {
+    let is_message_set = msg
+        .options
+        .as_option()
+        .and_then(|o| o.message_set_wire_format)
+        .unwrap_or(false);
+    let (push, to_owned) = if is_message_set {
+        ("push_message_set_record", "to_owned_message_set")
+    } else {
+        ("push_record", "to_owned")
+    };
+    (format_ident!("{push}"), format_ident!("{to_owned}"))
 }
 
 /// Convert a string view binding to the owned `string`-field type.

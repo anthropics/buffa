@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **An owned message converted from the view of a MessageSet has its extensions.** `to_owned_message()` on an eager or lazy view kept each MessageSet item in its wire form, where the extension accessors don't look. So `extension()` returned `None`, `clear_extension()` removed nothing, and after `set_extension()` the old value was written next to the new one, for a decoder to merge. The conversion now stores an item as decoding an owned message does. This affects only code generated with `allow_message_set(true)` and views. Regenerate it to get the fix; the regenerated code needs this release of `buffa`.
+time: 2026-12-30T12:00:00+00:00
