@@ -171,6 +171,9 @@ pub fn extension_registry() -> Option<&'static ExtensionRegistry> {
 /// `Serialize` impl. Iterates the unknown fields; for each field number with
 /// a registered extension of `extendee`, emits a JSON key/value pair.
 /// Unregistered numbers are silently dropped (they remain wire-only).
+///
+/// A singular extension whose records all have an unexpected wire type is
+/// dropped too, as an ordinary field is. A malformed value is an error.
 pub fn serialize_extensions<S: serde::Serializer>(
     extendee: &str,
     fields: &UnknownFields,
@@ -198,7 +201,14 @@ pub fn serialize_extensions<S: serde::Serializer>(
             continue;
         }
         if let Some(entry) = reg.by_number(extendee, uf.number) {
-            let json = (entry.to_json)(uf.number, fields).map_err(S::Error::custom)?;
+            let json = match (entry.to_json)(uf.number, fields) {
+                Ok(json) => json,
+                // The type of the extension differs in the sender's schema. An
+                // ordinary field like this is an unknown field, which JSON
+                // leaves out, and the rest of the message is still good.
+                Err(e) if e == helpers::unexpected_wire_type(uf.number) => continue,
+                Err(e) => return Err(S::Error::custom(e)),
+            };
             let key = format!("[{}]", entry.full_name);
             map.serialize_entry(&key, &json)?;
         }
@@ -308,8 +318,39 @@ pub mod helpers {
     use crate::unknown_fields::{UnknownField, UnknownFieldData};
     use crate::{DecodeError, DecodeOptions};
 
-    fn missing(n: u32) -> String {
+    fn no_value(n: u32) -> String {
         format!("extension field {n}: no value present")
+    }
+
+    /// The error for an extension whose records all have a wire type that its
+    /// declared type is never sent as. `serialize_extensions` compares an error
+    /// with it, because such an extension is left out of the output.
+    pub(super) fn unexpected_wire_type(n: u32) -> String {
+        format!("extension field {n}: unexpected wire type")
+    }
+
+    /// The error for a value that `decode` didn't find, where `decode` reads
+    /// every record with the right wire type.
+    fn missing(n: u32, f: &UnknownFields) -> String {
+        if f.iter().any(|record| record.number == n) {
+            unexpected_wire_type(n)
+        } else {
+            no_value(n)
+        }
+    }
+
+    /// As [`missing`], for a `decode` that also finds no value in a malformed
+    /// record. `expected` tells whether a record has the right wire type.
+    fn missing_or_malformed(
+        n: u32,
+        f: &UnknownFields,
+        expected: fn(&UnknownFieldData) -> bool,
+    ) -> String {
+        if f.iter().any(|r| r.number == n && expected(&r.data)) {
+            no_value(n)
+        } else {
+            missing(n, f)
+        }
     }
 
     /// Decode a message or group extension with `decode`. One that exceeds the
@@ -356,7 +397,7 @@ pub mod helpers {
     pub fn int32_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         Int32::decode(n, f)
             .map(|v| serde_json::json!(v))
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn int32_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         json_integer(v, n, crate::json_helpers::int32::deserialize, |v| {
@@ -367,7 +408,7 @@ pub mod helpers {
     pub fn sint32_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         Sint32::decode(n, f)
             .map(|v| serde_json::json!(v))
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn sint32_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         json_integer(v, n, crate::json_helpers::int32::deserialize, |v| {
@@ -378,7 +419,7 @@ pub mod helpers {
     pub fn uint32_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         Uint32::decode(n, f)
             .map(|v| serde_json::json!(v))
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn uint32_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         json_integer(v, n, crate::json_helpers::uint32::deserialize, |v| {
@@ -389,7 +430,7 @@ pub mod helpers {
     pub fn sfixed32_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         Sfixed32::decode(n, f)
             .map(|v| serde_json::json!(v))
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn sfixed32_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         json_integer(v, n, crate::json_helpers::int32::deserialize, |v| {
@@ -400,7 +441,7 @@ pub mod helpers {
     pub fn fixed32_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         Fixed32::decode(n, f)
             .map(|v| serde_json::json!(v))
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn fixed32_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         json_integer(
@@ -416,7 +457,7 @@ pub mod helpers {
     pub fn int64_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         Int64::decode(n, f)
             .map(|v| serde_json::Value::String(alloc::format!("{v}")))
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn int64_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         json_integer(v, n, crate::json_helpers::int64::deserialize, |v| {
@@ -427,7 +468,7 @@ pub mod helpers {
     pub fn sint64_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         Sint64::decode(n, f)
             .map(|v| serde_json::Value::String(alloc::format!("{v}")))
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn sint64_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         json_integer(v, n, crate::json_helpers::int64::deserialize, |v| {
@@ -438,7 +479,7 @@ pub mod helpers {
     pub fn uint64_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         Uint64::decode(n, f)
             .map(|v| serde_json::Value::String(alloc::format!("{v}")))
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn uint64_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         json_integer(v, n, crate::json_helpers::uint64::deserialize, |v| {
@@ -449,7 +490,7 @@ pub mod helpers {
     pub fn sfixed64_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         Sfixed64::decode(n, f)
             .map(|v| serde_json::Value::String(alloc::format!("{v}")))
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn sfixed64_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         json_integer(v, n, crate::json_helpers::int64::deserialize, |v| {
@@ -460,7 +501,7 @@ pub mod helpers {
     pub fn fixed64_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         Fixed64::decode(n, f)
             .map(|v| serde_json::Value::String(alloc::format!("{v}")))
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn fixed64_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         json_integer(
@@ -476,7 +517,7 @@ pub mod helpers {
     pub fn bool_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         Bool::decode(n, f)
             .map(serde_json::Value::Bool)
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn bool_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         let b = v
@@ -491,7 +532,9 @@ pub mod helpers {
     pub fn string_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
         StringCodec::decode(n, f)
             .map(serde_json::Value::String)
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| {
+                missing_or_malformed(n, f, |d| matches!(d, UnknownFieldData::LengthDelimited(_)))
+            })
     }
     pub fn string_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         let serde_json::Value::String(s) = v else {
@@ -507,7 +550,7 @@ pub mod helpers {
         use base64::Engine;
         BytesCodec::decode(n, f)
             .map(|b| serde_json::Value::String(base64::engine::general_purpose::STANDARD.encode(b)))
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn bytes_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         let serde_json::Value::String(s) = v else {
@@ -536,7 +579,7 @@ pub mod helpers {
                     serde_json::json!(v)
                 }
             })
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn float_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         // The shared `float` module owns the ProtoJSON rules: the three
@@ -568,7 +611,7 @@ pub mod helpers {
                     serde_json::json!(v)
                 }
             })
-            .ok_or_else(|| missing(n))
+            .ok_or_else(|| missing(n, f))
     }
     pub fn double_from_json(v: serde_json::Value, n: u32) -> Result<Vec<UnknownField>, String> {
         if !matches!(
@@ -594,7 +637,7 @@ pub mod helpers {
         n: u32,
         f: &UnknownFields,
     ) -> Result<serde_json::Value, String> {
-        let i = Int32::decode(n, f).ok_or_else(|| missing(n))?;
+        let i = Int32::decode(n, f).ok_or_else(|| missing(n, f))?;
         Ok(match E::from_i32(i) {
             Some(e) => serde_json::Value::String(e.proto_name().into()),
             None => serde_json::json!(i),
@@ -625,7 +668,7 @@ pub mod helpers {
 
     /// JSON encode for a `google.protobuf.NullValue` extension.
     pub fn null_value_to_json(n: u32, f: &UnknownFields) -> Result<serde_json::Value, String> {
-        EnumI32::decode(n, f).ok_or_else(|| missing(n))?;
+        EnumI32::decode(n, f).ok_or_else(|| missing(n, f))?;
         Ok(serde_json::Value::Null)
     }
 
@@ -662,8 +705,10 @@ pub mod helpers {
         M: crate::Message + Default + serde::Serialize,
     {
         let _depth_guard = enter_expansion(n)?;
-        let m = decode_message(n, f, decode_for_output::<M, MessageCodec<M>>)?
-            .ok_or_else(|| missing(n))?;
+        let m =
+            decode_message(n, f, decode_for_output::<M, MessageCodec<M>>)?.ok_or_else(|| {
+                missing_or_malformed(n, f, |d| matches!(d, UnknownFieldData::LengthDelimited(_)))
+            })?;
         serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))
     }
 
@@ -690,8 +735,9 @@ pub mod helpers {
         M: crate::Message + Default + serde::Serialize,
     {
         let _depth_guard = enter_expansion(n)?;
-        let m = decode_message(n, f, decode_for_output::<M, GroupCodec<M>>)?
-            .ok_or_else(|| missing(n))?;
+        let m = decode_message(n, f, decode_for_output::<M, GroupCodec<M>>)?.ok_or_else(|| {
+            missing_or_malformed(n, f, |d| matches!(d, UnknownFieldData::Group(_)))
+        })?;
         serde_json::to_value(&m).map_err(|e| alloc::format!("field {n}: {e}"))
     }
 
@@ -1489,6 +1535,91 @@ mod tests {
         })
         .unwrap();
         assert_eq!(json, serde_json::json!({"[pkg.weight]": 9}));
+    }
+
+    fn carrier_json(fields: &UnknownFields) -> Result<serde_json::Value, String> {
+        serde_json::to_value(SerWrap {
+            extendee: "pkg.Carrier",
+            fields,
+        })
+        .map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn serialize_extensions_skips_an_unexpected_wire_type() {
+        let _guard = crate::test_doubles::REGISTRY_TEST_LOCK.lock().unwrap();
+        type ToJson = fn(u32, &UnknownFields) -> Result<serde_json::Value, String>;
+        let varint = UnknownFieldData::Varint(7);
+        let fixed32 = UnknownFieldData::Fixed32(7);
+        // Each singular helper, and a record that its type is never sent as.
+        let cases: [(ToJson, &UnknownFieldData); 17] = [
+            (int32_to_json, &fixed32),
+            (sint32_to_json, &fixed32),
+            (uint32_to_json, &fixed32),
+            (sfixed32_to_json, &varint),
+            (fixed32_to_json, &varint),
+            (int64_to_json, &fixed32),
+            (sint64_to_json, &fixed32),
+            (uint64_to_json, &fixed32),
+            (sfixed64_to_json, &varint),
+            (fixed64_to_json, &varint),
+            (bool_to_json, &fixed32),
+            (string_to_json, &varint),
+            (bytes_to_json, &varint),
+            (float_to_json, &varint),
+            (double_to_json, &varint),
+            (enum_to_json::<Color>, &fixed32),
+            (null_value_to_json, &fixed32),
+        ];
+        for (i, (to_json, data)) in cases.into_iter().enumerate() {
+            let mut reg = ExtensionRegistry::new();
+            reg.register(entry!(50, "pkg.weight", "pkg.Carrier"));
+            reg.register(ExtensionRegistryEntry {
+                to_json,
+                ..entry!(51, "pkg.changed", "pkg.Carrier")
+            });
+            set_extension_registry(Box::new(reg));
+
+            let mut fields = fields_with(UnknownField {
+                number: 51,
+                data: data.clone(),
+            });
+            fields.push(UnknownField {
+                number: 50,
+                data: UnknownFieldData::Varint(7),
+            });
+            assert_eq!(
+                carrier_json(&fields),
+                Ok(serde_json::json!({"[pkg.weight]": 7})),
+                "case {i}"
+            );
+        }
+    }
+
+    #[test]
+    fn serialize_extensions_reports_a_malformed_value() {
+        let _guard = crate::test_doubles::REGISTRY_TEST_LOCK.lock().unwrap();
+        let mut reg = ExtensionRegistry::new();
+        reg.register(ExtensionRegistryEntry {
+            to_json: string_to_json,
+            ..entry!(50, "pkg.text", "pkg.Carrier")
+        });
+        set_extension_registry(Box::new(reg));
+
+        // Not UTF-8. The record after it, which has another wire type, doesn't
+        // hide it.
+        let mut fields = fields_with(UnknownField {
+            number: 50,
+            data: UnknownFieldData::LengthDelimited(vec![0xFF]),
+        });
+        fields.push(UnknownField {
+            number: 50,
+            data: UnknownFieldData::Varint(1),
+        });
+        assert_eq!(
+            carrier_json(&fields).unwrap_err(),
+            "extension field 50: no value present"
+        );
     }
 
     // Helper: a Serialize wrapper that calls serialize_extensions.

@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **JSON: an extension with an unexpected wire type no longer makes the whole message fail to serialize.** If a peer's schema gives a singular extension another type, for example `string` where this schema has `int32`, the message decodes, but `serde_json::to_string` returned `extension field N: no value present`, also when the extension was in a nested message. JSON now leaves the extension out, as it does an ordinary field with an unexpected wire type and as JSON from a `DynamicMessage` already did. The record stays in the unknown fields. A malformed value, such as a string that isn't UTF-8, is still an error.
+time: 2027-01-01T12:00:00.000000000Z
