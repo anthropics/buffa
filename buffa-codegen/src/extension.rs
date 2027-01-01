@@ -186,6 +186,15 @@ fn generate_one(
         let from_json_expr = if !repeated && crate::oneof::null_is_valid_value(field) {
             from_fn
         } else {
+            // A wrapper's own `Deserialize` reads `null` as the default value,
+            // which is not valid for a list element.
+            let check_elements = (repeated
+                && crate::message::is_wkt_wrapper_type(field.type_name.as_deref()))
+            .then(|| {
+                quote! {
+                    ::buffa::extension_registry::helpers::reject_null_elements(&value, number)?;
+                }
+            });
             quote! {{
                 fn __from_json(
                     value: ::buffa::serde_json::Value,
@@ -199,6 +208,7 @@ fn generate_one(
                             ::buffa::alloc::vec::Vec::new()
                         );
                     }
+                    #check_elements
                     #from_fn(value, number)
                 }
                 __from_json
