@@ -8,7 +8,7 @@ use crate::extjson::__buffa::ext::{
     VALUES, WEIGHT,
 };
 use crate::extjson::{Ann, Branch, Carrier, Color, Tree};
-use buffa::{Enumeration, ExtensionSet};
+use buffa::{Enumeration, ExtensionSet, Message};
 use buffa_types::google::protobuf::Any;
 
 /// Serialize `carrier` to JSON, then deserialize back. Asserts the intermediate
@@ -427,6 +427,44 @@ fn repeated_enum_extension_json_roundtrip() {
         serde_json::json!({"[buffa.test.extjson.colors]": ["RED", "BLUE"]}),
     );
     assert_eq!(back.extension(&COLORS), vec![0, 2]);
+}
+
+/// The sender's schema gives `weight` and `ann` other types, so their records
+/// have wire types that this schema doesn't expect.
+#[test]
+fn an_extension_with_an_unexpected_wire_type_is_left_out_of_json() {
+    install_type_registry();
+    let wire = [
+        0x08, 99, // x
+        0xA2, 0x06, 2, b'h', b'i', // weight (100), a sint32, as a string
+        0xA8, 0x06, 1, // ann (101), a message, as a varint
+        0xB0, 0x06, 2, // color (102)
+    ];
+    let c = Carrier::decode_from_slice(&wire).expect("decode");
+    assert_eq!(c.extension(&WEIGHT), None);
+    assert_eq!(c.extension(&ANN), None);
+    assert_eq!(
+        serde_json::to_value(&c).expect("serialize"),
+        serde_json::json!({"x": 99, "[buffa.test.extjson.color]": "BLUE"})
+    );
+    // The records are still there.
+    assert_eq!(c.encode_to_vec(), wire);
+
+    // delim_inner (100), a group, as a length-delimited message.
+    let c = crate::groupext::Carrier::decode_from_slice(&[0xA2, 0x06, 2, 0x08, 1]).expect("decode");
+    assert_eq!(
+        serde_json::to_value(&c).expect("serialize"),
+        serde_json::json!({})
+    );
+}
+
+#[test]
+fn a_malformed_message_extension_is_a_json_error() {
+    install_type_registry();
+    // ann (101) holds one byte, which is not a whole field.
+    let c = Carrier::decode_from_slice(&[0xAA, 0x06, 1, 0x0A]).expect("decode");
+    let err = serde_json::to_value(&c).unwrap_err();
+    assert!(err.to_string().contains("extension field 101"), "{err}");
 }
 
 #[test]

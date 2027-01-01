@@ -2824,6 +2824,10 @@ lazy views that you generate with it, and keeps them on the unrolled codec.
 Extensions aren't checked, and neither are the well-known types and
 `DynamicMessage`.
 
+A singular extension that arrives with an unexpected wire type keeps an earlier
+value or reads as absent, and JSON leaves out an absent one. The record stays in
+the unknown fields.
+
 ## Custom type implementations
 
 Sometimes you want a custom Rust representation for a type that's defined in a `.proto` file — for example, mapping a proto `Duration` to `std::time::Duration` instead of the generated struct, or adding validation logic to a message's decode path.
