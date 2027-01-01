@@ -1,0 +1,4 @@
+kind: Fixed
+body: |-
+    **Preserve a terminal `Interrupted` error from a YAML writer's delegated `write_all` operation.** `buffa_yaml::Error::io_error_kind` reports the actual failure rather than `None`, without changing the retry behavior of the default `write_all` implementation or raw read interruptions.
+time: 2027-01-01T12:07:40Z

@@ -126,11 +126,14 @@ impl<T: std::io::Write> std::io::Write for CapturedIo<T> {
             .map_err(|error| self.capture.record(error))
     }
 
-    // A line-buffered writer reports some short writes only here.
+    // A line-buffered writer reports some short writes only here. Unlike
+    // raw read/write, the delegated write_all returns a final result: the
+    // default implementation has already retried Interrupted internally.
     fn write_all(&mut self, buf: &[u8]) -> std::io::Result<()> {
-        self.inner
-            .write_all(buf)
-            .map_err(|error| self.capture.record(error))
+        self.inner.write_all(buf).map_err(|error| {
+            self.capture.0.set(Some(error.kind()));
+            error
+        })
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
